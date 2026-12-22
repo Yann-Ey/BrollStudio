@@ -16,7 +16,7 @@ public final class Library {
     private static final String EXAMPLE = """
             # Une ligne par plan. Mouvement ; sujet ; durée ; vitesse ; nom. Seul le mouvement est obligatoire.
             # Mouvements : orbite, demi-tour, zoom avant, zoom arrière, drone, contre-plongée, face, suivi, dessus, côté, vertigo, fixe
-            # Sujets : pokemon:pikachu shiny=yes, mob:minecraft:warden, player:Pseudo, cible (ce que vous visez), prises. Sans sujet : vous.
+            # Sujets : pokemon:pikachu shiny=yes, mob:minecraft:warden, player:Pseudo, player:Pseudo skin=fichier (skins/fichier.png), cible (ce que vous visez), prises. Sans sujet : vous.
             orbite ; 5s ; intro
             contre-plongée ; 4s ; ralenti 2
             """;

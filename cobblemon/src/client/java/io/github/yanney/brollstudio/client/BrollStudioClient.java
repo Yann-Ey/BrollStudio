@@ -1,5 +1,8 @@
 package io.github.yanney.brollstudio.client;
 
+import com.cobblemon.mod.common.api.Priority;
+import com.cobblemon.mod.common.api.events.CobblemonEvents;
+import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.yanney.brollstudio.Studio;
@@ -17,6 +20,7 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Consumer;
 
 public final class BrollStudioClient implements ClientModInitializer {
     public static Studio studio;
@@ -48,6 +52,14 @@ public final class BrollStudioClient implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STARTED.register(mc -> mc.getSoundManager().addListener((sound, set, range) -> {
             if (studio.director.wantsSounds()) game.heard(sound, range);
         }));
+        // Part du serveur : marche en solo et quand on héberge la partie.
+        CobblemonEvents.POKEMON_CAPTURED.subscribe(Priority.LOWEST, (Consumer<PokemonCapturedEvent>) e -> {
+            var who = e.getPlayer().getUUID();
+            Minecraft mc = Minecraft.getInstance();
+            mc.execute(() -> {
+                if (mc.player != null && mc.player.getUUID().equals(who)) studio.autoMark(studio.settings.markCapture);
+            });
+        });
         ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof PokemonEntity p && p.getId() > 0) arrivals.add(p);
         });

@@ -8,6 +8,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import io.github.yanney.brollstudio.Platform;
 import io.github.yanney.brollstudio.actor.Actor;
 import io.github.yanney.brollstudio.actor.ActorFrame;
+import io.github.yanney.brollstudio.actor.Costume;
 import io.github.yanney.brollstudio.actor.Role;
 import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.client.mixin.ClockAccessor;
@@ -31,10 +32,11 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.clock.WorldClocks;
@@ -135,7 +137,7 @@ final class GamePlatform implements Platform {
     @Override
     public Actor spawn(Role role, ActorFrame at) {
         Entity e = switch (role.kind()) {
-            case Role.PLAYER -> new ActorPlayer(mc.level, role.name());
+            case Role.PLAYER -> new ActorPlayer(mc.level, Costume.parse(role.name(), folder()));
             case Role.MOB -> {
                 Identifier id = Identifier.tryParse(role.name().toLowerCase(Locale.ROOT));
                 EntityType<?> type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
@@ -159,7 +161,10 @@ final class GamePlatform implements Platform {
 
     boolean isHidden(Entity e) {
         if (e == mc.player) return BrollStudioClient.studio.director.hidesSelf();
-        if (e.getId() >= 0) return false;
+        if (e.getId() >= 0) {
+            boolean mine = e instanceof OwnableEntity o && o.getOwnerReference() != null;
+            return e instanceof Mob && !mine && e.getId() != aimed && BrollStudioClient.studio.director.hidesWild();
+        }
         for (GameActor a : actors) if (a.entity == e) return a.hidden();
         return false;
     }
@@ -359,6 +364,7 @@ final class GamePlatform implements Platform {
 
     @Override
     public boolean ready() {
+        for (GameActor a : actors) if (a.entity instanceof ActorPlayer p && !p.dressed) return false;
         return mc.levelRenderer.hasRenderedAllSections();
     }
 
@@ -391,6 +397,12 @@ final class GamePlatform implements Platform {
     public List<String> suggest(String typed) {
         String t = typed.toLowerCase(Locale.ROOT).trim();
         if (t.isEmpty()) return List.of("player", "player:", "mob:");
+        if (t.startsWith("player:")) {
+            String pseudo = Costume.parse(typed.trim().substring(7), folder()).pseudo();
+            List<String> skins = new ArrayList<>();
+            for (String skin : Costume.available(folder())) if (!t.endsWith("skin=" + skin.toLowerCase(Locale.ROOT))) skins.add("player:" + (pseudo.isEmpty() ? "" : pseudo + " ") + "skin=" + skin);
+            return skins;
+        }
         List<String> found = new ArrayList<>();
         String name = t.startsWith("mob:") ? t.substring(4) : t;
         for (Identifier id : BuiltInRegistries.ENTITY_TYPE.keySet()) if (id.getPath().startsWith(name) && found.size() < 6) found.add("mob:" + id);

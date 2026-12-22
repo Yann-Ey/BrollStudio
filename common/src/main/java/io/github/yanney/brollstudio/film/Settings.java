@@ -12,6 +12,9 @@ public final class Settings {
     public boolean sounds = true;
     public boolean lockAmbience = true;
     public boolean showSelf = true;
+    public boolean hideWild = true;
+    /** Le pseudo au-dessus de la tête des acteurs. */
+    public boolean showNames = false;
     public String move = "orbit";
     public double seconds = 5, speed = 1, distance = 1;
     public String role = "player";
@@ -19,7 +22,7 @@ public final class Settings {
     public boolean obs = false;
     public int obsPort = 4455;
     public String obsPassword = "";
-    public boolean markShiny = true, markLegendary = true, markDeath = true;
+    public boolean markShiny = true, markLegendary = true, markCapture = true, markDeath = true;
 
     public int width() {
         return Math.round(height * 16f / 9 / 2) * 2;

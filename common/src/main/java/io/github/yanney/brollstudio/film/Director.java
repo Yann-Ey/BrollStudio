@@ -94,6 +94,11 @@ public final class Director {
         return filming() && (!actors.isEmpty() || !settings.showSelf);
     }
 
+    /** Les animaux et Pokémon sauvages qui passent derrière gâcheraient le plan. */
+    public boolean hidesWild() {
+        return filming() && settings.hideWild;
+    }
+
     public int saving() {
         return saving.get();
     }
@@ -280,7 +285,7 @@ public final class Director {
     private void roll() {
         phase = Phase.ROLLING;
         frame = -1;
-        startYaw = subject(partial()).yaw();
+        startYaw = front(subject(partial()));
         smooth = null;
         if (!record) return;
         try {
@@ -412,6 +417,13 @@ public final class Director {
         return target != null ? target : game.self(partial);
     }
 
+    /** Deux personnages face à face se filment de profil : de face, l'un cacherait l'autre. */
+    private double front(Subject s) {
+        if (shot.camera() == CameraMove.SIDE || actors.size() < 2 || shot.framed.size() < 2) return s.yaw();
+        double turned = Ease.wrap(actors.get(shot.framed.get(1)).subject(1).yaw() - actors.get(shot.framed.get(0)).subject(1).yaw());
+        return Math.abs(turned) > 120 ? s.yaw() + 90 : s.yaw();
+    }
+
     public CameraPose camera() {
         CameraMove move = shot.camera();
         Subject now = subject(partial());
@@ -419,7 +431,7 @@ public final class Director {
         // Suit le sujet en douceur, au rythme du jeu : le résultat est le même à 30 ou à 120 images par seconde.
         smooth = smooth == null || phase == Phase.PREROLL ? now : smooth.follow(now, 1 - Math.exp(-(at - smoothAt) * .35));
         smoothAt = at;
-        if (phase == Phase.PREROLL) startYaw = now.yaw();
+        if (phase == Phase.PREROLL) startYaw = front(now);
         double t = phase == Phase.PREROLL ? 0 : record ? frame / (double) Math.max(1, frames() - 1) : played / shot.seconds;
         CameraPose pose = move.at(Ease.clamp(t), smooth, game.aspect(), shot.distance, startYaw);
         Vec center = smooth.feet().add(0, smooth.height() * .55, 0);

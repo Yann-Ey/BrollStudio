@@ -1,7 +1,7 @@
 package io.github.yanney.brollstudio.client;
 
-import io.github.yanney.brollstudio.camera.CameraPose;
 import net.minecraft.world.entity.Entity;
+import io.github.yanney.brollstudio.camera.CameraPose;
 
 /** Ce que les mixins ont le droit de demander au studio. */
 public final class CameraHooks {
@@ -23,5 +23,9 @@ public final class CameraHooks {
 
     public static boolean hidden(Entity e) {
         return BrollStudioClient.studio != null && BrollStudioClient.game.isHidden(e);
+    }
+
+    public static boolean named(Entity e) {
+        return e instanceof ActorPlayer p && p.shouldShowName();
     }
 }

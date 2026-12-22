@@ -62,7 +62,7 @@ final class Ui {
         int cx = x + w / 2, ty = y + (h - 8) / 2;
         switch (look) {
             case CLOTH -> {
-                int color = enabled ? Fair.shade(Fair.CLOTH, hover ? 1.2f : 1) : 0xFF7A6A5E;
+                int color = enabled ? Fair.shade(Fair.CLOTH, hover ? 1.2f : 1) : 0xFF6B3B2C;
                 c.fill(x, y + 1, x + w, y + h - 1, Fair.INK);
                 c.fill(x + 1, y, x + w - 1, y + h, Fair.INK);
                 c.fill(x + 2, y + 2, x + w - 2, y + h - 2, color);

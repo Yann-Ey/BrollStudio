@@ -258,21 +258,27 @@ public final class Menu {
         set.fps = step(RATES, set.fps, ui.stepper(tr("fps"), String.valueOf(set.fps), x + bw, y, bw - 4));
         if (ui.stepper(tr("format"), tr(set.editing ? "format.editing" : "format.light"), x + bw * 2, y, bw - 4) != 0) set.editing = !set.editing;
         int row = y + 40;
-        set.sounds = check("sounds", set.sounds, x, row, bw - 4);
-        set.lockAmbience = check("ambience", set.lockAmbience, x + bw, row, bw - 4);
-        set.showSelf = check("show_self", set.showSelf, x + bw * 2, row, bw - 4);
-        row += 22;
-        set.obs = check("obs", set.obs, x, row, bw - 4);
+        int half = w / 2;
+        set.sounds = check("sounds", set.sounds, x, row, half - 4);
+        set.lockAmbience = check("ambience", set.lockAmbience, x + half, row, half - 4);
+        row += 20;
+        set.showSelf = check("show_self", set.showSelf, x, row, bw - 4);
+        set.hideWild = check("hide_wild", set.hideWild, x + bw, row, bw - 4);
+        set.showNames = check("show_names", set.showNames, x + bw * 2, row, bw - 4);
+        row += 20;
+        set.obs = check("obs", set.obs, x, row, half - 4);
         if (set.obs) {
-            String port = ui.field("port", String.valueOf(set.obsPort), "4455", x + bw, row, 50, false).replaceAll("\\D", "");
+            String port = ui.field("port", String.valueOf(set.obsPort), "4455", x + half, row, 46, false).replaceAll("\\D", "");
             set.obsPort = port.isEmpty() ? 0 : Math.min(65535, Integer.parseInt(port.substring(0, Math.min(5, port.length()))));
-            set.obsPassword = ui.field("password", set.obsPassword, tr("obs.password"), x + bw + 54, row, w - bw - 54, true);
-            row += 22;
+            set.obsPassword = ui.field("password", set.obsPassword, tr("obs.password"), x + half + 50, row, half - 54, true);
+            row += 20;
+            int mw = (w + 4) / 4;
+            set.markDeath = check("mark.death", set.markDeath, x, row, mw - 4);
             if (studio.game.cobblemon()) {
-                set.markShiny = check("mark.shiny", set.markShiny, x, row, bw - 4);
-                set.markLegendary = check("mark.legendary", set.markLegendary, x + bw, row, bw - 4);
+                set.markShiny = check("mark.shiny", set.markShiny, x + mw, row, mw - 4);
+                set.markLegendary = check("mark.legendary", set.markLegendary, x + mw * 2, row, mw - 4);
+                set.markCapture = check("mark.capture", set.markCapture, x + mw * 3, row, mw - 4);
             }
-            set.markDeath = check("mark.death", set.markDeath, x + bw * 2, row, bw - 4);
         }
         if (ui.button(tr("folder"), x, bottom - 20, bw - 4, 20, Look.WOOD, false, true)) studio.game.openFolder(studio.game.folder());
         if (set.obs && ui.button(tr("obs.test"), x + bw, bottom - 20, bw - 4, 20, Look.WOOD, false, true)) studio.mark(key -> note = studio.game.text(key));
