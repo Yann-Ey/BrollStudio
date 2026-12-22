@@ -646,6 +646,8 @@ public final class Editor {
     }
 
     private static String costume(String pseudo, String skin) {
+        // La liste des skins les montre sans leur extension.
+        skin = skin.replaceFirst("(?i)\\.png$", "");
         return Figure.PLAYER + pseudo + (skin.isEmpty() ? "" : (pseudo.isEmpty() ? "" : " ") + "skin=" + skin);
     }
 
