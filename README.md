@@ -4,7 +4,7 @@ Des outils pour filmer des vidéos Minecraft et Cobblemon. Tout se passe côté 
 
 | Dossier | Contenu |
 | --- | --- |
-| `cobblemon/` | Le mod pour Minecraft 1.21.1 et Cobblemon 1.8.2 ou plus |
+| `cobblemon/` | Le mod pour Minecraft 1.21.1 et Cobblemon 1.7.3 ou plus |
 | `recent/` | Le mod pour Minecraft 26.3, sans Cobblemon |
 | `common/` | Le moteur partagé par les deux : caméras, scènes, prises, tournage, menu |
 | `obs/` | `temps-forts.lua`, le script OBS qui pose des repères nommés pour Premiere |

@@ -112,7 +112,7 @@ public final class Moments {
         }
         if (jumped && now.tick() > lastSample || now.tick() - lastSample >= SECOND) {
             lastSample = now.tick();
-            journal.sample(OutsideShot.look(now.tick(), dimension, game.self(1), game.watched(), game::clear));
+            journal.sample(OutsideShot.look(now.tick(), dimension, game.self(1), game.watched(), ((OutsideShot.Sight) game::clear).past(game.crowd())));
         }
         flashback.tick();
     }

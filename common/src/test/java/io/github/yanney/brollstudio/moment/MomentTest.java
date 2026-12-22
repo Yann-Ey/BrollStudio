@@ -28,6 +28,27 @@ class MomentTest {
     }
 
     @Test
+    void cameraStaysOutOfBigPokemon() {
+        // Un gros Pokémon pile là où la caméra irait, et un autre que le joueur regarde.
+        Subject shiny = new Subject(new Vec(0, 64, 5), 1.6, 2, 0);
+        OutsideShot.Sight open = (a, b) -> 1;
+        List<OutsideShot.Sample> free = new ArrayList<>();
+        for (int i = 0; i < 20; i++) free.add(OutsideShot.look(i * 20, "a", at(0, 0), shiny, open));
+        for (String plan : List.of("follow", "orbit", "face", "shoulder")) {
+            OutsideShot.Key spot = OutsideShot.path(free, Plan.original(plan)).get(10);
+            Subject big = new Subject(new Vec(spot.x(), 63, spot.z()), 1.6, 4, 0);
+            List<OutsideShot.Sample> run = new ArrayList<>();
+            for (int i = 0; i < 20; i++) run.add(OutsideShot.look(i * 20, "a", at(0, 0), shiny, open.past(List.of(big, shiny))));
+            for (OutsideShot.Key k : OutsideShot.path(run, Plan.original(plan))) {
+                for (Subject s : List.of(big, shiny)) {
+                    boolean inside = Math.abs(k.x() - s.feet().x()) < s.width() / 2 && Math.abs(k.z() - s.feet().z()) < s.width() / 2 && k.y() < s.feet().y() + s.height();
+                    assertFalse(inside, plan + " dans un Pokémon : " + k);
+                }
+            }
+        }
+    }
+
+    @Test
     void outsideShotStaysOnTheFreeSideAndSeesBoth() {
         List<OutsideShot.Sample> run = new ArrayList<>();
         Subject shiny = at(6, 0);
