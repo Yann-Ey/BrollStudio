@@ -43,7 +43,7 @@ class ModelTest {
             c.count = 9;
             assertEquals(0, c.places().getFirst().length());
             assertEquals(9, c.places().stream().distinct().count(), shape.name());
-            assertEquals(8, c.make(figure(Figure.MOB + "minecraft:cow")).size());
+            assertEquals(8, make(c, figure(Figure.MOB + "minecraft:cow")).size());
         }
     }
 
@@ -65,9 +65,87 @@ class ModelTest {
         c.count = 5000;
         c.mess = 1;
         Figure from = figure(Figure.PLAYER);
-        List<Figure> a = c.make(from), b = c.make(from);
+        List<Figure> a = make(c, from), b = make(c, from);
         assertEquals(Crowd.MOST - 1, a.size());
         for (int i = 0; i < a.size(); i++) assertEquals(a.get(i).x, b.get(i).x);
+    }
+
+    private static List<Figure> make(Crowd c, Figure... from) {
+        return c.make(List.of(from), List.of("rouge", "bleu"), Figure::isPlayer);
+    }
+
+    @Test
+    void aMixedCrowdFollowsTheShares() {
+        Crowd c = new Crowd();
+        c.count = 200;
+        Figure player = figure(Figure.PLAYER), cow = figure(Figure.MOB + "cow"), pig = figure(Figure.MOB + "pig");
+        player.id = 1;
+        cow.id = 2;
+        pig.id = 3;
+        cow.x = 50;
+        c.share(2, 3);
+        c.share(3, 0);
+        List<Figure> all = make(c, player, cow, pig);
+        long cows = all.stream().filter(f -> f.role.equals(cow.role)).count();
+        assertTrue(cows > 120 && cows < 175, cows + " vaches");
+        assertTrue(all.stream().noneMatch(f -> f.role.equals(pig.role)));
+        // Tout le monde se range autour du premier, même les copies d'un modèle posé plus loin.
+        assertEquals(0, all.stream().mapToDouble(f -> f.z - player.z).max().orElseThrow(), 1e-6);
+    }
+
+    @Test
+    void randomSkinsKeepTheName() {
+        Crowd c = new Crowd();
+        c.skins = true;
+        for (Figure f : make(c, figure(Figure.PLAYER))) assertTrue(f.role.matches("player:skin=(rouge|bleu)"), f.role);
+        for (Figure f : make(c, figure(Figure.PLAYER + "Ponce"))) assertTrue(f.role.matches("player:Ponce skin=(rouge|bleu)"), f.role);
+        for (Figure f : make(c, figure(Figure.PLAYER + "Ponce skin=vert"))) assertTrue(f.role.matches("player:Ponce skin=(rouge|bleu)"), f.role);
+        for (Figure f : make(c, figure(Figure.PLAYER + "skin=vert"))) assertTrue(f.role.matches("player:skin=(rouge|bleu)"), f.role);
+    }
+
+    @Test
+    void everyoneInAnArcLooksAtItsCentre() {
+        for (float arc : new float[] {90, 200, 360}) {
+            Crowd c = new Crowd();
+            c.shape = Crowd.Shape.CIRCLE;
+            c.count = 8;
+            c.arc = arc;
+            Figure from = figure(Figure.PLAYER);
+            from.yaw = 30;
+            double r = -1;
+            for (Figure f : make(c, from)) {
+                // Le point visé par l'original et celui visé par chacun sont le même.
+                Vec a = Vec.heading(from.yaw), b = Vec.heading(f.yaw), d = new Vec(f.x - from.x, 0, f.z - from.z);
+                double cross = a.x() * b.z() - a.z() * b.x();
+                if (Math.abs(cross) < 1e-3) continue;
+                double t = (d.x() * b.z() - d.z() * b.x()) / cross;
+                if (r > 0) assertEquals(r, t, .02);
+                assertTrue(t > 0);
+                r = t;
+            }
+        }
+    }
+
+    @Test
+    void scatteredPeopleDoNotStandInEachOther() {
+        Crowd c = new Crowd();
+        c.shape = Crowd.Shape.SCATTER;
+        c.count = 60;
+        List<Vec> all = c.places();
+        for (int i = 0; i < all.size(); i++) for (int j = 0; j < i; j++) assertTrue(all.get(i).sub(all.get(j)).length() > .7);
+    }
+
+    @Test
+    void blocksCanBeWantedOrRefused() {
+        Crowd c = new Crowd();
+        assertTrue(c.allows("minecraft:stone"));
+        c.only = "grass_block, minecraft:dirt";
+        assertTrue(c.allows("minecraft:dirt") && c.allows("minecraft:grass_block"));
+        assertFalse(c.allows("minecraft:stone"));
+        c.only = "";
+        c.never = "water,stone";
+        assertFalse(c.allows("minecraft:stone"));
+        assertTrue(c.allows("minecraft:dirt"));
     }
 
     // Photos en série

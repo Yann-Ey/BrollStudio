@@ -88,6 +88,12 @@ public interface Game {
 
     void toGround(Figure f);
 
+    /** Vrai s'il y a la place pour ce personnage. @param like un personnage déjà dans la scène, de la même espèce */
+    boolean fits(Figure f, Figure like);
+
+    /** Le bloc sous ses pieds, comme {@code grass_block}. */
+    String below(Figure f);
+
     void lookAtCamera(Figure f, boolean headOnly);
 
     int worldHour();

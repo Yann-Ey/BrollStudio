@@ -540,20 +540,62 @@ public final class Editor {
     }
 
     private void crowd(Canvas c, int x, int w) {
-        label(c, t("crowd.hint"), x, w);
+        boolean live = studio.crowding();
+        label(c, t(live ? "crowd.live" : "crowd.hint"), x, w);
+        if (live) {
+            if (action(t("crowd.new"), x, w)) studio.crowd(crowd);
+            if (action(t("crowd.remove"), x, w)) studio.clearCrowd();
+        } else if (action(t("crowd.make", crowd.count - 1), x, w)) {
+            studio.crowd(crowd);
+        }
         Crowd.Shape[] shapes = Crowd.Shape.values();
         int step = step(c, t("crowd.shape"), t("crowd." + crowd.shape.name().toLowerCase(Locale.ROOT)), x, w);
         if (step != 0) crowd.shape = shapes[Math.floorMod(crowd.shape.ordinal() + step, shapes.length)];
         crowd.count = Math.round(slider(c, "crowd.count", t("count"), x, w, crowd.count, 2, Crowd.MOST, 5, null));
         crowd.gap = slider(c, "crowd.gap", t("crowd.gap"), x, w, crowd.gap, .4f, 8, 1.5f, number(crowd.gap));
-        crowd.mess = slider(c, "crowd.mess", t("crowd.mess"), x, w, crowd.mess, 0, 1, 0, Math.round(crowd.mess * 100) + " %");
-        crowd.turn = slider(c, "crowd.turn", t("crowd.turn"), x, w, crowd.turn, 0, 180, 0, null);
-        crowd.sizes = slider(c, "crowd.sizes", t("crowd.sizes"), x, w, crowd.sizes, 0, 1, 0, Math.round(crowd.sizes * 100) + " %");
-        if (crowd.shape == Crowd.Shape.CIRCLE) crowd.inward = toggle(c, t("crowd.inward"), x, w, crowd.inward);
-        step = step(c, t("crowd.seed"), String.valueOf(crowd.seed), x, w);
+        if (crowd.shape == Crowd.Shape.SQUARE) crowd.wide = Math.round(slider(c, "crowd.wide", t("crowd.wide"), x, w, crowd.wide, 0, 50, 0, crowd.wide == 0 ? t("crowd.auto") : null));
+        if (crowd.shape == Crowd.Shape.CIRCLE) {
+            crowd.arc = slider(c, "crowd.arc", t("crowd.arc"), x, w, crowd.arc, 20, 360, 360, null);
+            crowd.inward = toggle(c, t("crowd.inward"), x, w, crowd.inward);
+        }
+        crowd.mess = percent(c, "crowd.mess", x, w, crowd.mess, 0, 0);
+        step = step(c, null, t("crowd.seed") + " " + crowd.seed, x, w);
         crowd.seed = Math.max(1, crowd.seed + step);
-        if (action(t("crowd.make", crowd.count - 1), x, w)) studio.crowd(crowd);
-        label(c, t("crowd.undo"), x, w);
+        title(c, t("crowd.each"), x, w);
+        models(c, x, w);
+        crowd.skins = toggle(c, t("crowd.skins"), x, w, crowd.skins);
+        crowd.poses = toggle(c, t("crowd.poses"), x, w, crowd.poses);
+        crowd.sizes = percent(c, "crowd.sizes", x, w, crowd.sizes, 0, 0);
+        crowd.camera = toggle(c, t("crowd.camera"), x, w, crowd.camera);
+        if (!crowd.camera) crowd.turn = slider(c, "crowd.turn", t("crowd.turn"), x, w, crowd.turn, 0, 180, 0, null);
+        crowd.heads = slider(c, "crowd.heads", t("crowd.heads"), x, w, crowd.heads, 0, 90, 0, null);
+        title(c, t("crowd.where"), x, w);
+        crowd.ground = toggle(c, t("crowd.ground"), x, w, crowd.ground);
+        crowd.walls = toggle(c, t("crowd.walls"), x, w, crowd.walls);
+        crowd.only = blocks("only", crowd.only, x, w);
+        crowd.never = blocks("never", crowd.never, x, w);
+        if (live && studio.crowding()) studio.adjust(crowd);
+    }
+
+    /** Une part pour chaque modèle, quand on en mélange plusieurs. */
+    private void models(Canvas c, int x, int w) {
+        List<Figure> from = studio.crowdModels();
+        if (from.size() < 2 || from.size() > 12) return;
+        float sum = 0;
+        for (Figure f : from) sum += crowd.share(f.id);
+        for (Figure f : from) {
+            float share = crowd.share(f.id);
+            crowd.share(f.id, slider(c, "share" + f.id, f.title().isEmpty() ? t("me") : f.title(), x, w, share, 0, 4, 1, sum == 0 ? "-" : Math.round(100 * share / sum) + " %"));
+        }
+    }
+
+    private String blocks(String id, String value, int x, int w) {
+        String text = field("crowd." + id, value, t("crowd." + id), x, w);
+        if (!ui.focused("crowd." + id)) return text;
+        int cut = text.lastIndexOf(',') + 1;
+        String[] chosen = {text};
+        suggestions(studio.game.suggestRole(Figure.BLOCK + text.substring(cut).trim()), x, w, s -> chosen[0] = text.substring(0, cut) + s, s -> s);
+        return chosen[0];
     }
 
     private void camera(Canvas c, int x, int w) {
@@ -606,6 +648,19 @@ public final class Editor {
         if (own) s.hour = Math.round(slider(c, "hour", t("hour"), x, w, s.hour, 0, 23999, 6000, String.format("%02d:%02d", (s.hour / 1000 + 6) % 24, s.hour % 1000 * 60 / 1000)));
         int step = step(c, t("weather"), t("weather." + s.weather), x, w);
         if (step != 0) s.weather = Math.floorMod(s.weather + 1 + step, 4) - 1;
+        title(c, t("light"), x, w);
+        s.sunTurn = slider(c, "sun.turn", t("sun.turn"), x, w, s.sunTurn, -180, 180, 0, null);
+        if (toggle(c, t("light.own"), x, w, s.light >= 0) != s.light >= 0) s.light = s.light >= 0 ? -1 : .5f;
+        if (s.light >= 0) s.light = percent(c, "light.level", x, w, s.light, 0, .5f);
+        s.noSun = !toggle(c, t("sun"), x, w, !s.noSun);
+        s.noMoon = !toggle(c, t("moon"), x, w, !s.noMoon);
+        if (!s.noMoon) s.moon = Math.floorMod(s.moon + 1 + step(c, null, t("moon." + s.moon), x, w), 9) - 1;
+        s.noStars = !toggle(c, t("stars"), x, w, !s.noStars);
+        s.noFog = !toggle(c, t("fog"), x, w, !s.noFog);
+        s.clouds = Math.floorMod(s.clouds + 1 + step(c, t("clouds"), t("clouds." + s.clouds), x, w), 4) - 1;
+        if (s.clouds != 0) s.cloudHeight = Math.round(slider(c, "cloud.height", t("cloud.height"), x, w, s.cloudHeight, -150, 150, 0, null));
+        if (!studio.game.shader().isEmpty()) label(c, t("light.shader"), x, w);
+        title(c, t("look.world"), x, w);
         List<String> packs = studio.game.shaders();
         if (!packs.isEmpty()) {
             List<String> all = new java.util.ArrayList<>(packs);

@@ -78,8 +78,8 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 - **Placer** : des flèches pour bouger, des anneaux pour tourner, un carré pour agrandir (touche **G** pour changer), sur les axes du monde ou du personnage, avec ou sans crans.
 - **Poser** : chaque membre se tire à la souris, coudes et genoux compris, et sa largeur, sa longueur et son épaisseur se règlent. Il y a des poses prêtes et des poses gardées. Un Pokémon peut être figé à n'importe quel instant d'une attaque ou d'un cri.
 - **Qui** : pseudo, skin, cape et vent dans la cape, élytres ouvertes, équipement avec ornements et teintures, arc plus ou moins tendu. N'importe quel personnage ou bloc peut changer de couleur, devenir transparent ou se réduire à une silhouette.
-- **Foule** : une ligne, une grille ou un cercle de copies d'un personnage.
-- **Vues** et **Monde** : cadrages gardés, angle de vue, heure, météo.
+- **Foule** : une ligne, une grille, un cercle ou un groupe dispersé, qui mélange les personnages choisis. Skins, poses, tailles et regards au hasard ; chacun se pose sur le sol, jamais dans un mur, et seulement sur les blocs voulus. Tout reste réglable après coup.
+- **Vues** et **Monde** : cadrages gardés, angle de vue, heure, météo, direction du soleil et des ombres (aussi avec Complementary et les shaders du même genre), forme de la lune, nuages, étoiles, brouillard.
 - **Photo** : jusqu'en 4K, une série pour chaque vue, heure et rendu cochés. Chaque série contient l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, la profondeur ou l'image sans ciel.
 - **Clip sur fond transparent** (onglet Photo) : la scène s'anime pendant quelques secondes, avec ou sans tour complet, et sort en `.mov` ProRes 4444 à poser directement sur un montage. Il faut ffmpeg, sinon le clip sort en suite d'images PNG.
 - **Reprendre ce moment** (onglet Scènes) : les joueurs, Pokémon et mobs autour de la caméra deviennent la scène, en pleine partie ou dans un replay Flashback en pause.
