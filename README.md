@@ -75,7 +75,8 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 **F6** arrête le jeu autour de vous et ouvre le studio : la scène à gauche, les réglages à droite, l'image au milieu. L'onglet **Aide** liste les gestes. Il faut Fabric API et Cobblemon ; Iris est facultatif, pour les rendus avec shader.
 
 - **Ajouter** : joueurs (pseudo et skin au choix), Pokémon, mobs, blocs, objets, particules, constructions, images, modèles Blockbench.
-- **Poser** : chaque membre se tire à la souris, avec des poses prêtes et des poses gardées. Un Pokémon peut être figé à n'importe quel instant d'une attaque ou d'un cri.
+- **Placer** : des flèches pour bouger, des anneaux pour tourner, un carré pour agrandir (touche **G** pour changer), sur les axes du monde ou du personnage, avec ou sans crans.
+- **Poser** : chaque membre se tire à la souris, coudes et genoux compris, et sa largeur, sa longueur et son épaisseur se règlent. Il y a des poses prêtes et des poses gardées. Un Pokémon peut être figé à n'importe quel instant d'une attaque ou d'un cri.
 - **Foule** : une ligne, une grille ou un cercle de copies d'un personnage.
 - **Vues** et **Monde** : cadrages gardés, angle de vue, heure, météo.
 - **Photo** : jusqu'en 4K, une série pour chaque vue, heure et rendu cochés. Chaque série contient l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, la profondeur ou l'image sans ciel.

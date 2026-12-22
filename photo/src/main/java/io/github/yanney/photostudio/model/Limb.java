@@ -5,6 +5,10 @@ public final class Limb {
     public float rx, ry, rz;
     public float px, py, pz;
     public float scale = 1;
+    /** Largeur, longueur et épaisseur, en plus de la taille. */
+    public float sx = 1, sy = 1, sz = 1;
+    /** Le coude ou le genou : son angle et vers où il plie, en degrés. */
+    public float bend, bendTo;
     public boolean hidden;
 
     public Limb() {}
@@ -16,7 +20,7 @@ public final class Limb {
     }
 
     public boolean neutral() {
-        return rx == 0 && ry == 0 && rz == 0 && px == 0 && py == 0 && pz == 0 && scale == 1 && !hidden;
+        return rx == 0 && ry == 0 && rz == 0 && px == 0 && py == 0 && pz == 0 && scale == 1 && sx == 1 && sy == 1 && sz == 1 && bend == 0 && !hidden;
     }
 
     public Limb copy() {
@@ -24,12 +28,14 @@ public final class Limb {
         c.ry = ry;
         c.rz = rz;
         c.px = px;
+        c.bendTo = bendTo;
         return c;
     }
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof Limb l && rx == l.rx && ry == l.ry && rz == l.rz && px == l.px && py == l.py && pz == l.pz && scale == l.scale && hidden == l.hidden;
+        return o instanceof Limb l && rx == l.rx && ry == l.ry && rz == l.rz && px == l.px && py == l.py && pz == l.pz && scale == l.scale
+                && sx == l.sx && sy == l.sy && sz == l.sz && bend == l.bend && bendTo == l.bendTo && hidden == l.hidden;
     }
 
     @Override
@@ -43,6 +49,11 @@ public final class Limb {
         m.py = py;
         m.pz = pz;
         m.scale = scale;
+        m.sx = sx;
+        m.sy = sy;
+        m.sz = sz;
+        m.bend = bend;
+        m.bendTo = -bendTo;
         m.hidden = hidden;
         return m;
     }

@@ -8,8 +8,8 @@ import java.util.List;
 
 /** Ce que le studio demande à Minecraft. */
 public interface Game {
-    /** Un membre du personnage choisi. @param key son chemin dans le modèle, gardé dans la scène */
-    record Part(String key, String name) {}
+    /** Un membre du personnage choisi. @param key son chemin dans le modèle, gardé dans la scène, @param folds a un coude ou un genou */
+    record Part(String key, String name, boolean folds) {}
 
     String text(String key, Object... args);
 

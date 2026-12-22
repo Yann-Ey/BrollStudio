@@ -3,10 +3,15 @@ package io.github.yanney.photostudio.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.math.Ease;
+import io.github.yanney.photostudio.model.Elbow;
 import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Gizmo;
 import io.github.yanney.photostudio.model.Grip;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.ui.Canvas;
 import io.github.yanney.photostudio.ui.Editor;
 import io.github.yanney.photostudio.ui.Fair;
@@ -21,9 +26,12 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix3f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** L'écran du studio : le monde au milieu se règle à la souris, le menu commun s'occupe des bords. */
@@ -32,7 +40,10 @@ final class StudioScreen extends Screen implements Canvas {
     /** Distance de la souris à un point de membre, en pixels de l'interface. */
     private static final double REACH = 7;
 
-    private enum Drag { NONE, FIGURE, LIMB, LOOK, PAN }
+    private enum Drag { NONE, FIGURE, LIMB, LOW, HANDLE, LOOK, PAN }
+
+    /** Rouge, vert et bleu, comme dans tous les logiciels 3D, puis le milieu. */
+    private static final int[] AXES = {0xFFE4523F, 0xFF7CC142, 0xFF4C8FE8, Fair.CREAM};
 
     private final Stage stage;
     private final Studio studio;
@@ -42,6 +53,12 @@ final class StudioScreen extends Screen implements Canvas {
     private Drag drag = Drag.NONE;
     /** Où le personnage a été attrapé, par rapport à ses pieds. */
     private Vec3 hold = Vec3.ZERO;
+    /** La poignée tenue, et tout ce qu'elle règle tel que c'était au moment de l'attraper. */
+    private Gizmo.Pull pull;
+    private Figure start;
+    private Limbs.Spot startSpot;
+    private Vector3f[] startAxes;
+    private String readout = "";
     private long lastFrame = System.nanoTime(), lastClick;
 
     StudioScreen(Stage stage) {
@@ -69,12 +86,177 @@ final class StudioScreen extends Screen implements Canvas {
         Figure f = studio.figure();
         if (f != null && !f.hidden && !editor.adding()) mark(f, mouseX, mouseY);
         if (!editor.adding()) for (Figure o : studio.chosen()) if (o != f && !o.hidden) arrow(o, Fair.CREAM);
+        if (f != null && !f.hidden && !editor.adding()) handles(f, mouseX, mouseY);
         editor.draw(this, mouseX, mouseY);
         if (thumb) {
             int[] free = editor.free(width);
             this.thumb.draw(g, font, free[0], free[1], height - 18);
         }
         if (editor.takeSound()) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
+    }
+
+    // Poignées
+
+    private Limbs.Spot held(Figure f) {
+        for (Limbs.Spot s : stage.spots(f)) if (s.key().equals(studio.part)) return s;
+        return null;
+    }
+
+    /** Les poignées de ce qu'on règle, ou {@code null} dans les onglets où il n'y en a pas. */
+    private Gizmo gizmo(Figure f) {
+        if (editor.posing()) {
+            Limbs.Spot s = held(f);
+            return s == null ? null : new Gizmo(stage.view, width, height, studio.settings.limbTool, s.pivot(), axes(s, studio.settings.limbTool));
+        }
+        if (!editor.placing()) return null;
+        Vector3f feet = new Vec3(f.x, f.y, f.z).subtract(stage.view.eye).toVector3f();
+        return new Gizmo(stage.view, width, height, studio.settings.tool, feet, axes(f, studio.settings.tool));
+    }
+
+    private Vector3f[] axes(Figure f, Gizmo.Tool tool) {
+        // Une seule taille pour tout le personnage : une seule poignée.
+        if (tool == Gizmo.Tool.SIZE) return new Vector3f[] {null, new Vector3f(0, 1, 0), null};
+        if (tool == Gizmo.Tool.MOVE && !studio.settings.ownAxes) return new Vector3f[] {new Vector3f(1, 0, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, 1)};
+        Quaternionf turn = new Quaternionf().rotateY((float) Math.toRadians(-f.yaw));
+        Vector3f side = turn.transform(new Vector3f(0, 0, 1));
+        // Chaque anneau tourne un seul réglage : le personnage se penche de côté, puis en avant.
+        if (tool == Gizmo.Tool.TURN) turn.rotateZ((float) Math.toRadians(f.leanSide));
+        return new Vector3f[] {turn.transform(new Vector3f(1, 0, 0)), new Vector3f(0, 1, 0), side};
+    }
+
+    private static Vector3f[] axes(Limbs.Spot s, Gizmo.Tool tool) {
+        Matrix3f in = new Matrix3f(s.parent());
+        Vector3f r = s.rotation();
+        Vector3f[] all = new Vector3f[3];
+        if (tool == Gizmo.Tool.SIZE) in.rotateZYX(r.z, r.y, r.x);
+        for (int i = 0; i < 3; i++) all[i] = in.getColumn(i, new Vector3f());
+        if (tool == Gizmo.Tool.TURN) {
+            // Les trois angles s'appliquent l'un dans l'autre : chaque anneau est dans le repère de celui qui le porte.
+            all[1] = new Matrix3f(in).rotateZ(r.z).getColumn(1, new Vector3f());
+            all[0] = new Matrix3f(in).rotateZ(r.z).rotateY(r.y).getColumn(0, new Vector3f());
+        }
+        for (Vector3f a : all) a.normalize();
+        return all;
+    }
+
+    private void handles(Figure f, int mouseX, int mouseY) {
+        Gizmo gizmo = gizmo(f);
+        if (gizmo == null) return;
+        int near = drag == Drag.HANDLE ? pull.axis : drag == Drag.NONE && !editor.over(mouseX, width) ? gizmo.over(mouseX, mouseY) : -1;
+        for (int i = 0; i <= Gizmo.CENTER; i++) {
+            if (drag == Drag.HANDLE && i != near) continue;
+            for (float[] l : gizmo.lines(i)) line(l, i == near ? Fair.YELLOW : AXES[i]);
+        }
+        if (drag == Drag.HANDLE) Fair.outlined(this, readout, mouseX + 10, mouseY - 12, Fair.CREAM);
+    }
+
+    /** Un trait en pixels bien carrés, bordé de sombre pour se voir sur la neige comme la nuit. */
+    private void line(float[] l, int color) {
+        int steps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(l[2] - l[0]), Math.abs(l[3] - l[1]))));
+        if (steps > 4 * width) return;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i <= steps; i++) {
+                int x = Math.round(l[0] + (l[2] - l[0]) * i / steps), y = Math.round(l[1] + (l[3] - l[1]) * i / steps);
+                if (pass == 0) fill(x, y + 1, x + 2, y + 2, 0x66180F0A);
+                else fill(x, y, x + 1, y + 1, color);
+            }
+        }
+    }
+
+    private boolean grabHandle(Figure f, double x, double y) {
+        Gizmo gizmo = gizmo(f);
+        int axis = gizmo == null ? -1 : gizmo.over(x, y);
+        if (axis < 0) return false;
+        // Un point de membre plus proche de la souris passe avant.
+        Limbs.Spot s = editor.posing() && axis != Gizmo.CENTER ? spot(f, x, y) : null;
+        if (s != null && !s.key().equals(studio.part)) {
+            Vector3f p = stage.view.screen(s.grip());
+            if (Math.hypot(p.x * width - x, p.y * height - y) < gizmo.distance(axis, x, y)) return false;
+        }
+        start = f.snapshot();
+        startSpot = editor.posing() ? held(f) : null;
+        startAxes = startSpot == null ? axes(f, gizmo.tool) : axes(startSpot, gizmo.tool);
+        pull = gizmo.pull(axis, x, y);
+        readout = "";
+        drag = Drag.HANDLE;
+        return true;
+    }
+
+    private void pullHandle(Figure f, double x, double y) {
+        PhotoSettings o = studio.settings;
+        boolean snap = o.snap != hasControlDown();
+        double far = snap ? o.snapMove : 0, turn = snap ? o.snapTurn : 0, size = snap ? .1 : 0;
+        if (startSpot != null) pullLimb(f, x, y, turn, size, snap);
+        else pullFigure(f, x, y, far, turn, size);
+    }
+
+    private void pullFigure(Figure f, double x, double y, double far, double turn, double size) {
+        int axis = pull.axis;
+        switch (studio.settings.tool) {
+            case MOVE -> {
+                Vector3f by = axis == Gizmo.CENTER ? pull.free(x, y) : new Vector3f(startAxes[axis]).mul((float) pull.to(x, y));
+                boolean own = studio.settings.ownAxes && axis != Gizmo.CENTER;
+                if (own) by.set(startAxes[axis]).mul((float) Gizmo.snap(pull.to(x, y), far));
+                double grid = own ? 0 : far;
+                // Sur les axes du monde, on tombe sur la grille des blocs, d'où qu'on parte.
+                f.x = by.x == 0 ? start.x : Gizmo.snap(start.x + by.x, grid);
+                f.y = by.y == 0 ? start.y : Gizmo.snap(start.y + by.y, grid);
+                f.z = by.z == 0 ? start.z : Gizmo.snap(start.z + by.z, grid);
+                readout = stage.text("photostudio.readout.blocks", String.format("%.2f", Math.sqrt((f.x - start.x) * (f.x - start.x) + (f.y - start.y) * (f.y - start.y) + (f.z - start.z) * (f.z - start.z))));
+            }
+            case TURN -> {
+                float by = (float) Math.toDegrees(pull.to(x, y));
+                float was = axis == 0 ? start.leanForward : axis == 1 ? start.yaw : start.leanSide;
+                float now = (float) Ease.wrap(Gizmo.snap(was + (axis == 1 ? -by : by), turn));
+                if (axis == 0) f.leanForward = now;
+                else if (axis == 1) {
+                    float moved = (float) Ease.wrap(now - f.yaw);
+                    f.yaw = now;
+                    studio.orbit(moved);
+                } else f.leanSide = now;
+                readout = Math.round(now) + "°";
+            }
+            case SIZE -> {
+                f.scale = (float) Math.clamp(Gizmo.snap(start.scale * pull.to(x, y), size), .1, 16);
+                readout = "x" + String.format("%.2f", f.scale);
+            }
+        }
+    }
+
+    private void pullLimb(Figure f, double x, double y, double turn, double size, boolean snap) {
+        int axis = pull.axis;
+        Limb was = start.limb(studio.part), limb = f.limb(studio.part).copy();
+        switch (studio.settings.limbTool) {
+            case MOVE -> {
+                Matrix3f in = startSpot.parent();
+                Vector3f by = axis == Gizmo.CENTER ? new Matrix3f(in).invert().transform(pull.free(x, y))
+                        : new Vector3f(axis == 0 ? 1 : 0, axis == 1 ? 1 : 0, axis == 2 ? 1 : 0).mul((float) pull.to(x, y) / in.getColumn(axis, new Vector3f()).length());
+                double step = snap ? 1 : 0;
+                limb.px = (float) Math.clamp(by.x == 0 ? was.px : Gizmo.snap(was.px + by.x * 16, step), -64, 64);
+                limb.py = (float) Math.clamp(by.y == 0 ? was.py : Gizmo.snap(was.py + by.y * 16, step), -64, 64);
+                limb.pz = (float) Math.clamp(by.z == 0 ? was.pz : Gizmo.snap(was.pz + by.z * 16, step), -64, 64);
+                readout = String.format("%.1f  %.1f  %.1f", limb.px, limb.py, limb.pz);
+            }
+            case TURN -> {
+                // Dans un modèle retourné comme un gant, tout tourne à l'envers.
+                double by = Math.toDegrees(pull.to(x, y)) * Math.signum(startSpot.parent().determinant());
+                float now = (float) Ease.wrap(Gizmo.snap((axis == 0 ? was.rx : axis == 1 ? was.ry : was.rz) + by, turn));
+                if (axis == 0) limb.rx = now;
+                else if (axis == 1) limb.ry = now;
+                else limb.rz = now;
+                readout = Math.round(now) + "°";
+            }
+            case SIZE -> {
+                double by = pull.to(x, y);
+                float now = (float) Math.clamp(Gizmo.snap((axis == 0 ? was.sx : axis == 1 ? was.sy : axis == 2 ? was.sz : was.scale) * by, size), .1, 4);
+                if (axis == 0) limb.sx = now;
+                else if (axis == 1) limb.sy = now;
+                else if (axis == 2) limb.sz = now;
+                else limb.scale = now;
+                readout = "x" + String.format("%.2f", now);
+            }
+        }
+        f.limb(studio.part, limb);
     }
 
     /** Montre le personnage choisi, et ses membres dans l'onglet des poses. */
@@ -85,12 +267,16 @@ final class StudioScreen extends Screen implements Canvas {
             arrow(f, Fair.YELLOW);
             return;
         }
-        Limbs.Spot near = drag == Drag.LIMB ? null : spot(f, mouseX, mouseY);
+        Limbs.Spot near = drag != Drag.NONE ? null : spot(f, mouseX, mouseY);
+        List<int[]> drawn = new ArrayList<>();
         for (Limbs.Spot s : stage.spots(f)) {
             Vector3f p = stage.view.screen(s.grip());
             if (p == null) continue;
             int x = (int) (p.x * width), y = (int) (p.y * height);
             boolean chosen = s.key().equals(studio.part);
+            // Doigts, griffes, yeux : de loin, un seul point suffit pour tout le paquet. En approchant, ils se séparent.
+            if (!chosen && s != near && drawn.stream().anyMatch(o -> Math.abs(o[0] - x) < 5 && Math.abs(o[1] - y) < 5)) continue;
+            drawn.add(new int[] {x, y});
             int r = chosen || s == near ? 3 : 2;
             fill(x - r, y - r, x + r + 1, y + r + 1, Fair.INK);
             fill(x - r + 1, y - r + 1, x + r, y + r, chosen ? Fair.YELLOW : s == near ? 0xFFFFFFFF : Fair.CREAM);
@@ -134,7 +320,7 @@ final class StudioScreen extends Screen implements Canvas {
         long now = System.nanoTime();
         double seconds = Math.min(.1, (now - lastFrame) / 1e9);
         lastFrame = now;
-        if (editor.typing() || hasControlDown()) return;
+        if (editor.typing() || hasControlDown() || drag == Drag.HANDLE) return;
         var o = minecraft.options;
         double ahead = (down(o.keyUp) ? 1 : 0) - (down(o.keyDown) ? 1 : 0), side = (down(o.keyRight) ? 1 : 0) - (down(o.keyLeft) ? 1 : 0);
         double up = (down(o.keyJump) ? 1 : 0) - (down(o.keyShift) ? 1 : 0);
@@ -181,11 +367,13 @@ final class StudioScreen extends Screen implements Canvas {
             return true;
         }
         Figure f = studio.figure();
+        if (f != null && !f.hidden && grabHandle(f, x, y)) return true;
         if (editor.posing() && f != null && !f.hidden) {
             Limbs.Spot s = spot(f, x, y);
             if (s != null) {
-                studio.part = s.key();
-                drag = Drag.LIMB;
+                boolean low = s.key().endsWith(Poses.LOW);
+                studio.part = low ? s.key().substring(0, s.key().length() - Poses.LOW.length()) : s.key();
+                drag = low ? Drag.LOW : Drag.LIMB;
                 return true;
             }
         }
@@ -237,6 +425,12 @@ final class StudioScreen extends Screen implements Canvas {
             case LIMB -> {
                 if (f != null) bend(f, x, y);
             }
+            case LOW -> {
+                if (f != null) fold(f, x, y);
+            }
+            case HANDLE -> {
+                if (f != null) pullHandle(f, x, y);
+            }
             default -> {}
         }
         if (before != null) studio.follow(before);
@@ -278,6 +472,23 @@ final class StudioScreen extends Screen implements Canvas {
             limb.ry = (float) Math.toDegrees(turned.y);
             limb.rz = (float) Math.toDegrees(turned.z);
             f.limb(s.key(), limb);
+            return;
+        }
+    }
+
+    /** La main ou le pied suit la souris : le coude ou le genou se plie, le haut du membre ne bouge pas. */
+    private void fold(Figure f, double x, double y) {
+        for (Limbs.Spot s : stage.spots(f)) {
+            if (!s.key().equals(studio.part + Poses.LOW)) continue;
+            Vec3 at = onPlane(x, y, new Vec3(s.grip()).add(stage.view.eye), forward());
+            if (at == null) return;
+            Vector3f way = new Matrix3f(s.parent()).invert().transform(at.subtract(stage.view.eye).toVector3f().sub(s.pivot()));
+            if (way.lengthSquared() < 1e-6f) return;
+            Limb limb = f.limb(studio.part).copy();
+            float[] to = Elbow.toward(way, limb.bendTo, Poses.isLeg(studio.part));
+            limb.bend = to[0];
+            limb.bendTo = to[1];
+            f.limb(studio.part, limb);
             return;
         }
     }
@@ -331,6 +542,7 @@ final class StudioScreen extends Screen implements Canvas {
         if (key == GLFW.GLFW_KEY_DELETE) studio.delete();
         else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) studio.view(key - GLFW.GLFW_KEY_1);
         else if (key == GLFW.GLFW_KEY_INSERT) editor.add();
+        else if (key == GLFW.GLFW_KEY_G) editor.nextTool();
         else if (key == GLFW.GLFW_KEY_TAB) editor.togglePanels();
         else if (key == GLFW.GLFW_KEY_ESCAPE) onClose();
         return true;
