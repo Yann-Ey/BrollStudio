@@ -37,6 +37,7 @@ final class StudioScreen extends Screen implements Canvas {
     private final Stage stage;
     private final Studio studio;
     private final Editor editor;
+    private final Thumb thumb = new Thumb();
     private GuiGraphics g;
     private Drag drag = Drag.NONE;
     /** Où le personnage a été attrapé, par rapport à ses pieds. */
@@ -60,12 +61,19 @@ final class StudioScreen extends Screen implements Canvas {
             lastFrame = System.nanoTime();
             return;
         }
+        boolean thumb = studio.settings.thumb && !editor.adding();
+        // Avant tout dessin de l'interface : la miniature ne doit montrer que le monde.
+        if (thumb) this.thumb.take(studio.settings.aspect());
         fly();
         editor.fine(hasShiftDown());
         Figure f = studio.figure();
         if (f != null && !f.hidden && !editor.adding()) mark(f, mouseX, mouseY);
         if (!editor.adding()) for (Figure o : studio.chosen()) if (o != f && !o.hidden) arrow(o, Fair.CREAM);
         editor.draw(this, mouseX, mouseY);
+        if (thumb) {
+            int[] free = editor.free(width);
+            this.thumb.draw(g, font, free[0], free[1], height - 18);
+        }
         if (editor.takeSound()) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
     }
 
@@ -330,6 +338,7 @@ final class StudioScreen extends Screen implements Canvas {
 
     @Override
     public void removed() {
+        thumb.close();
         stage.leave();
     }
 

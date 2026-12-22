@@ -238,5 +238,18 @@
   "photostudio.kind.model": "Models",
   "photostudio.empty.model": "Drop a Blockbench file on the window.",
   "photostudio.model.unpainted": "The model has no texture: put it next to it, with the same name.",
-  "photostudio.error.kind": "The studio cannot open %s"
+  "photostudio.error.kind": "The studio cannot open %s",
+  "photostudio.clip": "Transparent clip",
+  "photostudio.clip.length": "Length",
+  "photostudio.clip.smooth": "60 frames per second",
+  "photostudio.clip.turn": "Full turn",
+  "photostudio.clip.film": "Film the clip",
+  "photostudio.clip.folder": "Clips folder",
+  "photostudio.clip.done": "Clip ready: %s",
+  "photostudio.clip.images": "ffmpeg not found, image sequence in %s",
+  "photostudio.capture": "Capture this moment",
+  "photostudio.capture.hint": "Replaces the scene with the players, Pokémon and mobs around the camera. Also works in a Flashback replay.",
+  "photostudio.capture.none": "Nobody around the camera",
+  "photostudio.capture.done": "Moment captured: %s characters",
+  "photostudio.thumb": "YouTube size preview"
 }

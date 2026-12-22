@@ -27,10 +27,23 @@ public final class Encoder {
     public final Path log;
 
     public Encoder(Path ffmpeg, Path file, int width, int height, int fps, boolean editing) throws IOException {
+        this(command(ffmpeg, file, width, height, fps, editing), file, width, height);
+    }
+
+    /** Une vidéo dont le fond reste transparent, que Premiere lit directement. La première ligne reçue est celle du haut. */
+    public static Encoder transparent(Path ffmpeg, Path file, int width, int height, int fps) throws IOException {
+        return new Encoder(List.of(ffmpeg.toString(), "-y", "-hide_banner", "-loglevel", "warning", "-f", "rawvideo", "-pix_fmt", "rgba",
+                "-s", width + "x" + height, "-r", String.valueOf(fps), "-i", "-",
+                "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuva444p10le",
+                "-c:v", "prores_ks", "-profile:v", "4444", "-vendor", "apl0", "-alpha_bits", "16",
+                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", file.toString()), file, width, height);
+    }
+
+    private Encoder(List<String> command, Path file, int width, int height) throws IOException {
         this.file = file;
         this.log = file.resolveSibling("ffmpeg.log");
         this.frameSize = width * height * 4;
-        process = new ProcessBuilder(command(ffmpeg, file, width, height, fps, editing))
+        process = new ProcessBuilder(command)
                 .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         for (int i = 0; i < 5; i++) free.add(ByteBuffer.allocateDirect(frameSize));
         writer = new Thread(this::write, "BrollStudio encoder");

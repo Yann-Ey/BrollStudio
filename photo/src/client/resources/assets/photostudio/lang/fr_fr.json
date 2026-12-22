@@ -312,5 +312,18 @@
   "photostudio.kind.model": "Modèles",
   "photostudio.empty.model": "Lâchez un fichier Blockbench sur la fenêtre.",
   "photostudio.model.unpainted": "Il manque l'image du modèle : mettez-la à côté, avec le même nom.",
-  "photostudio.error.kind": "Le studio ne sait pas ouvrir %s"
+  "photostudio.error.kind": "Le studio ne sait pas ouvrir %s",
+  "photostudio.clip": "Clip sur fond transparent",
+  "photostudio.clip.length": "Durée",
+  "photostudio.clip.smooth": "60 images par seconde",
+  "photostudio.clip.turn": "Tour complet",
+  "photostudio.clip.film": "Filmer le clip",
+  "photostudio.clip.folder": "Dossier des clips",
+  "photostudio.clip.done": "Clip prêt : %s",
+  "photostudio.clip.images": "ffmpeg absent, suite d'images dans %s",
+  "photostudio.capture": "Reprendre ce moment",
+  "photostudio.capture.hint": "Remplace la scène par les joueurs, Pokémon et mobs autour de la caméra. Marche aussi dans un replay Flashback.",
+  "photostudio.capture.none": "Personne autour de la caméra",
+  "photostudio.capture.done": "Moment repris : %s personnages",
+  "photostudio.thumb": "Aperçu taille YouTube"
 }

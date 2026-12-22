@@ -73,12 +73,16 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 - **Foule** : une ligne, une grille ou un cercle de copies d'un personnage.
 - **Vues** et **Monde** : cadrages gardés, angle de vue, heure, météo.
 - **Photo** : jusqu'en 4K, une série pour chaque vue, heure et rendu cochés. Chaque série contient l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, la profondeur ou l'image sans ciel.
+- **Clip sur fond transparent** (onglet Photo) : la scène s'anime pendant quelques secondes, avec ou sans tour complet, et sort en `.mov` ProRes 4444 à poser directement sur un montage. Il faut ffmpeg, sinon le clip sort en suite d'images PNG.
+- **Reprendre ce moment** (onglet Scènes) : les joueurs, Pokémon et mobs autour de la caméra deviennent la scène, en pleine partie ou dans un replay Flashback en pause.
+- **Aperçu taille YouTube** (onglet Vues) : la vue aux tailles où elle sera vue, sur l'accueil et dans les suggestions.
 
 Tout est dans le dossier `photostudio` du jeu :
 
 | Dossier | Contenu |
 | --- | --- |
 | `photos` | Les photos, un dossier par série |
+| `clips` | Les clips sur fond transparent |
 | `scenes`, `personnages` | Ce que le studio garde |
 | `modeles` | `.bbmodel`, ou `.geo.json` avec sa texture `.png` du même nom |
 | `constructions` | `.schem`, `.litematic`, `.nbt` |

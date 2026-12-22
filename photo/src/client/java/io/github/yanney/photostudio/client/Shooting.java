@@ -56,13 +56,15 @@ final class Shooting {
     private final List<Shoot> list = new ArrayList<>();
     private final int total;
     private final ExecutorService writer = Executors.newSingleThreadExecutor(r -> new Thread(r, "Studio photo"));
-    private final AtomicInteger pending = new AtomicInteger();
+    private final AtomicInteger pending = new AtomicInteger(), empty = new AtomicInteger();
     private volatile String error;
 
     private final int oldWidth, oldHeight;
     private final String oldShader;
-    private final PhotoScene.Shot oldView;
-    private final int oldHour;
+    /** La scène montée par le joueur. Pendant les prises, on travaille sur une copie. */
+    private final PhotoScene original;
+    /** Le clip en cours d'écriture. Ne sert que dans le fil d'écriture. */
+    private Clip clip;
     private int at = -1, done, wait, waited, factor = 1, maskFactor = 1;
     /** Depuis quand tout le décor est dessiné. */
     private long calm;
@@ -85,8 +87,8 @@ final class Shooting {
         oldWidth = mc.getWindow().getWidth();
         oldHeight = mc.getWindow().getHeight();
         oldShader = Shaders.current();
-        oldView = stage.studio.scene.camera;
-        oldHour = stage.studio.scene.hour;
+        original = stage.studio.scene;
+        stage.studio.scene = PhotoScene.fromJson(original.toJson());
         mc.tell(this::next);
     }
 
@@ -108,7 +110,11 @@ final class Shooting {
     }
 
     private static boolean cutOut(Shoot s) {
-        return s.kind() == Shoot.Kind.GROUP || s.kind() == Shoot.Kind.ONE;
+        return s.kind() == Shoot.Kind.GROUP || s.kind() == Shoot.Kind.ONE || s.kind() == Shoot.Kind.CLIP;
+    }
+
+    boolean filming() {
+        return list.getLast().kind() == Shoot.Kind.CLIP;
     }
 
     private Shoot now() {
@@ -165,6 +171,11 @@ final class Shooting {
         scene.camera = s.batch().camera().copy();
         scene.hour = s.batch().hour();
         wait = plain(s) ? 3 : stage.studio.settings.settle + (look ? 20 : 0);
+        if (s.kind() == Shoot.Kind.CLIP) {
+            Shoot.advance(original, scene, stage.studio.settings, s.frame());
+            // D'une image à la suivante presque rien ne change : le shader n'a que son lissage à refaire.
+            if (s.frame() > 0) wait = plain(s) ? 0 : 2;
+        }
         waited = 0;
         if (at == 0 || !list.get(at - 1).look().equals(s.look()) || !list.get(at - 1).batch().camera().same(s.batch().camera())) unsettle();
         ready = true;
@@ -310,7 +321,17 @@ final class Shooting {
         writer.execute(() -> {
             try {
                 Files.createDirectories(folder);
-                if (!ImageIO.write(making.make(), "png", folder.resolve(s.file() + ".png").toFile())) throw new IOException("Format PNG absent");
+                if (s.kind() == Shoot.Kind.CLIP) {
+                    film(s, making.make());
+                    return;
+                }
+                BufferedImage made = making.make();
+                // Un personnage hors du cadre : son image à part serait vide.
+                if (s.kind() == Shoot.Kind.ONE && Pixels.empty(pixels(made))) {
+                    empty.incrementAndGet();
+                    return;
+                }
+                if (!ImageIO.write(made, "png", folder.resolve(s.file() + ".png").toFile())) throw new IOException("Format PNG absent");
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 System.getLogger("photostudio").log(System.Logger.Level.ERROR, "Image non enregistrée : " + s.file(), e);
                 error = stage.text("photostudio.error.write", s.file());
@@ -321,9 +342,22 @@ final class Shooting {
         });
     }
 
+    private void film(Shoot s, BufferedImage image) throws IOException {
+        if (clip != null && !clip.name.equals(s.file())) {
+            clip.close();
+            clip = null;
+        }
+        if (clip == null) clip = new Clip(folder, s.file(), image.getWidth(), image.getHeight(), stage.studio.settings.clipRate, stage.studio.folder);
+        clip.add(image);
+    }
+
+    private static int[] pixels(BufferedImage i) {
+        return ((DataBufferInt) i.getRaster().getDataBuffer()).getData();
+    }
+
     private static BufferedImage image(int[] pixels, int w, int h) {
         BufferedImage i = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        System.arraycopy(pixels, 0, ((DataBufferInt) i.getRaster().getDataBuffer()).getData(), 0, pixels.length);
+        System.arraycopy(pixels, 0, pixels(i), 0, pixels.length);
         return i;
     }
 
@@ -336,13 +370,26 @@ final class Shooting {
     private void end(String notice) {
         if (decor != null) decor.destroyBuffers();
         decor = null;
-        stage.studio.scene.camera = oldView;
-        stage.studio.scene.hour = oldHour;
+        stage.studio.scene = original;
         Shaders.use(oldShader);
         size(oldWidth, oldHeight);
         size(oldWidth, oldHeight);
         // Le message attend la dernière image écrite : « fini » veut dire que les fichiers sont là.
-        writer.execute(() -> mc.execute(() -> stage.finished(notice != null ? notice : error != null ? error : stage.text("photostudio.done", total, folder.getFileName().toString()))));
+        writer.execute(() -> {
+            String made = null;
+            if (clip != null) {
+                try {
+                    if (notice == null && error == null) clip.close();
+                    else clip.abort();
+                    made = stage.text(clip.video() ? "photostudio.clip.done" : "photostudio.clip.images", clip.name);
+                } catch (IOException e) {
+                    System.getLogger("photostudio").log(System.Logger.Level.ERROR, "Clip non terminé : " + clip.name, e);
+                    error = stage.text("photostudio.error.write", clip.name);
+                }
+            }
+            String done = made != null ? made : stage.text("photostudio.done", total - empty.get(), folder.getFileName().toString());
+            mc.execute(() -> stage.finished(notice != null ? notice : error != null ? error : done));
+        });
         writer.shutdown();
     }
 }

@@ -116,6 +116,11 @@ public final class Editor {
         return ui.takeSound();
     }
 
+    /** La place laissée libre entre les deux panneaux : début et fin. */
+    public int[] free(int width) {
+        return panels ? new int[] {LEFT + 8, width - RIGHT - 8} : new int[] {0, width};
+    }
+
     public boolean posing() {
         return tab == Tab.POSE && panels;
     }
@@ -482,6 +487,7 @@ public final class Editor {
         title(c, t("guide"), x, w);
         PhotoSettings o = studio.settings;
         o.grid = toggle(c, t("grid"), x, w, o.grid);
+        o.thumb = toggle(c, t("thumb"), x, w, o.thumb);
         List<String> guides = new java.util.ArrayList<>(studio.game.files("guides"));
         guides.addFirst("");
         int at = Math.max(0, guides.indexOf(o.guide)), step = step(c, t("guide.image"), guides.get(at).isEmpty() ? t("guide.none") : guides.get(at), x, w);
@@ -546,6 +552,12 @@ public final class Editor {
         o.each = toggle(c, t("image.each"), x, w, o.each);
         o.skyless = toggle(c, t("image.skyless"), x, w, o.skyless);
         o.depth = toggle(c, t("image.depth"), x, w, o.depth);
+        title(c, t("clip"), x, w);
+        o.clip = Math.round(slider(c, "clip", t("clip.length"), x, w, o.clip, .5f, 20, 3, number(o.clip) + " s") * 10) / 10f;
+        o.clipRate = toggle(c, t("clip.smooth"), x, w, o.clipRate == 60) ? 60 : 30;
+        o.clipTurn = toggle(c, t("clip.turn"), x, w, o.clipTurn);
+        if (room() && ui.button(t("clip.film"), x, y - ROW, w - 4, 16, Ui.Look.CLOTH, false, done == null && !studio.scene.figures.isEmpty())) studio.film();
+        if (action(t("clip.folder"), x, w)) studio.game.openFolder(studio.clips());
         title(c, t("batch"), x, w);
         o.views = toggle(c, t("batch.views", studio.scene.shots.size()), x, w, o.views);
         o.hours = field("hours", o.hours, t("batch.hours"), x, w);
@@ -565,6 +577,8 @@ public final class Editor {
     }
 
     private void scenes(Canvas c, int x, int w) {
+        if (room() && ui.button(t("capture"), x, y - ROW, w - 4, 16, Ui.Look.CLOTH, false, true)) studio.capture();
+        label(c, t("capture.hint"), x, w);
         sceneName = field("scene", sceneName, t("name"), x, w);
         if (action(t("scene.save"), x, w)) studio.saveScene(sceneName);
         if (action(t("scene.new"), x, w)) {

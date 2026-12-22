@@ -555,6 +555,11 @@ final class Stage implements Game {
     }
 
     @Override
+    public List<Figure> around() {
+        return Moment.around(this);
+    }
+
+    @Override
     public void toGround(Figure f) {
         // À flanc de colline, le point de départ peut être sous terre : on remonte jusqu'à l'air libre.
         double top = f.y + .5;
@@ -613,6 +618,11 @@ final class Stage implements Game {
     @Override
     public int[] shooting() {
         return shooting == null ? null : new int[] {shooting.done(), shooting.total()};
+    }
+
+    /** Un clip est en cours : les personnages avancent d'une image à l'autre. */
+    boolean filming() {
+        return shooting != null && shooting.filming();
     }
 
     void cancel() {

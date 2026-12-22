@@ -24,12 +24,19 @@ public final class PhotoSettings {
     public String guide = "";
     public float guideStrength = .5f;
     public boolean smooth = true, hideSelf = true, hideMobs = true, grid = true;
+    /** Montrer la vue à la taille d'une miniature YouTube. */
+    public boolean thumb;
     /** Le monde est en pause pendant qu'on monte la scène. */
     public boolean freeze = true;
     /** Une série d'images par rendu : sans shader, puis chaque shader coché. */
     public Set<String> looks = new LinkedHashSet<>(Set.of(PLAIN));
     /** Images laissées au shader pour se stabiliser avant chaque photo. */
     public int settle = 40;
+
+    /** Clip sur fond transparent : durée en secondes, images par seconde, et un tour complet sur soi-même. */
+    public float clip = 3;
+    public int clipRate = 60;
+    public boolean clipTurn;
 
     public int width() {
         return SIZES[Math.floorMod(size, SIZES.length)][0];
@@ -51,6 +58,8 @@ public final class PhotoSettings {
             if (s.hours == null) s.hours = "";
             if (s.fovs == null) s.fovs = "";
             if (s.guide == null) s.guide = "";
+            s.clip = s.clip >= .5f ? Math.min(20, s.clip) : 3;
+            s.clipRate = s.clipRate == 30 ? 30 : 60;
             s.settle = Math.max(1, Math.min(400, s.settle));
             return s;
         } catch (IOException | JsonSyntaxException e) {

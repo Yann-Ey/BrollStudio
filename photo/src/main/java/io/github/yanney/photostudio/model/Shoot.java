@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.function.Function;
 
 /** La liste des images d'une photo, dans l'ordre où elles sont prises. */
-public record Shoot(String look, Kind kind, int figure, Batch batch, String file) {
+public record Shoot(String look, Kind kind, int figure, Batch batch, String file, int frame) {
     public enum Kind {
         /** Tout ensemble. */
         WHOLE,
@@ -18,7 +18,13 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
         /** Un seul personnage, fond transparent. */
         ONE,
         /** Carte de profondeur, pour flouter ou ajouter de la brume dans Photoshop. */
-        DEPTH
+        DEPTH,
+        /** Une image d'un clip : tous les personnages en mouvement, fond transparent. */
+        CLIP
+    }
+
+    public Shoot(String look, Kind kind, int figure, Batch batch, String file) {
+        this(look, kind, figure, batch, file, 0);
     }
 
     /** Au-delà, c'est une foule : une image par personne ne sert à rien. */
@@ -49,7 +55,30 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
         return all;
     }
 
-    static String slug(String s) {
+    /** Un clip par rendu, vu de la caméra actuelle. @param name début du nom des fichiers */
+    public static List<Shoot> clip(PhotoSettings s, PhotoScene scene, List<String> looks, String name) {
+        List<Shoot> all = new ArrayList<>();
+        if (scene.figures.stream().allMatch(f -> f.hidden)) return all;
+        Batch batch = new Batch(scene.camera.copy(), scene.hour, "");
+        for (String look : looks) {
+            String file = name + "_" + (look.equals(PhotoSettings.PLAIN) ? "sans-shader" : slug(look));
+            for (int i = 0; i < Math.round(s.clip * s.clipRate); i++) all.add(new Shoot(look, Kind.CLIP, 0, batch, file, i));
+        }
+        return all;
+    }
+
+    /** La scène à cet instant du clip. Une attaque part de son début ; une foule garde ses décalages. */
+    public static void advance(PhotoScene from, PhotoScene to, PhotoSettings s, int frame) {
+        float time = (float) frame / s.clipRate;
+        for (int i = 0; i < from.figures.size(); i++) {
+            Figure a = from.figures.get(i), b = to.figures.get(i);
+            b.alive = false;
+            b.moment = a.action.isEmpty() ? a.moment + time : time;
+            if (s.clipTurn) b.yaw = a.yaw + 360 * time / s.clip;
+        }
+    }
+
+    public static String slug(String s) {
         String ascii = java.text.Normalizer.normalize(s.replaceFirst("(?i)\\.zip$", ""), java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
         String clean = ascii.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
         return clean.isEmpty() ? "image" : clean.length() > 40 ? clean.substring(0, 40) : clean;
