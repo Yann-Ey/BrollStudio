@@ -12,9 +12,12 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.model.ElytraModel;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
 
 /** Ce que les mixins ont le droit de demander au studio. */
@@ -70,6 +73,30 @@ public final class Hooks {
     public static float sunTurn() {
         PhotoScene s = scene();
         return s == null ? 0 : s.sunTurn;
+    }
+
+    /** @return vrai si l'objet vient du joueur : il est alors déjà dessiné */
+    public static boolean trinket(ItemStack stack, ItemDisplayContext how, boolean left, PoseStack pose, MultiBufferSource buffers, int light, int overlay, BakedModel model) {
+        return stage() != null && stage().open() && stage().props.trinkets.draw(stack, how, left, pose, buffers, light, overlay, model);
+    }
+
+    // Objets lâchés : ces réglages servent surtout quand le studio est fermé.
+
+    public static boolean itemsStill() {
+        return stage() != null && stage().studio.settings.itemsStill;
+    }
+
+    public static boolean itemsFixed() {
+        return stage() != null && stage().studio.settings.itemsFixed;
+    }
+
+    /** Appelé aussi par le serveur du monde, dans son propre fil. */
+    public static boolean itemsKept() {
+        return stage() != null && stage().studio.settings.itemsKept && Rules.mine();
+    }
+
+    public static boolean itemsFloat() {
+        return stage() != null && stage().studio.settings.itemsFloat && Rules.mine();
     }
 
     public static boolean frozen(Entity e) {

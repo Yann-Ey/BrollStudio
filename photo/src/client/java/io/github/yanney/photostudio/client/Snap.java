@@ -11,13 +11,15 @@ import io.github.yanney.photostudio.model.Framing;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL30C;
 
-/** Une copie de ce que le jeu vient de dessiner, à remontrer en petit. */
-final class Snap {
+/** Une copie de ce que le jeu vient de dessiner, à remontrer en petit ou sur un écran du monde. */
+final class Snap extends AbstractTexture {
     private final Minecraft mc = Minecraft.getInstance();
     private int texture = -1, width, height;
     private float u0, v0, u1, v1;
@@ -31,9 +33,10 @@ final class Snap {
         if (texture < 0) texture = GlStateManager._genTexture();
         RenderSystem.bindTexture(texture);
         if (width != main.width || height != main.height) {
+            // Sans transparence : le jeu en laisse dans le ciel, qui serait troué sur un écran du monde.
             width = main.width;
             height = main.height;
-            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGBA8, width, height, 0, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE, (java.nio.ByteBuffer) null);
+            GL11C.glTexImage2D(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_RGB8, width, height, 0, GL11C.GL_RGB, GL11C.GL_UNSIGNED_BYTE, (java.nio.ByteBuffer) null);
             // Sans images intermédiaires, une réduction aussi forte scintillerait : YouTube, lui, réduit proprement.
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_LINEAR_MIPMAP_LINEAR);
             GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_LINEAR);
@@ -68,7 +71,29 @@ final class Snap {
         RenderSystem.enableBlend();
     }
 
-    void close() {
+    /** @return gauche, haut, droite et bas de la photo dans l'image */
+    float[] crop() {
+        return new float[] {u0, v0, u1, v1};
+    }
+
+    // Pour le jeu, c'est une image comme une autre. Sa taille et ses filtres sont déjà réglés.
+
+    @Override
+    public int getId() {
+        return texture;
+    }
+
+    @Override
+    public void load(ResourceManager manager) {}
+
+    @Override
+    public void setFilter(boolean blur, boolean mipmap) {}
+
+    @Override
+    public void releaseId() {}
+
+    @Override
+    public void close() {
         if (texture >= 0) GlStateManager._deleteTexture(texture);
         texture = -1;
         width = height = 0;

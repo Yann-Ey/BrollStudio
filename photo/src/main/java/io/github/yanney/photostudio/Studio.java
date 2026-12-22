@@ -12,6 +12,7 @@ import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Shoot;
+import io.github.yanney.photostudio.model.WorldRules;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -170,6 +171,64 @@ public final class Studio {
         select(0);
         notice = game.text("photostudio.capture.done", found.size());
         commit();
+    }
+
+    /** Pose dans le monde un écran qui montre une vue gardée. */
+    public void addScreen(int shot) {
+        Figure f = add(Figure.SCREEN + shot);
+        f.bright = true;
+        f.scale = 1.5f;
+    }
+
+    /** Enlève une vue gardée. Les écrans qui montraient les suivantes les montrent toujours. */
+    public void dropShot(int i) {
+        scene.shots.remove(i);
+        for (Figure f : scene.figures) {
+            if (f.watches() > i + 1) f.role = Figure.SCREEN + (f.watches() - 1);
+            // Celui de la vue enlevée ne montre plus rien, plutôt que la suivante.
+            else if (f.watches() == i + 1) f.role = Figure.SCREEN + 9999;
+        }
+        if (settings.monitor > i + 1) settings.monitor--;
+        else if (settings.monitor == i + 1) settings.monitor = 0;
+    }
+
+    // Règles du jeu
+
+    /** Vrai la première fois qu'on ouvre le studio dans un de ses mondes. */
+    public boolean asking() {
+        String world = game.world();
+        return !world.isEmpty() && !settings.asked.contains(world);
+    }
+
+    public void answered() {
+        settings.asked.add(game.world());
+        settings.save(folder.resolve("reglages.json"));
+    }
+
+    /** Met les règles conseillées pour les photos, et retient celles d'avant. */
+    public void prepareRules() {
+        Map<String, Boolean> before = settings.rulesBefore.computeIfAbsent(game.world(), k -> new TreeMap<>());
+        for (Game.Rule r : game.rules()) {
+            Boolean best = WorldRules.best().get(r.id());
+            if (best == null) continue;
+            // Préparer deux fois de suite ne doit pas faire oublier les vraies règles du monde.
+            before.putIfAbsent(r.id(), r.on());
+            if (best != r.on()) game.rule(r.id(), best);
+        }
+        settings.save(folder.resolve("reglages.json"));
+    }
+
+    public boolean prepared() {
+        return settings.rulesBefore.containsKey(game.world());
+    }
+
+    public void restoreRules() {
+        Map<String, Boolean> before = settings.rulesBefore.remove(game.world());
+        if (before == null) return;
+        before.forEach((id, on) -> {
+            if (on != null) game.rule(id, on);
+        });
+        settings.save(folder.resolve("reglages.json"));
     }
 
     public void duplicate() {
@@ -443,8 +502,9 @@ public final class Studio {
 
     /** Le nom dans la langue du jeu ; un pseudo ou un fichier reste tel quel. */
     public String name(Figure f) {
+        if (f.kind().equals(Figure.SCREEN)) return game.text("photostudio.screen.of", f.watches() > 0 && f.watches() <= scene.shots.size() ? shotName(f.watches() - 1) : "?");
         if (f.title().isEmpty()) return f.isPlayer() ? game.text("photostudio.me") : "?";
-        if (f.isPlayer() || f.isModel() || f.kind().equals(Figure.STRUCTURE) || f.kind().equals(Figure.IMAGE)) return f.title();
+        if (f.isPlayer() || f.isModel() || f.kind().equals(Figure.STRUCTURE) || f.kind().equals(Figure.IMAGE) || f.subject().startsWith(Figure.TRINKETS)) return f.title();
         return game.roleName(f.kind() + f.subject().trim().replaceFirst("[ \\[{].*", ""));
     }
 

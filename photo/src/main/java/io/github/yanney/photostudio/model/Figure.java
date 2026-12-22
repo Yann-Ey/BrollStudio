@@ -10,6 +10,10 @@ public final class Figure {
     public static final String BLOCK = "block:", ITEM = "item:", ENTITY = "entity:", IMAGE = "image:", STRUCTURE = "structure:", PARTICLE = "particle:";
     /** Un modèle Blockbench : un accessoire, mais avec des membres. */
     public static final String MODEL = "model:";
+    /** Un écran posé dans le monde, qui montre une vue gardée : {@code screen:1} pour la première. */
+    public static final String SCREEN = "screen:";
+    /** Le dossier des objets du joueur, et le début de leur nom : {@code objets/epee.png}. */
+    public static final String TRINKETS = "objets/";
     public static final int GEAR = 6;
     public static final String NO_CAPE = "-";
     public static final int MOST = 400;
@@ -98,6 +102,11 @@ public final class Figure {
         return isBody() || isModel();
     }
 
+    /** Le numéro de la vue montrée par un écran, à partir de 1, ou 0. */
+    public int watches() {
+        return role.startsWith(SCREEN) && subject().matches("\\d{1,4}") ? Integer.parseInt(subject()) : 0;
+    }
+
     public String kind() {
         return role.substring(0, role.indexOf(':') + 1);
     }
@@ -110,6 +119,7 @@ public final class Figure {
     /** Un nom lisible, pour la liste et les fichiers. */
     public String title() {
         String s = subject().trim().replaceFirst("(^| )skin=.*", "").replaceFirst("[\\[{].*", "").replaceFirst("^(minecraft|cobblemon):", "").replaceFirst("(?i)\\.(png|jpe?g|nbt|schem|litematic|bbmodel|geo\\.json)$", "");
+        if (s.startsWith(TRINKETS)) s = s.substring(TRINKETS.length());
         // « village/plains/houses/plains_small_house_1 » : la fin suffit.
         if (role.startsWith(STRUCTURE)) s = s.substring(s.lastIndexOf('/') + 1);
         if (isPokemon()) {

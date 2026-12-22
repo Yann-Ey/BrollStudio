@@ -79,6 +79,7 @@ final class Props {
     }
 
     private final Stage stage;
+    final Trinkets trinkets;
     private final Minecraft mc = Minecraft.getInstance();
     private final Map<Integer, Made> made = new HashMap<>();
     private final Map<String, Picture> pictures = new HashMap<>();
@@ -87,10 +88,12 @@ final class Props {
 
     Props(Stage stage) {
         this.stage = stage;
+        trinkets = new Trinkets(stage, this);
     }
 
     void clear() {
         made.clear();
+        trinkets.clear();
         // Les images peuvent avoir changé sur le disque d'ici la prochaine fois.
         pictures.values().forEach(p -> {
             if (p != null) mc.getTextureManager().release(p.id);
@@ -129,7 +132,7 @@ final class Props {
             }
             case Figure.MODEL -> {
                 try {
-                    m.statue = Statue.load(this, stage.studio.folder, what);
+                    m.statue = Statue.load(this, stage.studio.folder, Statue.FOLDER, what);
                 } catch (IOException | RuntimeException e) {
                     System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Modèle illisible : " + what, e);
                     stage.studio.notice = stage.text("photostudio.error.read", what);
@@ -155,6 +158,9 @@ final class Props {
                     if (e != null) m.entities.put(p, e);
                 }
             }
+            case Figure.SCREEN -> {
+                if (f.watches() == 0) return false;
+            }
             default -> {
                 return false;
             }
@@ -172,6 +178,8 @@ final class Props {
             h = m.print.height;
         } else if (m != null && m.picture != null) {
             w = m.picture.ratio;
+        } else if (f.kind().equals(Figure.SCREEN)) {
+            w = stage.studio.settings.aspect();
         } else if (m != null && m.statue != null) {
             w = m.statue.width();
             h = m.statue.height();
@@ -193,9 +201,10 @@ final class Props {
         }
     }
 
-    /** {@code diamond_sword}, ou {@code diamond_sword[enchantments={sharpness:5}]} comme dans /give. */
+    /** {@code diamond_sword}, ou {@code diamond_sword[enchantments={sharpness:5}]} comme dans /give, ou {@code objets/epee.png}. */
     ItemStack item(String text) {
         if (text.isBlank() || mc.level == null) return ItemStack.EMPTY;
+        if (text.trim().startsWith(Figure.TRINKETS)) return trinkets.stack(text.trim());
         try {
             var read = new ItemParser(mc.level.registryAccess()).parse(new StringReader(text.trim()));
             return new ItemStack(read.item(), 1, read.components());
@@ -352,6 +361,7 @@ final class Props {
                 pose.mulPose(Axis.YP.rotationDegrees(180));
                 m.statue.draw(f, pose, buffers, light, stage.remember(f));
             }
+            case Figure.SCREEN -> stage.monitor.screen(f, pose, buffers, light);
             case Figure.PARTICLE -> particles(f, m, pose, buffers, light);
             default -> {}
         }

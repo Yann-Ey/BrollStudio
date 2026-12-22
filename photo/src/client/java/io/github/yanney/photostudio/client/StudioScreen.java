@@ -88,7 +88,7 @@ final class StudioScreen extends Screen implements Canvas {
         editor.fine(hasShiftDown());
         Figure f = studio.figure();
         if (f != null && !f.hidden && !editor.adding()) mark(f, mouseX, mouseY);
-        if (!editor.adding()) for (Figure o : studio.chosen()) if (o != f && !o.hidden) arrow(o, Fair.CREAM);
+        if (!editor.adding()) for (Figure o : studio.chosen()) if (o != f && !o.hidden) arrow(o, 0xFF000000 | studio.settings.others);
         if (f != null && !f.hidden && !editor.adding()) handles(f, mouseX, mouseY);
         if (!editor.adding() && (editor.filming() || studio.settings.cameras)) cameras(mouseX, mouseY);
         if (editor.aiming()) {
@@ -325,7 +325,7 @@ final class StudioScreen extends Screen implements Canvas {
         Entity e = stage.cast.entity(f);
         if (e == null) return;
         if (!editor.posing()) {
-            arrow(f, Fair.YELLOW);
+            arrow(f, 0xFF000000 | studio.settings.pick);
             return;
         }
         Limbs.Spot near = drag != Drag.NONE ? null : spot(f, mouseX, mouseY);
@@ -340,7 +340,7 @@ final class StudioScreen extends Screen implements Canvas {
             drawn.add(new int[] {x, y});
             int r = chosen || s == near ? 3 : 2;
             fill(x - r, y - r, x + r + 1, y + r + 1, Fair.INK);
-            fill(x - r + 1, y - r + 1, x + r, y + r, chosen ? Fair.YELLOW : s == near ? 0xFFFFFFFF : Fair.CREAM);
+            fill(x - r + 1, y - r + 1, x + r, y + r, chosen ? 0xFF000000 | studio.settings.pick : s == near ? 0xFFFFFFFF : Fair.CREAM);
             if (s == near) Fair.outlined(this, stage.name(s.key()), x + 6, y - 4, Fair.CREAM);
         }
     }
@@ -614,6 +614,10 @@ final class StudioScreen extends Screen implements Canvas {
         if (stage.shooting() == null) files.forEach(stage::bring);
     }
 
+    boolean addingItems() {
+        return editor.addingItems();
+    }
+
     // Clavier
 
     @Override
@@ -631,6 +635,10 @@ final class StudioScreen extends Screen implements Canvas {
             // Échap et les chiffres des vues ne changent jamais de rôle.
             boolean kept = key == GLFW.GLFW_KEY_ESCAPE || key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9;
             editor.bind(kept ? 0 : key == GLFW.GLFW_KEY_BACKSPACE ? Shortcut.NONE : key);
+            return true;
+        }
+        if (editor.typing() && hasControlDown() && "v".equalsIgnoreCase(GLFW.glfwGetKeyName(key, scan))) {
+            editor.paste(minecraft.keyboardHandler.getClipboard());
             return true;
         }
         if (editor.key(key == GLFW.GLFW_KEY_BACKSPACE, key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_ESCAPE)) return true;
