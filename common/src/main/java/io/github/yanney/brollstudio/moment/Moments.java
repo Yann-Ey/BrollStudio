@@ -1,12 +1,15 @@
 package io.github.yanney.brollstudio.moment;
 
 import io.github.yanney.brollstudio.Platform;
+import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.math.Vec;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /** Pose chaque moment important dans la vidéo d'OBS et dans le replay Flashback, sans rien montrer à l'écran. */
@@ -18,14 +21,21 @@ public final class Moments {
     private final ObsFile obs = new ObsFile();
     private final Flashback flashback = new Flashback();
     private final Island island = new Island();
+    private final Referee referee = new Referee();
 
     private Journal journal;
     /** Le journal du replay ouvert, ou {@code null}. */
     private Journal replay;
+    /** Des plans viennent d'être ajoutés, et Flashback ne les écrit pas tout de suite. */
+    private boolean unsaved;
     private UUID recording;
     /** Début d'un passage à garder ou à couper, en ticks de l'enregistrement, ou -1. */
     private int keepFrom = -1, cutFrom = -1;
     private int clock, lastSample;
+    /** Le combat en cours, ou {@code null}, et le tick de l'enregistrement où il a commencé. */
+    private Fight fight;
+    private int fightFrom;
+    private boolean fightMatters;
     private String dimension;
     private Vec last;
 
@@ -73,7 +83,7 @@ public final class Moments {
             prepare();
             return;
         }
-        replay = null;
+        closed();
         clock++;
         String here = game.dimension();
         Vec at = game.self(1).feet();
@@ -84,12 +94,63 @@ public final class Moments {
         }
         dimension = here;
         last = at;
+        fight(game.fight());
         record(jumped);
         // Dans un vrai monde la mesure va toujours jusqu'à sa limite : on ne la refait que chaque minute.
         if (clock % ((island.endless() ? 60 : 5) * SECOND) == SECOND && !settings.muted.contains(Kind.PLATFORM)) {
             int step = island.grown(Island.measure(game::solid, (int) Math.floor(at.x()), (int) Math.floor(at.z())), settings.platformEvery);
             if (step > 0) happened(Kind.PLATFORM, step);
         }
+    }
+
+    private void fight(Fight now) {
+        if (fight != null && (now == null || !now.id().equals(fight.id()))) fightOver();
+        if (now == null) return;
+        Flashback.Recording r = flashback.recording();
+        // Sans Flashback, l'horloge suffit : les coups servent encore aux repères d'OBS.
+        int tick = r == null ? clock : r.tick();
+        if (fight == null) {
+            fightFrom = r == null ? -1 : tick;
+            fightMatters = false;
+            referee.forget();
+        }
+        fight = now;
+        fightMatters |= now.matters();
+        for (Referee.Blow b : referee.watch(now, tick)) {
+            if (journal != null && r != null) journal.blow(b);
+            if (!b.ko()) continue;
+            // Perdre un Pokémon compte toujours, même contre un sauvage ordinaire.
+            fightMatters |= b.ally();
+            if (fightMatters) happened(Kind.KO, b.name());
+        }
+    }
+
+    private void fightOver() {
+        Fight over = fight;
+        fight = null;
+        if (!fightMatters || settings.muted.contains(Kind.BATTLE)) return;
+        String name = game.text("brollstudio.moment.battle", over.foe());
+        obs.add(Kind.BATTLE, name);
+        flashback.mark(Kind.BATTLE, name);
+        Flashback.Recording r = flashback.recording();
+        int end = r != null ? r.tick() : lastSample;
+        // Un peu d'air autour : l'envoi des Pokémon au début, la réaction du joueur à la fin.
+        if (journal != null && fightFrom >= 0) journal.moment(new Journal.Moment(Kind.BATTLE, name, end, Math.max(0, fightFrom - 2 * SECOND), end + 3 * SECOND));
+    }
+
+    /** Le combat au même instant que le joueur : chaque Pokémon, et la place libre autour de lui. */
+    private void beat(int tick) {
+        if (fight == null) return;
+        List<Subject> crowd = new ArrayList<>(game.crowd());
+        crowd.add(game.self(1));
+        OutsideShot.Sight sight = ((OutsideShot.Sight) game::clear).past(crowd);
+        List<BattleShot.Body> bodies = new ArrayList<>();
+        for (Fight.Fighter f : fight.fighters()) {
+            if (f.body() == null) continue;
+            Subject other = fight.fighters().stream().filter(o -> o.ally() != f.ally() && o.body() != null).map(Fight.Fighter::body).findFirst().orElse(null);
+            bodies.add(new BattleShot.Body(f.id(), f.ally(), OutsideShot.fighter(tick, dimension, f.body(), other, sight)));
+        }
+        journal.beat(new BattleShot.Beat(tick, fight.choosing(), bodies));
     }
 
     /** « aether:the_aether » se lit « The aether » quand on ne connaît pas la dimension. */
@@ -113,6 +174,7 @@ public final class Moments {
         if (jumped && now.tick() > lastSample || now.tick() - lastSample >= SECOND) {
             lastSample = now.tick();
             journal.sample(OutsideShot.look(now.tick(), dimension, game.self(1), game.watched(), ((OutsideShot.Sight) game::clear).past(game.crowd())));
+            beat(now.tick());
         }
         flashback.tick();
     }
@@ -120,6 +182,7 @@ public final class Moments {
     /** Quand on quitte la partie ou que l'enregistrement s'arrête. */
     public void finish() {
         if (journal != null) {
+            if (fight != null) fightOver();
             if (keepFrom >= 0) journal.moment(new Journal.Moment(Kind.KEEP, game.text("brollstudio.moment.keep"), keepFrom, keepFrom, lastSample));
             journal.save();
         }
@@ -128,8 +191,20 @@ public final class Moments {
         keepFrom = cutFrom = -1;
     }
 
+    /** Où en est le replay ouvert, ou -1 s'il n'y en a pas. */
+    public int replayTick() {
+        return flashback.replayTick();
+    }
+
+    /** Flashback est en train d'exporter une vidéo. */
+    public boolean exporting() {
+        return flashback.exporting();
+    }
+
     public void left() {
+        closed();
         finish();
+        if (fight != null) fightOver();
         island.forget();
         dimension = null;
         last = null;
@@ -139,7 +214,7 @@ public final class Moments {
         UUID id = flashback.opened();
         if (id == null) return;
         replay = Journal.read(file(id));
-        if (settings.outside && !replay.added) redo();
+        if (settings.outside && !replay.added) add(true);
     }
 
     /** Au démarrage et à chaque changement du réglage. */
@@ -158,9 +233,19 @@ public final class Moments {
 
     /** Ajoute au replay ouvert les plans de tous ses moments, avec les préréglages du moment. @return leur nombre */
     public int redo() {
+        return add(false);
+    }
+
+    /** @param missing seulement ceux qui n'y sont pas : après un plantage, on ne sait pas si Flashback les avait gardés */
+    private int add(boolean missing) {
         List<Journal.Shot> shots = replay.shots(settings::plans, this::title);
+        if (missing) {
+            Set<String> there = flashback.names();
+            shots = shots.stream().filter(s -> !there.contains(s.name())).toList();
+            unsaved = true;
+        }
         if (shots.isEmpty() || !flashback.add(shots, settings.showNames ? null : replay.who)) return 0;
-        replay.added();
+        unsaved = true;
         return shots.size();
     }
 
@@ -171,6 +256,8 @@ public final class Moments {
 
     /** Un autre replay va s'ouvrir : le journal actuel ne vaut plus. */
     public void closed() {
+        if (replay != null && unsaved) replay.added();
+        unsaved = false;
         replay = null;
     }
 

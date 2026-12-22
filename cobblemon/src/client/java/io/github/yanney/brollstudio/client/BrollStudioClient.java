@@ -59,9 +59,13 @@ public final class BrollStudioClient implements ClientModInitializer {
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
             if (mc.level == null || mc.player == null) return;
             if (studio.director.filming()) Gate.clientTick();
+            ReplayRepair.start(studio.moments, mc.level.entitiesForRendering());
             studio.director.tick();
         });
         ClientTickEvents.END_CLIENT_TICK.register(this::endTick);
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            if (mc.level != null) ReplayRepair.end(studio.moments, mc.level.entitiesForRendering());
+        });
         // Le jeu ne connaît les objets déjà fabriqués que si on les demande.
         ClientPlayConnectionEvents.JOIN.register((h, sender, mc) -> h.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.REQUEST_STATS)));
         ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> mc.execute(this::left));

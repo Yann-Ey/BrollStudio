@@ -210,10 +210,70 @@ class MomentTest {
         assertEquals(List.of("follow", "Mon plan"), again.plans(Kind.SHINY).stream().map(p -> p.id).toList());
         again = Json.GSON.fromJson("{\"plans\":[null,{\"id\":\"x\",\"fov\":900}],\"shots\":{\"RIEN\":[\"x\"],\"DEATH\":[\"perdu\"]}}", Settings.class).clean();
         assertEquals(110, again.plan("x").fov);
-        assertEquals(11, again.plans.size());
+        assertEquals(12, again.plans.size());
         assertTrue(again.plans(Kind.DEATH).isEmpty());
         again.plan(Kind.DEATH, 0, "x");
         assertEquals(1, again.plans(Kind.DEATH).size());
+    }
+
+    private static Fight fight(java.util.UUID us, java.util.UUID them, double ours, double theirs) {
+        return new Fight(new java.util.UUID(1, 1), "Pierre", true, false, List.of(new Fight.Fighter(us, "Pikachu", true, ours, at(0, 0)), new Fight.Fighter(them, "Onix", false, theirs, at(0, 6))));
+    }
+
+    @Test
+    void refereeCountsAWholeBarAsOneBlow() {
+        java.util.UUID us = new java.util.UUID(0, 1), them = new java.util.UUID(0, 2);
+        Referee r = new Referee();
+        List<Referee.Blow> blows = new ArrayList<>();
+        // La barre d'en face descend de moitié en dix ticks, puis de tout le reste.
+        for (int t = 0; t < 60; t++) blows.addAll(r.watch(fight(us, them, 1, t < 10 ? 1 : t < 20 ? 1 - (t - 9) * .05 : t < 40 ? .5 : Math.max(0, .5 - (t - 39) * .1)), t));
+        assertEquals(2, blows.size());
+        assertEquals(10, blows.get(0).tick());
+        assertEquals(.5, blows.get(0).loss(), 1e-6);
+        assertFalse(blows.get(0).ko());
+        assertTrue(blows.get(0).strong());
+        assertEquals(40, blows.get(1).tick());
+        assertTrue(blows.get(1).ko());
+        assertEquals("Onix", blows.get(1).name());
+    }
+
+    @Test
+    void battleCutsBetweenPlacesOnOneSide() {
+        java.util.UUID us = new java.util.UUID(0, 1), them = new java.util.UUID(0, 2);
+        Subject mine = at(0, 0), foe = at(0, 6);
+        List<OutsideShot.Sample> run = new ArrayList<>();
+        List<BattleShot.Beat> beats = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            int t = i * 20;
+            run.add(OutsideShot.look(t, "a", at(0, -5), null, (a, b) -> 1));
+            // Une seconde d'hésitation au milieu d'une attaque ne vaut pas un plan.
+            if (i >= 2 && i < 27) beats.add(new BattleShot.Beat(t, i < 10 || i == 15, List.of(new BattleShot.Body(us, true, OutsideShot.fighter(t, "a", mine, foe, (a, b) -> 1)),
+                    new BattleShot.Body(them, false, OutsideShot.fighter(t, "a", foe, mine, (a, b) -> 1)))));
+        }
+        List<OutsideShot.Key> keys = BattleShot.path(run, beats, List.of(new Referee.Blow(400, them, "Onix", false, 1, true), new Referee.Blow(260, them, "Onix", false, .1, false)), Plan.original("battle"));
+        assertEquals(List.of(39, 199, 379, 459, 539), keys.stream().filter(OutsideShot.Key::cut).map(OutsideShot.Key::tick).toList());
+        double side = 0;
+        for (int i = 0; i < keys.size(); i++) {
+            OutsideShot.Key k = keys.get(i);
+            if (i > 0) {
+                assertTrue(k.tick() > keys.get(i - 1).tick());
+                if (!keys.get(i - 1).cut()) assertTrue(Math.hypot(k.x() - keys.get(i - 1).x(), k.z() - keys.get(i - 1).z()) < 1.5, "saut au tick " + k.tick());
+            }
+            if (k.tick() < 40 || k.tick() >= 540) continue;
+            if (side == 0) side = Math.signum(k.x());
+            assertEquals(side, Math.signum(k.x()), "de l'autre côté au tick " + k.tick());
+            Subject shown = k.tick() >= 380 && k.tick() < 460 ? foe : mine;
+            double off = shown.feet().sub(new Vec(k.x(), 64, k.z())).yaw() - k.yaw();
+            assertTrue(Math.abs(Ease.wrap(off)) < 40, "hors champ au tick " + k.tick());
+        }
+        assertEquals(1, BattleShot.path(run.subList(0, 1), List.of(), List.of(), Plan.original("battle")).size());
+    }
+
+    @Test
+    void sunsetOnlyOnTheOrbit() {
+        assertEquals(Plan.SUNSET, Plan.original("orbit").hour);
+        assertEquals(-1, Plan.original("follow").hour);
+        assertEquals(Plan.SUNSET, Plan.original("orbit").copy("x").hour);
     }
 
     @Test
@@ -231,5 +291,12 @@ class MomentTest {
         int steps = 0;
         for (int size = 410; size <= 530; size += 20) steps += i.grown(size, 100);
         assertEquals(500, steps);
+    }
+
+    @Test
+    void oldSettingsGetTheOriginalHour() {
+        Plan orbit = new com.google.gson.Gson().fromJson("{\"id\":\"orbit\"}", Plan.class).clean(), mine = new com.google.gson.Gson().fromJson("{\"id\":\"à moi\"}", Plan.class).clean();
+        assertEquals(Plan.original("orbit").hour, orbit.hour);
+        assertEquals(-1, mine.hour);
     }
 }

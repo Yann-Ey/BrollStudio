@@ -10,6 +10,13 @@ import com.cobblemon.mod.common.CobblemonSounds;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
 import com.cobblemon.mod.common.api.pokemon.aspect.AspectProvider;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
+import com.cobblemon.mod.common.api.battles.model.actor.ActorType;
+import com.cobblemon.mod.common.client.CobblemonClient;
+import com.cobblemon.mod.common.client.battle.ActiveClientBattlePokemon;
+import com.cobblemon.mod.common.client.battle.ClientBattle;
+import com.cobblemon.mod.common.client.battle.ClientBattleActor;
+import com.cobblemon.mod.common.client.battle.ClientBattlePokemon;
+import com.cobblemon.mod.common.client.battle.ClientBattleSide;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import io.github.yanney.brollstudio.Platform;
 import io.github.yanney.brollstudio.actor.Actor;
@@ -20,6 +27,7 @@ import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Encoder;
 import io.github.yanney.brollstudio.film.Gate;
 import io.github.yanney.brollstudio.math.Vec;
+import io.github.yanney.brollstudio.moment.Fight;
 import io.github.yanney.brollstudio.scene.Scene;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.Util;
@@ -62,6 +70,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 
 /** Minecraft 1.21.1 avec Cobblemon. */
 final class GamePlatform implements Platform {
@@ -155,6 +165,45 @@ final class GamePlatform implements Platform {
     boolean sees(Entity e) {
         LocalPlayer p = mc.player;
         return e.distanceTo(p) < 48 && e.getBoundingBox().getCenter().subtract(p.getEyePosition()).normalize().dot(p.getViewVector(1)) > .6 && p.hasLineOfSight(e);
+    }
+
+    @Override
+    public Fight fight() {
+        ClientBattle b = CobblemonClient.INSTANCE.getBattle();
+        if (b == null) return null;
+        ClientBattleSide ours = null;
+        for (ClientBattleSide s : b.getSides()) for (ClientBattleActor a : s.getActors()) if (a.getUuid().equals(mc.player.getUUID())) ours = s;
+        // Un combat que le joueur regarde seulement n'est pas le sien.
+        if (ours == null) return null;
+        Set<UUID> team = new HashSet<>();
+        for (ClientBattleActor a : ours.getActors()) team.add(a.getUuid());
+        List<PokemonEntity> out = mc.level.getEntitiesOfClass(PokemonEntity.class, mc.player.getBoundingBox().inflate(48),
+                p -> p.getEntityData().get(PokemonEntity.getBATTLE_ID()).equals(Optional.of(b.getBattleId())));
+        String foe = "";
+        boolean matters = false;
+        List<Fight.Fighter> fighters = new ArrayList<>();
+        for (ClientBattleSide s : b.getSides()) {
+            boolean ally = s == ours;
+            if (!ally) for (ClientBattleActor a : s.getActors()) {
+                if (foe.isEmpty()) foe = a.getDisplayName().getString();
+                matters |= a.getType() != ActorType.WILD;
+            }
+            for (ActiveClientBattlePokemon active : s.getActiveClientBattlePokemon()) {
+                ClientBattlePokemon p = active.getBattlePokemon();
+                if (p == null) continue;
+                // Le jeu ne dit pas quelle entité est quel combattant : on la reconnaît à son camp et à son espèce.
+                PokemonEntity body = null;
+                for (PokemonEntity e : out) if (e.getPokemon().getSpecies() == p.getSpecies() && ally == (e.getOwnerUUID() != null && team.contains(e.getOwnerUUID()))) body = e;
+                if (body != null) {
+                    out.remove(body);
+                    var pokemon = body.getPokemon();
+                    if (!ally) matters |= pokemon.getShiny() || pokemon.isLegendary() || pokemon.isMythical() || pokemon.isUltraBeast();
+                }
+                double health = p.isHpFlat() ? p.getHpValue() / Math.max(1, p.getMaxHp()) : p.getHpValue();
+                fighters.add(new Fight.Fighter(p.getUuid(), p.getDisplayName().getString(), ally, health, body == null ? null : GameActor.subject(body, 1)));
+            }
+        }
+        return new Fight(b.getBattleId(), foe, matters, b.getMustChoose(), fighters);
     }
 
     @Override
@@ -413,6 +462,11 @@ final class GamePlatform implements Platform {
     @Override
     public double aspect() {
         return mc.getWindow().getWidth() / (double) mc.getWindow().getHeight();
+    }
+
+    @Override
+    public void closeMenu() {
+        mc.setScreen(null);
     }
 
     @Override

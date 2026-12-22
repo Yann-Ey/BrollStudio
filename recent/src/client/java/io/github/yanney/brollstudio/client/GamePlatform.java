@@ -18,6 +18,7 @@ import io.github.yanney.brollstudio.client.mixin.ClockAccessor;
 import io.github.yanney.brollstudio.film.Encoder;
 import io.github.yanney.brollstudio.film.Gate;
 import io.github.yanney.brollstudio.math.Vec;
+import io.github.yanney.brollstudio.moment.Fight;
 import io.github.yanney.brollstudio.scene.Scene;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
@@ -165,6 +166,11 @@ final class GamePlatform implements Platform {
     boolean sees(Entity e) {
         LocalPlayer p = mc.player;
         return e.distanceTo(p) < 48 && e.getBoundingBox().getCenter().subtract(p.getEyePosition()).normalize().dot(p.getViewVector(1)) > .6 && p.hasLineOfSight(e);
+    }
+
+    @Override
+    public Fight fight() {
+        return null;
     }
 
     @Override
@@ -422,6 +428,11 @@ final class GamePlatform implements Platform {
     @Override
     public double aspect() {
         return mc.getWindow().getWidth() / (double) mc.getWindow().getHeight();
+    }
+
+    @Override
+    public void closeMenu() {
+        mc.gui.setScreen(null);
     }
 
     @Override

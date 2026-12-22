@@ -76,6 +76,15 @@ public final class Link {
         worker = null;
     }
 
+    /** Nombre de plans du replay ouvert, et leur durée en secondes. */
+    public int[] everything() {
+        return tools.everything();
+    }
+
+    public void exportAll() {
+        tools.exportAll();
+    }
+
     public boolean on() {
         return server != null;
     }

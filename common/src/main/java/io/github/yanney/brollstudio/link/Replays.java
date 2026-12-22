@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
@@ -19,7 +20,12 @@ import java.util.stream.Stream;
 final class Replays {
     private static final String ROOT = "com.moulberry.flashback.";
 
-    record Scene(String name, int start, int end) {}
+    /** {@code start} et {@code end} : -1 pour une scène vide. */
+    record Scene(String name, int start, int end) {
+        boolean ready() {
+            return start >= 0 && end > start;
+        }
+    }
 
     /** Appel d'une fonction, ou {@code null} si personne n'est là. */
     private static Object call(Object on, String method, Object... args) throws ReflectiveOperationException {
@@ -96,11 +102,21 @@ final class Replays {
         }
     }
 
+    @SuppressWarnings("unchecked")
     static List<Scene> scenes() throws ReflectiveOperationException {
         return edit((state, scenes, stamp) -> {
             List<Scene> all = new ArrayList<>();
             for (Object s : scenes) {
                 int start = s.getClass().getField("exportStartTicks").getInt(s), end = s.getClass().getField("exportEndTicks").getInt(s);
+                if (start < 0 || end <= start) {
+                    // Une scène faite à la main, sans début ni fin d'export : elle va du premier point au dernier.
+                    TreeSet<Integer> ticks = new TreeSet<>();
+                    for (Object track : (Iterable<?>) s.getClass().getField("keyframeTracks").get(s)) {
+                        ticks.addAll(((Map<Integer, ?>) track.getClass().getField("keyframesByTick").get(track)).keySet());
+                    }
+                    start = ticks.isEmpty() ? -1 : ticks.first();
+                    end = ticks.isEmpty() ? -1 : ticks.last();
+                }
                 all.add(new Scene((String) s.getClass().getField("name").get(s), start, end));
             }
             return all;

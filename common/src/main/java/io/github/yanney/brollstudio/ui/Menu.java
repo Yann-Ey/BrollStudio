@@ -24,6 +24,8 @@ public final class Menu {
     private enum Tab { FILM, SCENES, TAKES, QUEUE, MOMENTS, PLANS, SETTINGS }
 
     private static final int[] HEIGHTS = {720, 1080, 1440, 2160}, RATES = {24, 30, 60, 120}, STEPS = {50, 100, 250, 500}, SLOPES = {-1, 5, 12, 20, 30, 42, 55, 65, 80};
+    /** Heures d'un plan : celle du replay, aube, matin, midi, coucher, nuit. */
+    private static final int[] HOURS = {-1, 23200, 1000, 6000, 12200, 18000};
     private static final double[] SPEEDS = {.1, .25, .5, 1, 2, 4}, PACES = {.25, .5, 1, 2, 5, 10, 20, 40};
 
     private final Studio studio;
@@ -37,6 +39,8 @@ public final class Menu {
     private static int plan;
     private int scroll;
     private String note = "";
+    /** « Tout exporter » attend un deuxième clic. */
+    private boolean sure;
 
     public Menu(Studio studio) {
         this.studio = studio;
@@ -312,20 +316,24 @@ public final class Menu {
     private void plans(int x, int y, int w, int bottom) {
         int left = w * 52 / 100, label = 58, bw = (left - label) / 2, row = y - 3;
         for (Kind k : Kind.values()) {
-            if (k == Kind.CUT || k.cobblemon() && !studio.game.cobblemon()) continue;
-            ui.c.text(Fair.fit(ui.c, tr("plan.for." + k.id()), label - 4), x, row + 4, Fair.CREAM);
+            // Un K.O. est déjà dans le plan de son combat.
+            if (k == Kind.CUT || k == Kind.KO || k.cobblemon() && !studio.game.cobblemon()) continue;
+            ui.c.text(Fair.fit(ui.c, tr("plan.for." + k.id()), label - 4), x, row + 3, Fair.CREAM);
             List<Plan> now = set.plans(k);
             for (int slot = 0; slot < 2; slot++) {
                 Plan p = slot < now.size() ? now.get(slot) : null;
                 boolean open = p != null && set.plans.indexOf(p) == plan;
-                if (!ui.button(p == null ? tr("plan.none") : studio.moments.title(p), x + label + slot * bw, row, bw - 3, 16, Look.PAPER, open, slot <= now.size())) continue;
+                if (!ui.button(p == null ? tr("plan.none") : studio.moments.title(p), x + label + slot * bw, row, bw - 3, 14, Look.PAPER, open, slot <= now.size())) continue;
                 Plan next = other(now, p, ui.rightClick ? -1 : 1);
                 set.plan(k, slot, next == null ? Plan.NONE : next.id);
                 if (next != null) plan = set.plans.indexOf(next);
             }
-            row += 17;
+            row += 15;
         }
-        set.outside = check("outside", set.outside, x, bottom - 17, left - 3);
+        boolean ready = studio.moments.inReplay(), replay = studio.moments.replaying();
+        int side = replay ? left / 2 : left;
+        set.outside = check("outside", set.outside, x, bottom - 17, side - 3);
+        if (replay && ui.button(tr(sure ? "plan.sure" : "plan.all"), x + side, bottom - 17, left - side - 3, 17, Look.CLOTH, false, true)) all();
 
         int rx = x + left + 4, rw = w - left - 4, half = (rw + 3) / 2;
         plan = Math.clamp(plan, 0, set.plans.size() - 1);
@@ -354,11 +362,16 @@ public final class Menu {
         if (still) p.distanceEnd = p.distance;
         p.distanceEnd = percent(p.distanceEnd, ui.stepper(tr("plan.end"), Math.round(p.distanceEnd * 100) + " %", rx + half, top, half - 3));
         top += 33;
+        half = last;
         p.fov = Math.clamp(p.fov + 5 * ui.stepper(tr("plan.fov"), String.valueOf(p.fov), rx, top, half - 3), 10, 110);
         if (fixed) p.fovEnd = p.fov;
         p.fovEnd = Math.clamp(p.fovEnd + 5 * ui.stepper(tr("plan.end"), String.valueOf(p.fovEnd), rx + half, top, half - 3), 10, 110);
+        int hour = 0;
+        for (int i = 0; i < HOURS.length; i++) if (HOURS[i] == p.hour) hour = i;
+        hour = Math.floorMod(hour + ui.stepper(tr("plan.hour"), tr("plan.hour." + hour), rx + 2 * half, top, half - 3), HOURS.length);
+        // Une heure choisie par Claude ou dans le fichier reste tant qu'on ne touche pas au réglage.
+        if (hour > 0 || known(p.hour)) p.hour = HOURS[hour];
         top += 33;
-        half = last;
         p.speed = step(PACES, p.speed, ui.stepper(tr("speed"), "x" + one(p.speed), rx + 2 * last, top, last - 3));
         p.before = seconds(p.before, ui.stepper(tr("plan.before"), p.before + " s", rx, top, half - 3), 0);
         p.after = seconds(p.after, ui.stepper(tr("plan.after"), p.after + " s", rx + half, top, half - 3), 1);
@@ -371,8 +384,26 @@ public final class Menu {
             if (original == null) set.plans.remove(p);
             else set.plans.set(plan, original);
         }
-        boolean ready = studio.moments.inReplay();
         if (ui.button(note.isEmpty() ? tr("plan.redo") : note, rx + 2 * third, by, rw - 2 * third, 20, Look.CLOTH, false, ready)) note = tr("plan.done", studio.moments.redo());
+    }
+
+    private static boolean known(int hour) {
+        for (int h : HOURS) if (h == hour) return true;
+        return false;
+    }
+
+    /** Un export en 4K occupe le jeu longtemps : on dit d'abord combien il y en a. */
+    private void all() {
+        int[] all = studio.link.everything();
+        if (all[0] == 0) {
+            note = tr("plan.nothing");
+        } else if (sure) {
+            studio.link.exportAll();
+            studio.game.closeMenu();
+        } else {
+            sure = true;
+            note = tr("plan.count", all[0], all[1] / 60, String.format("%02d", all[1] % 60));
+        }
     }
 
     /** Le préréglage suivant qui n'est pas déjà pris, ou {@code null} pour aucun. */
