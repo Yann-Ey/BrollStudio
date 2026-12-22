@@ -1,0 +1,34 @@
+plugins { id 'net.fabricmc.fabric-loom' version '1.20.2' }
+version = project.mod_version
+group = project.maven_group
+base { archivesName = project.archives_base_name }
+
+repositories { mavenCentral() }
+
+loom {
+    splitEnvironmentSourceSets()
+    mods { "brollstudio" { sourceSet sourceSets.main; sourceSet sourceSets.client } }
+}
+
+// Code sans Minecraft, partagé avec la version Cobblemon (../cobblemon).
+sourceSets {
+    main { java.srcDir '../common/src/main/java'; resources.srcDir '../common/src/main/resources' }
+    test { java.srcDir '../common/src/test/java' }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test { useJUnitPlatform() }
+processResources {
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") { expand "version": project.version }
+}
+tasks.withType(JavaCompile).configureEach { options.release = 25; options.encoding = 'UTF-8' }
+java { sourceCompatibility = JavaVersion.VERSION_25; targetCompatibility = JavaVersion.VERSION_25 }
