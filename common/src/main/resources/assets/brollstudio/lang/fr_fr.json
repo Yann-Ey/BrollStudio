@@ -116,7 +116,7 @@
   "brollstudio.menu.plan.delete": "Effacer",
   "brollstudio.menu.plan.reset": "Origine",
   "brollstudio.menu.plan.redo": "Refaire",
-  "brollstudio.menu.plan.done": "%s plans ajoutés",
+  "brollstudio.menu.plan.done": "Ajoutés : %s",
   "brollstudio.menu.plan.for.shiny": "Shiny",
   "brollstudio.menu.plan.for.legendary": "Légende",
   "brollstudio.menu.plan.for.capture": "Capture",
@@ -165,7 +165,7 @@
   "brollstudio.menu.plan.hour.5": "Nuit",
   "brollstudio.menu.plan.all": "Tout exporter",
   "brollstudio.menu.plan.sure": "Confirmer",
-  "brollstudio.menu.plan.count": "%s plans, %s:%s",
+  "brollstudio.menu.plan.count": "Plans : %s (%s:%s)",
   "brollstudio.menu.plan.nothing": "Aucun plan",
   "brollstudio.export.done": "Tous les plans sont dans brollstudio/videos",
   "brollstudio.export.stopped": "Export arrêté"
