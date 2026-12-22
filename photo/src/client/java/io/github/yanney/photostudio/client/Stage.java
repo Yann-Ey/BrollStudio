@@ -91,6 +91,7 @@ final class Stage implements Game {
 
     private CameraType oldCamera;
     private boolean oldHide, oldBob, oldPause;
+    private double oldLight;
     private long realTime;
     private float realRain, realThunder;
 
@@ -132,6 +133,7 @@ final class Stage implements Game {
         oldHide = mc.options.hideGui;
         oldBob = mc.options.bobView().get();
         oldPause = mc.options.pauseOnLostFocus;
+        oldLight = mc.options.gamma().get();
         realTime = mc.level.getDayTime();
         realRain = mc.level.getRainLevel(1);
         realThunder = mc.level.getThunderLevel(1) / Math.max(.01f, realRain);
@@ -156,6 +158,7 @@ final class Stage implements Game {
         mc.options.hideGui = oldHide;
         mc.options.bobView().set(oldBob);
         mc.options.pauseOnLostFocus = oldPause;
+        mc.options.gamma().set(oldLight);
         mc.gameRenderer.setRenderHand(true);
         if (mc.level != null) sky(realTime, realRain, realThunder);
         cast.clear();
@@ -175,8 +178,8 @@ final class Stage implements Game {
         if (mc.level == null || mc.player == null) return;
         cast.sync(studio.scene);
         PhotoScene s = studio.scene;
-        long day = realTime - Math.floorMod(realTime, 24000L);
-        sky(s.hour >= 0 ? day + s.hour : realTime, s.weather < 0 ? realRain : s.weather > 0 ? 1 : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
+        mc.options.gamma().set(s.light < 0 ? oldLight : (double) s.light);
+        sky(s.time(realTime), s.weather < 0 ? realRain : s.weather > 0 ? 1 : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
         if (shooting != null) Shaders.freeze();
     }
 
@@ -192,7 +195,7 @@ final class Stage implements Game {
     }
 
     boolean fogless() {
-        return shooting != null && shooting.fogless();
+        return shooting != null && shooting.fogless() || open && studio.scene.noFog;
     }
 
     void worldDrawn() {
@@ -584,6 +587,20 @@ final class Stage implements Game {
         while (top < f.y + 12 && mc.level.getBlockState(BlockPos.containing(f.x, top, f.z)).isSuffocating(mc.level, BlockPos.containing(f.x, top, f.z))) top++;
         HitResult hit = mc.level.clip(new ClipContext(new Vec3(f.x, top, f.z), new Vec3(f.x, f.y - 24, f.z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         if (hit.getType() != HitResult.Type.MISS) f.y = hit.getLocation().y;
+    }
+
+    @Override
+    public boolean fits(Figure f, Figure like) {
+        Entity e = cast.entity(like);
+        // Un accessoire peut entrer dans un mur, c'est même souvent voulu.
+        if (!(e instanceof LivingEntity)) return true;
+        double w = e.getBbWidth() / like.scale * f.scale / 2, h = e.getBbHeight() / like.scale * f.scale;
+        return mc.level.noBlockCollision(null, new AABB(f.x - w, f.y, f.z - w, f.x + w, f.y + h, f.z + w).deflate(.01));
+    }
+
+    @Override
+    public String below(Figure f) {
+        return BuiltInRegistries.BLOCK.getKey(mc.level.getBlockState(BlockPos.containing(f.x, f.y - .05, f.z)).getBlock()).toString();
     }
 
     @Override

@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "package": "io.github.yanney.photostudio.client.iris",
+  "plugin": "io.github.yanney.photostudio.client.iris.IrisOnly",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["CelestialUniformsMixin", "CommonUniformsMixin", "JcppProcessorMixin", "ShadowMatricesMixin"],
+  "injectors": { "defaultRequire": 0 }
+}

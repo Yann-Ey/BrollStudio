@@ -56,6 +56,16 @@ public final class Hooks {
         return stage() != null && stage().fogless();
     }
 
+    /** La scène ouverte, ou {@code null} : le ciel est alors celui du jeu. */
+    public static PhotoScene scene() {
+        return stage() != null && stage().open() ? stage().studio.scene : null;
+    }
+
+    public static float sunTurn() {
+        PhotoScene s = scene();
+        return s == null ? 0 : s.sunTurn;
+    }
+
     public static boolean frozen(Entity e) {
         Figure f = figure(e);
         return f != null && !f.alive;

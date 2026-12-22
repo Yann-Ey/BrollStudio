@@ -1,6 +1,8 @@
 package io.github.yanney.photostudio.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import io.github.yanney.photostudio.client.Hooks;
+import io.github.yanney.photostudio.model.PhotoScene;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,5 +15,11 @@ abstract class ClientLevelMixin {
     @Inject(method = "tickNonPassenger", at = @At("HEAD"), cancellable = true)
     private void photostudio$freeze(Entity entity, CallbackInfo ci) {
         if (Hooks.frozen(entity)) ci.cancel();
+    }
+
+    @ModifyReturnValue(method = "getStarBrightness", at = @At("RETURN"))
+    private float photostudio$stars(float brightness) {
+        PhotoScene s = Hooks.scene();
+        return s != null && s.noStars ? 0 : brightness;
     }
 }

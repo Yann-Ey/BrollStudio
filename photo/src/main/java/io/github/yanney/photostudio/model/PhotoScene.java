@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.model;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonSyntaxException;
+import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.math.Vec;
 
 import java.util.ArrayList;
@@ -48,6 +49,15 @@ public final class PhotoScene {
     public List<Shot> shots = new ArrayList<>();
     /** -1 : comme dans le monde. */
     public int hour = -1, weather = -1;
+    /** Fait tourner le soleil, la lune et les ombres autour de la scène, en degrés. */
+    public float sunTurn;
+    /** Forme de la lune, de 0 (pleine) à 7. Nuages : 0 aucun, 1 plats, 2 épais. -1 : comme dans le monde. */
+    public int moon = -1, clouds = -1;
+    /** Blocs ajoutés à la hauteur des nuages. */
+    public float cloudHeight;
+    public boolean noSun, noMoon, noStars, noFog;
+    /** Clarté des ombres, de 0 à 1. -1 : celle des options du jeu. */
+    public float light = -1;
 
     public String toJson() {
         return GSON.toJson(this);
@@ -107,9 +117,17 @@ public final class PhotoScene {
         return add(c);
     }
 
+    /** L'instant du monde à montrer : le jour choisit la forme de la lune. */
+    public long time(long real) {
+        long day = moon >= 0 ? moon : Math.floorDiv(real, 24000L);
+        return day * 24000 + (hour >= 0 ? hour : Math.floorMod(real, 24000L));
+    }
+
     /** Déplace toute la scène, caméras comprises, comme si on l'avait montée depuis ce cadrage. */
     public void moveTo(Shot to) {
         double turn = to.yaw - camera.yaw;
+        // Une lumière réglée à la main reste du même côté des personnages. Le ciel tourne dans l'autre sens que les regards.
+        if (sunTurn != 0) sunTurn = (float) Ease.wrap(sunTurn - turn);
         Vec from = camera.position(), at = to.position();
         for (Figure f : figures) {
             Vec p = turned(new Vec(f.x, f.y, f.z).sub(from), turn).add(at);

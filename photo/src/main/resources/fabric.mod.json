@@ -9,6 +9,6 @@
   "environment": "client",
   "entrypoints": { "client": ["io.github.yanney.photostudio.client.PhotoStudioClient"] },
   "accessWidener": "photostudio.accesswidener",
-  "mixins": [{ "config": "photostudio.client.mixins.json", "environment": "client" }],
+  "mixins": [{ "config": "photostudio.client.mixins.json", "environment": "client" }, { "config": "photostudio.iris.mixins.json", "environment": "client" }],
   "depends": { "fabricloader": ">=0.16.0", "minecraft": "~1.21.1", "java": ">=21", "fabric-api": "*", "cobblemon": ">=1.7.3" }
 }

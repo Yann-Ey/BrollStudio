@@ -3,12 +3,14 @@ package io.github.yanney.photostudio;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
+import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.model.Crowd;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.History;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Shoot;
 
 import java.io.IOException;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
@@ -39,6 +42,11 @@ public final class Studio {
     /** Les autres personnages choisis : ils suivent ses changements. */
     public final Set<Integer> also = new LinkedHashSet<>();
     public String part = "";
+    /** La dernière foule : ses modèles, ses copies et ses réglages. */
+    private List<Integer> crowdFrom = List.of(), crowdMade = List.of();
+    private String crowdKey = "";
+    /** Ceux qui n'ont pas trouvé de place dans la dernière foule. */
+    private int crowdMissing;
     /** Message en bas de l'écran. */
     public String notice = "";
 
@@ -137,6 +145,7 @@ public final class Studio {
         scene.camera = camera;
         if (figure() == null) select(0);
         also.removeIf(id -> scene.find(id) == null);
+        if (crowdMade.isEmpty()) crowdMissing = 0;
     }
 
     public Figure add(String role) {
@@ -175,23 +184,89 @@ public final class Studio {
         select(0);
     }
 
-    /** Recopie le personnage choisi en foule, et choisit tout le groupe. */
+    /** Mélange en foule les personnages choisis. */
     public void crowd(Crowd crowd) {
-        Figure from = figure();
-        if (from == null) return;
+        if (figure() == null) return;
         commit();
-        int before = from.id;
+        crowdFrom = List.copyOf(chosen().stream().map(f -> f.id).toList());
+        crowdMade = List.of();
+        spread(crowd);
+    }
+
+    /** Vrai tant que les réglages peuvent encore changer la dernière foule. */
+    public boolean crowding() {
+        if (!crowdFrom.contains(selected) && !crowdMade.contains(selected)) return false;
+        for (int id : crowdFrom) if (scene.find(id) == null) return false;
+        // Une foule sans aucune place reste réglable : c'est le moment de changer d'avis.
+        return crowdMade.isEmpty() ? crowdMissing > 0 : crowdMade.stream().anyMatch(id -> scene.find(id) != null);
+    }
+
+    /** Ce que la foule mélange, ou mélangera. */
+    public List<Figure> crowdModels() {
+        return crowding() ? crowdFrom.stream().map(scene::find).toList() : chosen();
+    }
+
+    /** Refait la foule si un réglage a changé. */
+    public void adjust(Crowd crowd) {
+        if (crowd.key().equals(crowdKey)) return;
+        clearCrowd();
+        spread(crowd);
+    }
+
+    /** Enlève la foule et garde les modèles. */
+    public void clearCrowd() {
+        scene.figures.removeIf(f -> crowdMade.contains(f.id));
+        crowdMade = List.of();
+        select(crowdFrom.getFirst());
+        also.addAll(crowdFrom.subList(1, crowdFrom.size()));
+    }
+
+    private void spread(Crowd crowd) {
+        List<Figure> from = crowdFrom.stream().map(scene::find).toList();
         List<Integer> made = new ArrayList<>();
-        for (Figure f : crowd.make(from)) {
+        crowdMissing = 0;
+        Random random = new Random(crowd.seed);
+        for (Figure f : crowd.make(from, Costume.available(folder), like -> game.parts(like).stream().anyMatch(p -> p.key().equals(Poses.UPPER)))) {
             if (scene.figures.size() >= Figure.MOST) {
                 notice = game.text("photostudio.crowd.full", Figure.MOST);
                 break;
             }
-            game.toGround(f);
+            if (!settle(f, crowd, from.getFirst(), random)) {
+                crowdMissing++;
+                continue;
+            }
+            if (crowd.camera) game.lookAtCamera(f, false);
             made.add(scene.add(f).id);
         }
-        select(before);
+        if (crowdMissing > 0) notice = game.text("photostudio.crowd.missing", crowdMissing);
+        crowdMade = List.copyOf(made);
+        crowdKey = crowd.key();
+        select(crowdFrom.getFirst());
+        also.addAll(crowdFrom.subList(1, crowdFrom.size()));
         also.addAll(made);
+    }
+
+    /** Pose quelqu'un à sa place, ou tout près s'il n'y a pas la place. @return faux s'il n'y a rien autour */
+    private boolean settle(Figure f, Crowd crowd, Figure like, Random random) {
+        double x = f.x, y = f.y, z = f.z;
+        for (int i = 0; i < 10; i++) {
+            double away = crowd.gap * i / 8;
+            f.x = x + (random.nextDouble() - .5) * away;
+            f.y = y;
+            f.z = z + (random.nextDouble() - .5) * away;
+            if (crowd.ground) game.toGround(f);
+            if ((!crowd.walls || game.fits(f, like) && !taken(f, crowd.gap / 2)) && crowd.allows(game.below(f))) return true;
+        }
+        return false;
+    }
+
+    /** Un modèle garde sa place : une copie ne se met pas dedans. */
+    private boolean taken(Figure f, float near) {
+        for (int id : crowdFrom) {
+            Figure o = scene.find(id);
+            if (Math.hypot(o.x - f.x, o.z - f.z) < near) return true;
+        }
+        return false;
     }
 
     // Fichiers
