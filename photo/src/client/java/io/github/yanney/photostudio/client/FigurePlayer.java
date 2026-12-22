@@ -14,7 +14,6 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.entity.player.PlayerModelPart;
-import net.minecraft.world.level.block.entity.SkullBlockEntity;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -42,9 +41,13 @@ final class FigurePlayer extends RemotePlayer {
         var online = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(name);
         skin = online != null ? online.getSkin() : DefaultPlayerSkin.get(UUIDUtil.createOfflinePlayerUUID(name));
         if (online != null) return;
-        SkullBlockEntity.fetchGameProfile(name)
+        Mojang.player(name)
                 .thenComposeAsync(p -> p.isEmpty() ? CompletableFuture.completedFuture(skin) : mc.getSkinManager().getOrLoad(p.get()), Util.backgroundExecutor())
-                .thenAccept(s -> skin = s);
+                .thenAccept(s -> skin = s)
+                .exceptionally(wrong -> {
+                    System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Skin introuvable : " + name, wrong);
+                    return null;
+                });
     }
 
     /** Les bras fins se reconnaissent à leur bord transparent. */

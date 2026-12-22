@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -88,5 +89,14 @@ class StageToolsTest {
         v = h.version();
         h.undo();
         assertTrue(h.version() > v);
+    }
+
+    @Test
+    void aStanceCanNameAPoseOfTheModel() {
+        assertEquals("battle-standing", Stance.pose(Stance.named("battle-standing")));
+        assertNull(Stance.pose("WALK"));
+        assertNull(Stance.pose(""));
+        assertFalse(Stance.useful("portrait"));
+        assertTrue(Stance.useful("sand-idle"));
     }
 }

@@ -68,9 +68,16 @@ public final class SkinLink {
         for (int[] r : OLD) for (int y = 0; y < r[5]; y++) for (int x = 0; x < r[4]; x++) {
             out.setRGB(r[0] + r[2] + r[4] - 1 - x, r[1] + r[3] + y, in.getRGB(r[0] + x, r[1] + y));
         }
+        clearHat(out);
         ByteArrayOutputStream made = new ByteArrayOutputStream();
         ImageIO.write(out, "png", made);
         return made.toByteArray();
+    }
+
+    /** Les plus vieux skins ont un fond plein là où il n'y avait pas encore de chapeau : le jeu l'efface, sinon il cache la tête. */
+    private static void clearHat(BufferedImage skin) {
+        for (int y = 0; y < 32; y++) for (int x = 32; x < 64; x++) if (skin.getRGB(x, y) >>> 24 < 128) return;
+        for (int y = 0; y < 16; y++) for (int x = 32; x < 64; x++) skin.setRGB(x, y, 0);
     }
 
     private static int size(byte[] png, int at) {

@@ -400,6 +400,8 @@
   "photostudio.skin.wait": "Downloading…",
   "photostudio.skin.done": "Skin added: %s",
   "photostudio.error.skin.link": "This is neither a player name nor a link to a skin.",
+  "photostudio.error.skin.player": "No skin found for this player name.",
+  "photostudio.error.skin.refused": "This site refuses downloads. Download the skin, then drop the file here.",
   "photostudio.error.skin.fetch": "No skin found at this address. Paste the link of the image itself.",
   "photostudio.items.folder": "Items folder",
   "photostudio.folder.open": "Folder",
@@ -430,5 +432,7 @@
   "photostudio.rule.doPokemonSpawning": "Wild Pokémon",
   "photostudio.rule.doFireTick": "Fire spreads",
   "photostudio.rule.doTileDrops": "Broken blocks drop",
-  "photostudio.rule.keepInventory": "Keep inventory"
+  "photostudio.rule.keepInventory": "Keep inventory",
+  "photostudio.limb.in-air": "In the air",
+  "photostudio.limb.in_air": "In the air"
 }

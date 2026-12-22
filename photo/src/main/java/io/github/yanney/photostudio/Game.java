@@ -17,6 +17,9 @@ public interface Game {
     /** La traduction, ou {@code null} s'il n'y en a pas. */
     String textOrNull(String key);
 
+    /** Le nom lisible d'une pose de modèle comme {@code battle-standing}. */
+    String poseName(String pose);
+
     List<Part> parts(Figure f);
 
     /** Les poses propres au jeu : celles de Cobblemon pour un Pokémon, accroupi pour un joueur. */

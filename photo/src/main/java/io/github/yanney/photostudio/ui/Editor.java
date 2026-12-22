@@ -15,6 +15,7 @@ import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Shortcut;
+import io.github.yanney.photostudio.model.Stance;
 
 import java.util.HashMap;
 import java.util.List;
@@ -216,6 +217,17 @@ public final class Editor {
     /** Vrai quand la fenêtre d'ajout montre les objets : un fichier lâché devient alors un objet. */
     public boolean addingItems() {
         return picker.open && picker.kind().equals(Figure.ITEM);
+    }
+
+    /** Vrai quand on règle l'apparence d'un joueur : une image lâchée peut alors être son skin. */
+    public boolean dressing() {
+        return panels && tab == Tab.OUTFIT && !picker.open && studio.figure() != null && studio.figure().isPlayer();
+    }
+
+    public void wear(String skin) {
+        Figure f = studio.figure();
+        f.role = costume(f.subject().replaceFirst("skin=.*", "").trim(), skin);
+        studio.commit();
     }
 
     public void add() {
@@ -572,6 +584,8 @@ public final class Editor {
     }
 
     private String stance(String id) {
+        String pose = Stance.pose(id);
+        if (pose != null) return studio.game.poseName(pose);
         return t("stance." + (id.isEmpty() ? "none" : id.toLowerCase(Locale.ROOT)));
     }
 

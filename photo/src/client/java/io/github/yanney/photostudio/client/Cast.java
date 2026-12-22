@@ -12,6 +12,7 @@ import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.client.mixin.WalkAnimationAccessor;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.Stance;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -210,6 +211,13 @@ final class Cast {
         state.addFirstAnimation(Set.of(f.action));
     }
 
+    /** La pose du modèle choisie par son nom, ou {@code null} si l'attitude est générale ou si ce Pokémon n'a pas cette pose. */
+    static com.cobblemon.mod.common.client.render.models.blockbench.pose.Pose pose(Entity e, Figure f) {
+        String wanted = Stance.pose(f.stance);
+        if (wanted == null || !(e instanceof PokemonEntity p) || !(p.getDelegate() instanceof PokemonClientDelegate state) || state.getCurrentModel() == null) return null;
+        return state.getCurrentModel().getPoses().get(wanted);
+    }
+
     /** Recopie la scène sur l'entité, à chaque image : rien de ce que le jeu change de lui-même ne reste. */
     private void dress(Puppet p, Figure f) {
         if (!(p.entity instanceof LivingEntity e)) {
@@ -242,6 +250,8 @@ final class Cast {
         if (e instanceof PokemonEntity pokemon) {
             PoseType pose = PoseType.STAND;
             for (PoseType t : PoseType.values()) if (t.name().equals(f.stance)) pose = t;
+            var named = pose(pokemon, f);
+            if (named != null && !named.getPoseTypes().isEmpty()) pose = named.getPoseTypes().iterator().next();
             pokemon.getEntityData().set(PokemonEntity.getPOSE_TYPE(), pose);
             pokemon.getEntityData().set(PokemonEntity.getFREEZE_FRAME(), f.alive ? -1f : f.moment);
             play(p, pokemon, f);
