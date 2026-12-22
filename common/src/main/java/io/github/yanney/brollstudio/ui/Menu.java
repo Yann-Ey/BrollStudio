@@ -16,6 +16,7 @@ import io.github.yanney.brollstudio.ui.Ui.Look;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -291,6 +292,7 @@ public final class Menu {
                 note = tr("link.busy");
             }
         }
+        set.autoExport = check("auto_export", set.autoExport, x, row + 20, w - 4);
         if (set.link && ui.button(tr("link.how"), x + half, row, half - 4, 17, Look.WOOD, false, true)) studio.game.openFolder(ObsFile.folder());
         if (ui.button(tr("folder"), x, bottom - 20, bw - 4, 20, Look.WOOD, false, true)) studio.game.openFolder(studio.game.folder());
     }
@@ -315,20 +317,21 @@ public final class Menu {
     /** À gauche, les plans que prend chaque moment ; à droite, le préréglage choisi. */
     private void plans(int x, int y, int w, int bottom) {
         int left = w * 52 / 100, label = 58, bw = (left - label) / 2, row = y - 3;
-        for (Kind k : Kind.values()) {
-            // Un K.O. est déjà dans le plan de son combat.
-            if (k == Kind.CUT || k == Kind.KO || k.cobblemon() && !studio.game.cobblemon()) continue;
-            ui.c.text(Fair.fit(ui.c, tr("plan.for." + k.id()), label - 4), x, row + 3, Fair.CREAM);
+        // Un K.O. est déjà dans le plan de son combat.
+        List<Kind> kinds = Arrays.stream(Kind.values()).filter(k -> k != Kind.CUT && k != Kind.KO && (!k.cobblemon() || studio.game.cobblemon())).toList();
+        int high = Math.min(15, (bottom - 18 - row) / kinds.size());
+        for (Kind k : kinds) {
+            ui.c.text(Fair.fit(ui.c, tr("plan.for." + k.id()), label - 4), x, row + (high - 9) / 2, Fair.CREAM);
             List<Plan> now = set.plans(k);
             for (int slot = 0; slot < 2; slot++) {
                 Plan p = slot < now.size() ? now.get(slot) : null;
                 boolean open = p != null && set.plans.indexOf(p) == plan;
-                if (!ui.button(p == null ? tr("plan.none") : studio.moments.title(p), x + label + slot * bw, row, bw - 3, 14, Look.PAPER, open, slot <= now.size())) continue;
+                if (!ui.button(p == null ? tr("plan.none") : studio.moments.title(p), x + label + slot * bw, row, bw - 3, high - 1, Look.PAPER, open, slot <= now.size())) continue;
                 Plan next = other(now, p, ui.rightClick ? -1 : 1);
                 set.plan(k, slot, next == null ? Plan.NONE : next.id);
                 if (next != null) plan = set.plans.indexOf(next);
             }
-            row += 15;
+            row += high;
         }
         boolean ready = studio.moments.inReplay(), replay = studio.moments.replaying();
         int side = replay ? left / 2 : left;

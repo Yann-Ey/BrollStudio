@@ -34,11 +34,11 @@ Les vidéos vont dans `brollstudio/videos`.
 
 ## Les repères
 
-Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, capture, combat important et chaque K.O. de ce combat, mort, dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
+Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, capture, combat important et chaque K.O. de ce combat, mort, chute de plus de 10 blocs, Ball ratée, monde neuf (« Nouvel essai »), dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
 
 Le même repère, avec le même nom, est posé à deux endroits :
 
-- **OBS**, si le script ci-dessous est installé. Le mod écrit chaque moment dans `%APPDATA%\brollstudio\reperes.txt`, que le script relit : rien à activer dans OBS.
+- **OBS**, si le script ci-dessous est installé. Le mod écrit chaque moment dans `%APPDATA%\brollstudio\reperes.txt`, que le script relit : rien à activer dans OBS. Au lancement du jeu, les repères des parties précédentes sont rangés dans `anciens-reperes`.
 - **[Flashback](https://modrinth.com/mod/flashback)**, si une partie est en cours d'enregistrement (essayé avec 0.39.10 et 0.50.0).
 
 | Touche | Dans la vidéo (OBS) | Dans le replay (Flashback) |
@@ -55,7 +55,8 @@ L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi,
 
 - **Combat** : la caméra se place derrière l'épaule pendant le choix de l'attaque, se rapproche sur les gros coups et sur les K.O., et reste toujours du même côté des deux Pokémon. Un combat compte s'il oppose un dresseur ou un Pokémon rare, ou si un Pokémon du joueur tombe K.O.
 - **Heure** : chaque plan peut avoir la sienne, par exemple un coucher de soleil, sans toucher au reste du replay.
-- **Tout exporter** : dans un replay, tous ses plans sortent à la suite, en 4K à 60 images par seconde, dans un même dossier.
+- **Tout exporter** : dans un replay, tous ses plans sortent à la suite, en 4K à 60 images par seconde, dans un même dossier. Le fichier `plans.txt` donne l'heure réelle de chacun, et le fichier de repères d'OBS celle du début de la vidéo : de quoi poser chaque plan en face du rush.
+- **Export automatique** : au menu du jeu, après 3 minutes sans toucher la souris, le mod ouvre chaque partie pas encore exportée (version 0.5.0 ou plus) et sort ses plans, puis revient au menu. Maintenir Échap l'arrête jusqu'au prochain lancement. Il s'arrête aussi sous 20 Go libres. Cela se coupe dans **Réglages**.
 
 Flashback ne connaît pas les Pokémon : dans un export, ils restaient invisibles à leur sortie de Ball, tournaient parfois le dos ou apparaissaient en double après un retour en arrière. Le mod corrige les trois. La direction n'est juste que dans les replays enregistrés avec la version 0.4.0 ou plus.
 

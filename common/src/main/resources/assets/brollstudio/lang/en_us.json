@@ -168,5 +168,15 @@
   "brollstudio.menu.plan.count": "Shots: %s (%s:%s)",
   "brollstudio.menu.plan.nothing": "No shots",
   "brollstudio.export.done": "All shots are in brollstudio/videos",
-  "brollstudio.export.stopped": "Export stopped"
+  "brollstudio.export.stopped": "Export stopped",
+  "brollstudio.menu.mark.fall": "My falls",
+  "brollstudio.menu.mark.miss": "Missed balls",
+  "brollstudio.menu.mark.try": "New tries",
+  "brollstudio.moment.fall": "Fall",
+  "brollstudio.moment.miss": "Missed ball%s",
+  "brollstudio.moment.try": "New try: %s",
+  "brollstudio.menu.plan.for.fall": "Fall",
+  "brollstudio.menu.plan.for.miss": "Missed ball",
+  "brollstudio.menu.plan.for.try": "Try",
+  "brollstudio.menu.auto_export": "Export shots by itself, on the title screen, after 3 min alone"
 }

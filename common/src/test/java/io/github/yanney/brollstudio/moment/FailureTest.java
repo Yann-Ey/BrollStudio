@@ -1,0 +1,94 @@
+package io.github.yanney.brollstudio.moment;
+
+import io.github.yanney.brollstudio.math.Vec;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Ce qui raconte les échecs d'une partie : les chutes, l'heure réelle et les repères des parties d'avant. */
+class FailureTest {
+    /** Tombe avec la vraie gravité du jeu. @return la hauteur déjà perdue au moment du repère, ou -1 */
+    private static double drop(Fall fall, double height, double drift) {
+        double y = 100, speed = 0, x = 0, told = -1;
+        while (y > 100 - height) {
+            speed = (speed + .08) * .98;
+            y -= speed;
+            x += drift;
+            if (fall.watch(new Vec(x, y, 0))) {
+                assertEquals(-1, told, "un seul repère par chute");
+                told = 100 - y;
+            }
+        }
+        fall.watch(new Vec(x, y, 0));
+        return told;
+    }
+
+    @Test
+    void realFallIsMarkedOnceAndEarly() {
+        Fall fall = new Fall();
+        double told = drop(fall, 72, .1);
+        assertTrue(told >= 10 && told < 13, "repère après " + told + " blocs");
+        assertTrue(drop(fall, 30, 0) > 0, "la chute suivante compte aussi");
+    }
+
+    @Test
+    void smallDropsAndFlightsAreNotFalls() {
+        assertEquals(-1, drop(new Fall(), 8, 0));
+        assertEquals(-1, drop(new Fall(), 60, 5), "en piqué, on avance plus qu'on ne descend");
+        Fall fall = new Fall();
+        for (int i = 0; i < 200; i++) assertFalse(fall.watch(new Vec(0, 200 - i * .75, 0)), "descente en vol créatif");
+    }
+
+    @Test
+    void teleportIsNotAFall() {
+        Fall fall = new Fall();
+        fall.watch(new Vec(0, 300, 0));
+        fall.forget();
+        assertFalse(fall.watch(new Vec(0, 64, 0)));
+        assertFalse(fall.watch(new Vec(0, 64, 0)));
+    }
+
+    @Test
+    void realTimeSurvivesPauses(@TempDir Path folder) {
+        Path file = folder.resolve("a.jsonl");
+        Journal j = new Journal(file);
+        long start = 1_766_430_000_000L;
+        for (int t = 0; t <= 200; t += 20) j.clock(t, start + t * 50L + 30);
+        assertEquals(1, j.clocks.size(), "le jeu tourne rond : une seule heure suffit");
+        // Dix minutes en pause : le replay n'avance pas, l'horloge si.
+        for (int t = 220; t <= 400; t += 20) j.clock(t, start + 600_000 + t * 50L);
+        j.save();
+        Journal read = Journal.read(file);
+        assertEquals(2, read.clocks.size());
+        assertEquals(start + 5_030, read.time(100));
+        assertEquals(start + 600_000 + 15_000, read.time(300));
+        assertFalse(read.exported);
+        read.exported();
+        assertTrue(Journal.read(file).exported);
+    }
+
+    @Test
+    void oldGamesHaveNoRealTime(@TempDir Path folder) {
+        assertEquals(-1, new Journal(folder.resolve("a.jsonl")).time(100));
+    }
+
+    @Test
+    void marksOfFormerGamesAreKept(@TempDir Path folder) throws IOException {
+        for (String mark : List.of("premier", "second")) {
+            Files.writeString(folder.resolve("reperes.txt"), "1766430000\tdeath\t" + mark + "\n");
+            new ObsFile(folder);
+            assertFalse(Files.exists(folder.resolve("reperes.txt")), "OBS ne doit pas relire ces repères");
+        }
+        try (var old = Files.list(folder.resolve("anciens-reperes"))) {
+            List<Path> all = old.sorted().toList();
+            assertEquals(2, all.size(), "deux lancements à la même seconde ne s'écrasent pas");
+            assertTrue(all.stream().allMatch(p -> p.getFileName().toString().startsWith("reperes 2025-12-22")));
+        }
+    }
+}

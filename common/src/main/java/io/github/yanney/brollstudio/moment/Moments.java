@@ -5,6 +5,7 @@ import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.math.Vec;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,6 +16,8 @@ import java.util.UUID;
 /** Pose chaque moment important dans la vidéo d'OBS et dans le replay Flashback, sans rien montrer à l'écran. */
 public final class Moments {
     private static final int SECOND = 20;
+    /** Un monde plus jeune que ça à l'arrivée du joueur vient d'être créé. */
+    private static final int NEWBORN = 30 * SECOND;
 
     private final Platform game;
     private final Settings settings;
@@ -22,6 +25,7 @@ public final class Moments {
     private final Flashback flashback = new Flashback();
     private final Island island = new Island();
     private final Referee referee = new Referee();
+    private final Fall fall = new Fall();
 
     private Journal journal;
     /** Le journal du replay ouvert, ou {@code null}. */
@@ -38,6 +42,9 @@ public final class Moments {
     private boolean fightMatters;
     private String dimension;
     private Vec last;
+    /** Le monde qui vient d'être créé, en attendant que Flashback enregistre, ou {@code null}. */
+    private String newborn;
+    private int patience;
 
     public Moments(Platform game, Settings settings) {
         this.game = game;
@@ -88,6 +95,18 @@ public final class Moments {
         String here = game.dimension();
         Vec at = game.self(1).feet();
         boolean jumped = last != null && (!here.equals(dimension) || at.sub(last).length() > OutsideShot.JUMP / 2);
+        if (dimension == null && game.worldAge() < NEWBORN) {
+            newborn = game.worldName();
+            patience = 5 * SECOND;
+        }
+        if (newborn != null && (flashback.recording() != null || --patience < 0)) {
+            String world = newborn;
+            newborn = null;
+            record(false);
+            happened(Kind.TRY, world);
+        }
+        if (jumped) fall.forget();
+        if (fall.watch(at)) happened(Kind.FALL);
         if (dimension != null && !here.equals(dimension)) {
             island.forget();
             happened(Kind.DIMENSION, place(here));
@@ -173,6 +192,7 @@ public final class Moments {
         }
         if (jumped && now.tick() > lastSample || now.tick() - lastSample >= SECOND) {
             lastSample = now.tick();
+            journal.clock(now.tick(), System.currentTimeMillis());
             journal.sample(OutsideShot.look(now.tick(), dimension, game.self(1), game.watched(), ((OutsideShot.Sight) game::clear).past(game.crowd())));
             beat(now.tick());
         }
@@ -206,7 +226,9 @@ public final class Moments {
         finish();
         if (fight != null) fightOver();
         island.forget();
+        fall.forget();
         dimension = null;
+        newborn = null;
         last = null;
     }
 
@@ -268,6 +290,14 @@ public final class Moments {
 
     public String title(Plan p) {
         return Plan.original(p.id) == null ? p.id : game.text("brollstudio.plan." + p.id);
+    }
+
+    /** Une partie enregistrée avec l'heure réelle, dont les plans n'ont pas encore été exportés tout seuls. */
+    public boolean unexported(UUID id) {
+        Path file = file(id);
+        if (!Files.exists(file)) return false;
+        Journal j = Journal.read(file);
+        return !j.clocks.isEmpty() && !j.exported && !j.shots(settings::plans, this::title).isEmpty();
     }
 
     private Path file(UUID id) {

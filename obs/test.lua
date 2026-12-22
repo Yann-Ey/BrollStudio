@@ -26,7 +26,9 @@ eq(select(2, xml:gsub('<file id="file%-1">', "")), 1)
 eq(select(2, xml:gsub("<marker>", "")), 3)
 assert(xml:find("<out>6000</out><pproColor>4280578025</pproColor>", 1, true), "la fin dépasse de la vidéo, ou mauvaise couleur")
 eq(M.clock(3661 * 60, v), "01:01:01")
+v.started = "2026-12-22 21:35:10"
 local text = M.text(v, marks)
+assert(text:find("Début de l'enregistrement : 2026-12-22 21:35:10\n", 1, true), text)
 assert(text:find("00:00:00 à 00:00:35 | GARDER | Capture Évoli + Succès | action à 00:00:17", 1, true), text)
 assert(text:find("00:00:03 à 00:00:05 | JETER  | À couper 1\n", 1, true), text)
 if arg[1] then
