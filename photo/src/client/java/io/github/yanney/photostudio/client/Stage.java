@@ -442,6 +442,23 @@ final class Stage implements Game {
     }
 
     @Override
+    public List<Trait> gearTraits(String item) {
+        ItemStack stack = props.item(item);
+        return stack.isEmpty() ? List.of() : Gear.traits(stack, item);
+    }
+
+    @Override
+    public String withGear(String item, String name, String value) {
+        return Gear.with(item, name, value);
+    }
+
+    @Override
+    public String gearValue(String name, String value) {
+        String known = Gear.name(name, value);
+        return known == null ? value : known;
+    }
+
+    @Override
     public boolean opens(Figure f) {
         return f.role.startsWith(Figure.BLOCK) && Props.opens(Props.block(f.subject().trim()));
     }

@@ -112,7 +112,9 @@ final class Ui {
         }
         Fair.paper(c, x, y, w, 16, mine ? 0xFFFFF3D0 : Fair.PAPER);
         String shown = secret ? "*".repeat(value.length()) : value;
-        while (c.textWidth(shown) > w - 12) shown = shown.substring(1);
+        // En tapant, on suit la fin ; sinon, le début dit de quoi il s'agit.
+        if (!mine) shown = Fair.fit(c, shown, w - 8);
+        else while (c.textWidth(shown) > w - 12) shown = shown.substring(1);
         if (value.isEmpty() && !mine) c.text(Fair.fit(c, hint, w - 8), x + 4, y + 4, Fair.PAPER_OFF);
         else c.text(shown, x + 4, y + 4, Fair.PAPER_INK);
         if (mine && blink / 15 % 2 == 0) c.fill(x + 4 + c.textWidth(shown), y + 3, x + 5 + c.textWidth(shown), y + 12, Fair.PAPER_VALUE);

@@ -16,6 +16,7 @@ repositories {
 }
 
 loom {
+    accessWidenerPath = file('src/main/resources/photostudio.accesswidener')
     splitEnvironmentSourceSets()
     mods { "photostudio" { sourceSet sourceSets.main; sourceSet sourceSets.client } }
 }

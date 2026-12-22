@@ -11,6 +11,7 @@ public final class Figure {
     /** Un modèle Blockbench : un accessoire, mais avec des membres. */
     public static final String MODEL = "model:";
     public static final int GEAR = 6;
+    public static final String NO_CAPE = "-";
     public static final int MOST = 400;
 
     public int id;
@@ -33,13 +34,27 @@ public final class Figure {
     public boolean alive, hidden, named, bright, baby, using, burning, shadeless;
     /** Contour lumineux : 0 pour aucun, sinon une couleur de teinture à partir de 1. */
     public int glow;
-    /** Couleur d'une particule ou d'une image, 0xRRGGBB. */
+    /** Couleur posée par-dessus celles du personnage ou de l'accessoire, 0xRRGGBB. Noir : une silhouette. */
     public int tint = 0xFFFFFF;
     /** Nombre de particules, et la place qu'elles prennent en blocs. */
     public int count = 1;
     public float spread = 1;
     /** Une image ou une particule qui reste face à la caméra. */
     public boolean facing;
+    /** 1 : normal, vers 0 : de plus en plus transparent. */
+    public float opacity = 1;
+    /** L'éclair blanc d'un Creeper qui gonfle, de 0 à 1. */
+    public float flash;
+    /** Rouge, comme juste après un coup. */
+    public boolean hurt;
+    /** À quel point l'arc ou l'arbalète est tendu, de 0 à 1, quand l'objet est utilisé. */
+    public float draw = 1;
+    /** Cape d'un joueur. Vide : celle de son compte, {@link #NO_CAPE} : aucune, sinon une image du dossier {@code capes}. */
+    public String cape = "";
+    /** Cape soulevée par le vent, de 0 à 1, et penchée sur le côté, de -1 à 1. */
+    public float capeLift, capeSway;
+    /** Élytres : 0 pliées, 1 grandes ouvertes. */
+    public float wings;
     /** Couvercle d'un coffre ou d'une boîte, de 0 à 1. */
     public float open;
     /** Animation de Cobblemon jouée par-dessus la pose : cri, attaque… Vide : aucune. */
@@ -69,6 +84,11 @@ public final class Figure {
 
     public boolean isModel() {
         return role.startsWith(MODEL);
+    }
+
+    /** Vrai pour ce qui applique déjà sa couleur en se dessinant. */
+    public boolean dyesItself() {
+        return isModel() || role.startsWith(IMAGE) || role.startsWith(PARTICLE);
     }
 
     /** Vrai pour ce qui a des membres. */
@@ -158,6 +178,14 @@ public final class Figure {
         if (after.count != before.count) count = after.count;
         if (after.spread != before.spread) spread = after.spread;
         if (after.open != before.open) open = after.open;
+        if (after.opacity != before.opacity) opacity = after.opacity;
+        if (after.flash != before.flash) flash = after.flash;
+        if (after.draw != before.draw) draw = after.draw;
+        if (!after.cape.equals(before.cape)) cape = after.cape;
+        if (after.capeLift != before.capeLift) capeLift = after.capeLift;
+        if (after.capeSway != before.capeSway) capeSway = after.capeSway;
+        if (after.wings != before.wings) wings = after.wings;
+        hurt = after.hurt != before.hurt ? after.hurt : hurt;
         alive = after.alive != before.alive ? after.alive : alive;
         hidden = after.hidden != before.hidden ? after.hidden : hidden;
         named = after.named != before.named ? after.named : named;

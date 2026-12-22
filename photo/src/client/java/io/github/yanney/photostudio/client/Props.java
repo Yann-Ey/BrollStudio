@@ -58,7 +58,7 @@ import java.util.Random;
 
 /** Dessine les accessoires : blocs, objets, constructions, images et particules. Le jeu n'en connaît que la place. */
 final class Props {
-    static final String IMAGES = "images", GUIDES = "guides";
+    static final String IMAGES = "images", GUIDES = "guides", CAPES = "capes";
     private static final int FULL = OverlayTexture.NO_OVERLAY;
 
     /** Une image chargée. @param ratio largeur sur hauteur @param clear vrai si elle a des endroits à moitié transparents */

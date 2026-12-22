@@ -12,6 +12,7 @@ import net.minecraft.world.level.LevelReader;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -47,6 +48,11 @@ abstract class EntityRenderDispatcherMixin {
     @Inject(method = RENDER, at = @At(value = "INVOKE", target = DRAW, shift = At.Shift.AFTER))
     private void photostudio$straighten(Entity entity, double x, double y, double z, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
         pose.popPose();
+    }
+
+    @ModifyArg(method = RENDER, at = @At(value = "INVOKE", target = DRAW), index = 4)
+    private MultiBufferSource photostudio$veil(Entity entity, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
+        return Hooks.veil(entity, buffers);
     }
 
     @WrapWithCondition(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"))
