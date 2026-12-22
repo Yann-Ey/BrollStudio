@@ -32,10 +32,10 @@ public final class Staging {
         double heading;
         boolean moving = here.sub(local(path, tick - 1)).length() > .01;
         if (key.face() >= 0) {
-            heading = local(scene.paths.get(key.face()), tick).sub(here).yaw();
+            heading = turn(local(scene.paths.get(key.face()), tick).sub(here));
         } else if (key.face() == -1) {
             Vec way = local(path, tick + 1).sub(local(path, tick - 1));
-            heading = way.length() > .01 ? way.yaw() : lastWay(path, tick);
+            heading = way.length() > .01 ? turn(way) : lastWay(path, tick);
         } else {
             heading = key.yaw();
         }
@@ -48,11 +48,16 @@ public final class Staging {
         return new ActorFrame(world.x(), y, world.z(), look, 0, look, flags);
     }
 
+    /** Angle dans le repère de la scène, où x va à droite : l'inverse de l'axe de Minecraft. */
+    private static double turn(Vec way) {
+        return -way.yaw();
+    }
+
     private static double lastWay(List<Scene.Key> path, int tick) {
         for (int i = path.size() - 1; i > 0; i--) {
             if (path.get(i).tick() > tick) continue;
             Vec way = point(path.get(i)).sub(point(path.get(i - 1)));
-            if (way.length() > .01) return way.yaw();
+            if (way.length() > .01) return turn(way);
         }
         return path.getFirst().yaw();
     }

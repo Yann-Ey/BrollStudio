@@ -57,6 +57,7 @@ public final class Director {
     private double smoothAt;
     private double startYaw;
     private double shake;
+    private int waited;
 
     private Encoder encoder;
     private SoundTrack sounds;
@@ -85,6 +86,11 @@ public final class Director {
 
     public boolean recording() {
         return filming() && record;
+    }
+
+    /** Le vrai joueur sort du champ quand des acteurs jouent, ou si on l'a demandé. */
+    public boolean hidesSelf() {
+        return filming() && (!actors.isEmpty() || !settings.showSelf);
     }
 
     public int saving() {
@@ -168,6 +174,7 @@ public final class Director {
         frame = -1;
         played = 0;
         shake = 0;
+        waited = 0;
         smooth = null;
         lastNanos = System.nanoTime();
         game.lockServer(record || shot.speed != 1);
@@ -224,8 +231,10 @@ public final class Director {
         double real = Math.min(.1, (now - lastNanos) / 1e9);
         lastNanos = now;
         if (phase == Phase.PREROLL) {
-            if (tick >= shot.from) roll();
-            else return pass(1);
+            if (tick < shot.from) return pass(1);
+            // Un premier plan sur des morceaux de décor manquants serait à refaire : on attend, mais pas indéfiniment.
+            if (!game.ready() && waited++ < 200) return pass(0);
+            roll();
         }
         if (phase != Phase.ROLLING) return 0;
         if (record) {

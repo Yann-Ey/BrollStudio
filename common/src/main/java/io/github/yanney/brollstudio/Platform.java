@@ -64,6 +64,9 @@ public interface Platform {
     /** Le serveur local avance d'un tick quand le film avance d'un tick. */
     void lockServer(boolean locked);
 
+    /** Tout le décor visible est-il construit ? */
+    boolean ready();
+
     double aspect();
 
     /** Message au-dessus de la barre d'objets. */
