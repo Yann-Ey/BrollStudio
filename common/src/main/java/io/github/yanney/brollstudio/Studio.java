@@ -4,7 +4,9 @@ import io.github.yanney.brollstudio.film.Director;
 import io.github.yanney.brollstudio.film.Library;
 import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.film.Shot;
+import io.github.yanney.brollstudio.link.Link;
 import io.github.yanney.brollstudio.moment.Moments;
+import io.github.yanney.brollstudio.moment.ObsFile;
 
 import java.util.List;
 
@@ -15,6 +17,7 @@ public final class Studio {
     public final Library library;
     public final Director director;
     public final Moments moments;
+    public final Link link;
 
     public Studio(Platform game) {
         this.game = game;
@@ -22,6 +25,14 @@ public final class Studio {
         library = new Library(game.folder());
         director = new Director(game, settings, library);
         moments = new Moments(game, settings);
+        link = new Link(this, ObsFile.folder());
+        link.update();
+    }
+
+    /** À chaque tick, dans un monde ou un replay. */
+    public void tick() {
+        moments.tick();
+        link.tick();
     }
 
     public void saveSettings() {

@@ -1,5 +1,10 @@
 package io.github.yanney.brollstudio.client;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Screenshot;
+import java.awt.image.BufferedImage;
+import java.util.function.Consumer;
+import net.minecraft.client.gui.screens.TitleScreen;
 import com.cobblemon.mod.common.CobblemonEntities;
 import com.cobblemon.mod.common.CobblemonSounds;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
@@ -90,6 +95,11 @@ final class GamePlatform implements Platform {
     @Override
     public boolean cobblemon() {
         return true;
+    }
+
+    @Override
+    public java.util.UUID player() {
+        return mc.player.getUUID();
     }
 
     @Override
@@ -445,6 +455,43 @@ final class GamePlatform implements Platform {
     @Override
     public void onGameThread(Runnable task) {
         mc.execute(task);
+    }
+
+    @Override
+    public String version() {
+        return FabricLoader.getInstance().getModContainer("brollstudio").map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?");
+    }
+
+    @Override
+    public boolean loading() {
+        return mc.getOverlay() != null;
+    }
+
+    @Override
+    public boolean playing() {
+        return mc.level != null;
+    }
+
+    @Override
+    public void leave() {
+        if (mc.level != null) mc.level.disconnect();
+        mc.disconnect();
+        mc.setScreen(new TitleScreen());
+    }
+
+    @Override
+    public void picture(Consumer<BufferedImage> done) {
+        try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
+            int w = image.getWidth(), h = image.getHeight();
+            BufferedImage copy = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int abgr = image.getPixelRGBA(x, y);
+                    copy.setRGB(x, y, (abgr & 0xFF) << 16 | abgr & 0xFF00 | abgr >> 16 & 0xFF);
+                }
+            }
+            done.accept(copy);
+        }
     }
 
     void heard(SoundInstance s, float range) {

@@ -1,5 +1,8 @@
 package io.github.yanney.brollstudio.client;
 
+import net.minecraft.client.Screenshot;
+import java.awt.image.BufferedImage;
+import java.util.function.Consumer;
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -95,6 +98,11 @@ final class GamePlatform implements Platform {
     @Override
     public boolean cobblemon() {
         return false;
+    }
+
+    @Override
+    public java.util.UUID player() {
+        return mc.player.getUUID();
     }
 
     @Override
@@ -448,6 +456,37 @@ final class GamePlatform implements Platform {
     @Override
     public void onGameThread(Runnable task) {
         mc.execute(task);
+    }
+
+    @Override
+    public String version() {
+        return FabricLoader.getInstance().getModContainer("brollstudio").map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?");
+    }
+
+    @Override
+    public boolean loading() {
+        return mc.gui.overlay() != null;
+    }
+
+    @Override
+    public boolean playing() {
+        return mc.level != null;
+    }
+
+    @Override
+    public void leave() {
+        mc.disconnectFromWorld(Component.empty());
+    }
+
+    @Override
+    public void picture(Consumer<BufferedImage> done) {
+        Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> {
+            try (image) {
+                BufferedImage copy = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);
+                copy.setRGB(0, 0, copy.getWidth(), copy.getHeight(), image.getPixels(), 0, copy.getWidth());
+                done.accept(copy);
+            }
+        });
     }
 
     void heard(SoundInstance s, float range) {

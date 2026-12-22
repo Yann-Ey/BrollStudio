@@ -1,21 +1,22 @@
 package io.github.yanney.brollstudio.moment;
 
+import java.util.List;
 import java.util.Locale;
 
 /** Ce qui mérite un repère. La couleur est celle du repère dans Flashback. */
 public enum Kind {
-    SHINY(0xAF8BB1, true), LEGENDARY(0xAF8BB1, true), CAPTURE(0x718637, true), DEATH(0xE96F24, true),
-    PLATFORM(0x428DFC, true), DIMENSION(0x428DFC, true), ADVANCEMENT(0x19F4D6, false), CRAFT(0x19F4D6, false),
+    SHINY(0xAF8BB1, "follow", "orbit"), LEGENDARY(0xAF8BB1, "follow", "reveal"), CAPTURE(0x718637, "follow", "push"), DEATH(0xE96F24, "follow", "high"),
+    PLATFORM(0x428DFC, "island", "timelapse"), DIMENSION(0x428DFC, "follow", "reveal"), ADVANCEMENT(0x19F4D6), CRAFT(0x19F4D6),
     /** Les trois touches du joueur. */
-    MOMENT(0xD0A12B, true), KEEP(0xD0A12B, true), CUT(0xD22C36, false);
+    MOMENT(0xD0A12B, "follow"), KEEP(0xD0A12B, "follow"), CUT(0xD22C36);
 
     public final int color;
-    /** Mérite un plan extérieur. */
-    public final boolean outside;
+    /** Les plans extérieurs d'origine, deux au plus. */
+    public final List<String> plans;
 
-    Kind(int color, boolean outside) {
+    Kind(int color, String... plans) {
         this.color = color;
-        this.outside = outside;
+        this.plans = List.of(plans);
     }
 
     public String id() {

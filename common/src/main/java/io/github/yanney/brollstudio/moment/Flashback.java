@@ -56,6 +56,19 @@ final class Flashback {
         System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Cette version de Flashback n'est pas reconnue : ni repères ni plans extérieurs", e);
     }
 
+    /** Règle Flashback pour qu'il enregistre de l'entrée dans un monde jusqu'à la sortie, sans rien demander ni afficher. */
+    void automatic(boolean on) {
+        if (main == null) return;
+        try {
+            Object config = main.getMethod("getConfig").invoke(null), controls = config.getClass().getField("recordingControls").get(config);
+            for (String field : new String[] {"automaticallyStart", "automaticallyFinish", "quicksave"}) controls.getClass().getField(field).setBoolean(controls, on);
+            // Ce message serait dans la vidéo d'OBS.
+            controls.getClass().getField("showRecordingToasts").setBoolean(controls, !on);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Enregistrement automatique impossible à régler dans Flashback", e);
+        }
+    }
+
     /** L'enregistrement en cours, ou {@code null}. */
     Recording recording() {
         if (main == null) return null;
@@ -120,9 +133,13 @@ final class Flashback {
         }
     }
 
-    /** Ajoute une scène par plan : une piste de caméra ordinaire, que l'on retouche et exporte dans Flashback. */
+    /**
+     * Ajoute une scène par plan : des pistes de caméra et d'angle de vue ordinaires, que l'on retouche et exporte dans Flashback.
+     *
+     * @param unnamed joueur dont le pseudo est caché, ou {@code null}
+     */
     @SuppressWarnings("unchecked")
-    boolean add(List<Journal.Shot> shots) {
+    boolean add(List<Journal.Shot> shots, UUID unnamed) {
         if (main == null) return false;
         try {
             Object state = prepared.getClass().getMethod("getEditorState").invoke(prepared);
@@ -133,26 +150,41 @@ final class Flashback {
             var newVector = vector.getConstructor(double.class, double.class, double.class);
             var newKey = keyType.getConstructor(vector, float.class, float.class, float.class, blend);
             var newTrack = trackType.getConstructor(Class.forName(ROOT + "keyframe.KeyframeType"));
+            var newFov = Class.forName(ROOT + "keyframe.impl.FOVKeyframe").getConstructor(float.class, blend);
+            Object angle = Class.forName(ROOT + "keyframe.types.FOVKeyframeType").getField("INSTANCE").get(null);
             Object camera = cameraType.getField("INSTANCE").get(null), smooth = blend.getField("SMOOTH").get(null), hold = blend.getField("HOLD").get(null);
 
             long stamp = (long) state.getClass().getMethod("acquireWrite").invoke(state);
             try {
                 var scenes = (Collection<Object>) state.getClass().getMethod("getScenes", long.class).invoke(state, stamp);
                 for (Journal.Shot shot : shots) {
-                    Object scene = sceneType.getConstructor(String.class).newInstance(shot.name);
+                    Object scene = sceneType.getConstructor(String.class).newInstance(shot.name());
                     Object track = newTrack.newInstance(camera);
                     var keys = (Map<Integer, Object>) trackType.getField("keyframesByTick").get(track);
-                    for (OutsideShot.Key k : shot.keys) {
+                    for (OutsideShot.Key k : shot.keys()) {
                         keys.put(k.tick(), newKey.newInstance(newVector.newInstance(k.x(), k.y() - EYES, k.z()), k.yaw(), k.pitch(), 0f, k.cut() ? hold : smooth));
                     }
-                    ((Collection<Object>) sceneType.getField("keyframeTracks").get(scene)).add(track);
-                    sceneType.getField("exportStartTicks").setInt(scene, shot.start);
-                    sceneType.getField("exportEndTicks").setInt(scene, shot.end);
+                    Object zoom = newTrack.newInstance(angle);
+                    var angles = (Map<Integer, Object>) trackType.getField("keyframesByTick").get(zoom);
+                    angles.put(shot.start(), newFov.newInstance((float) shot.fov(), smooth));
+                    if (shot.fovEnd() != shot.fov()) angles.put(shot.end(), newFov.newInstance((float) shot.fovEnd(), smooth));
+                    if (shot.speed() != 1) {
+                        Object pace = newTrack.newInstance(Class.forName(ROOT + "keyframe.types.SpeedKeyframeType").getField("INSTANCE").get(null));
+                        ((Map<Integer, Object>) trackType.getField("keyframesByTick").get(pace)).put(shot.start(),
+                                Class.forName(ROOT + "keyframe.impl.TickrateKeyframe").getConstructor(float.class).newInstance((float) (20 * shot.speed())));
+                        ((Collection<Object>) sceneType.getField("keyframeTracks").get(scene)).add(pace);
+                    }
+                    var tracks = (Collection<Object>) sceneType.getField("keyframeTracks").get(scene);
+                    tracks.add(track);
+                    tracks.add(zoom);
+                    sceneType.getField("exportStartTicks").setInt(scene, shot.start());
+                    sceneType.getField("exportEndTicks").setInt(scene, shot.end());
                     scenes.add(scene);
                 }
             } finally {
                 state.getClass().getMethod("release", long.class).invoke(state, stamp);
             }
+            if (unnamed != null) ((Collection<Object>) state.getClass().getField("hideNametags").get(state)).add(unnamed);
             state.getClass().getMethod("markDirty").invoke(state);
             return true;
         } catch (ReflectiveOperationException | RuntimeException e) {

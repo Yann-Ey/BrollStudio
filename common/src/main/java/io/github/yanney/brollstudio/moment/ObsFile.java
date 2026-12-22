@@ -5,18 +5,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
-/** Le fichier que le script OBS relit deux fois par seconde. Rien à activer ni à régler dans OBS. */
-final class ObsFile {
+/** Le fichier que le script OBS relit quatre fois par seconde. Rien à activer ni à régler dans OBS. */
+public final class ObsFile {
     private final Path file;
 
     ObsFile() {
-        String windows = System.getenv("APPDATA");
-        file = windows != null ? Path.of(windows, "brollstudio", "reperes.txt") : Path.of(System.getProperty("user.home"), ".brollstudio", "reperes.txt");
+        file = folder().resolve("reperes.txt");
         try {
             Files.deleteIfExists(file);
         } catch (IOException ignored) {
             // Ouvert par OBS à cet instant : on écrira à la suite.
         }
+    }
+
+    /** Le dossier commun à tous les profils de jeu de l'ordinateur. */
+    public static Path folder() {
+        String windows = System.getenv("APPDATA");
+        return windows != null ? Path.of(windows, "brollstudio") : Path.of(System.getProperty("user.home"), ".brollstudio");
     }
 
     void add(Kind kind, String name) {

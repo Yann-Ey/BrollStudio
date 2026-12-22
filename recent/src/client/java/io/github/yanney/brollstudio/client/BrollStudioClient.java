@@ -50,6 +50,10 @@ public final class BrollStudioClient implements ClientModInitializer {
         // Le jeu ne connaît les objets déjà fabriqués que si on les demande.
         ClientPlayConnectionEvents.JOIN.register((h, sender, mc) -> h.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.REQUEST_STATS)));
         ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> mc.execute(this::left));
+        ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
+            // Décoché, on laisse à Flashback les réglages choisis par le joueur.
+            if (studio.settings.autoRecord) studio.moments.autoRecord();
+        });
         ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> left());
         ClientLifecycleEvents.CLIENT_STARTED.register(mc -> mc.getSoundManager().addListener((sound, set, range) -> {
             if (studio.director.wantsSounds()) game.heard(sound, range);
@@ -92,6 +96,6 @@ public final class BrollStudioClient implements ClientModInitializer {
         boolean now = mc.player.isDeadOrDying();
         if (now && !dead) studio.moments.happened(Kind.DEATH);
         dead = now;
-        if (!mc.isPaused()) studio.moments.tick();
+        if (!mc.isPaused()) studio.tick();
     }
 }

@@ -1,10 +1,16 @@
 package io.github.yanney.brollstudio.film;
 
 import io.github.yanney.brollstudio.moment.Kind;
+import io.github.yanney.brollstudio.moment.Plan;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** Réglages gardés d'une partie à l'autre dans {@code brollstudio/reglages.json}. */
@@ -27,8 +33,15 @@ public final class Settings {
     public Set<Kind> muted = new HashSet<>();
     /** Préparer un plan extérieur dans Flashback pour les grands moments. */
     public boolean outside = true;
-    /** Secondes filmées de dehors autour d'un moment. */
-    public int before = 30, after = 30;
+    /** Les préréglages de caméra, et ceux que prend chaque type de moment. */
+    public List<Plan> plans = Plan.originals();
+    public Map<Kind, List<String>> shots = new EnumMap<>(Kind.class);
+    /** Flashback enregistre chaque partie du début à la fin, sans qu'on y pense. */
+    public boolean autoRecord = true;
+    /** Garder le son du jeu dans les plans exportés par Claude. */
+    public boolean replaySound = false;
+    /** Laisser Claude conduire Flashback depuis cet ordinateur. */
+    public boolean link = false;
     /** Une plateforme agrandie est marquée tous les tant de blocs, après 9, 25 et 50. */
     public int platformEvery = 100;
 
@@ -46,18 +59,55 @@ public final class Settings {
         return new Settings();
     }
 
-    Settings clean() {
+    public Settings clean() {
         height = Math.clamp(height, 240, 4320) / 2 * 2;
         fps = Math.clamp(fps, 10, 240);
         seconds = Math.clamp(seconds, .5, 60);
         speed = Math.clamp(speed, .05, 4);
         distance = Math.clamp(distance, .3, 5);
-        before = Math.clamp(before, 0, 300);
-        after = Math.clamp(after, 0, 300);
         platformEvery = Math.clamp(platformEvery, 50, 1000);
         muted = muted == null ? new HashSet<>() : new HashSet<>(muted);
         muted.remove(null);
+        plans = plans == null ? new ArrayList<>() : new ArrayList<>(plans);
+        plans.removeIf(p -> p == null || p.id == null || p.id.isBlank());
+        plans.forEach(Plan::clean);
+        for (Plan p : Plan.originals()) if (plan(p.id) == null) plans.add(p);
+        Map<Kind, List<String>> known = new EnumMap<>(Kind.class);
+        if (shots != null) shots.forEach((k, ids) -> {
+            if (k != null && ids != null) known.put(k, new ArrayList<>(ids.stream().filter(id -> plan(id) != null).limit(2).toList()));
+        });
+        shots = known;
         return this;
+    }
+
+    public Plan plan(String id) {
+        return plans.stream().filter(p -> p.id.equals(id)).findFirst().orElse(null);
+    }
+
+    /** Un nom vide ou déjà pris est ignoré. Les moments qui prennent ce plan le gardent. */
+    public void rename(Plan p, String name) {
+        if (name.isEmpty() || plan(name) != null) return;
+        shots.values().forEach(ids -> ids.replaceAll(id -> id.equals(p.id) ? name : id));
+        p.id = name;
+    }
+
+    public String freeName(String base) {
+        int n = 1;
+        while (plan(base + " " + n) != null) n++;
+        return base + " " + n;
+    }
+
+    /** Les plans d'un type de moment : ceux du joueur, ou ceux d'origine. */
+    public List<Plan> plans(Kind kind) {
+        return shots.getOrDefault(kind, kind.plans).stream().map(this::plan).filter(Objects::nonNull).toList();
+    }
+
+    /** @param slot premier ou deuxième plan, 0 ou 1 */
+    public void plan(Kind kind, int slot, String id) {
+        List<String> ids = new ArrayList<>(shots.getOrDefault(kind, kind.plans));
+        if (slot < ids.size()) ids.remove(slot);
+        if (!id.isEmpty() && !ids.contains(id)) ids.add(Math.min(slot, ids.size()), id);
+        shots.put(kind, ids);
     }
 
     public void save(Path file) {
