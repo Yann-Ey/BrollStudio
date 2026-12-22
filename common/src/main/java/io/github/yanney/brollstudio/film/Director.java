@@ -58,6 +58,7 @@ public final class Director {
     private double startYaw;
     private double shake;
     private int waited;
+    private double free = 1;
 
     private Encoder encoder;
     private SoundTrack sounds;
@@ -422,7 +423,9 @@ public final class Director {
         double t = phase == Phase.PREROLL ? 0 : record ? frame / (double) Math.max(1, frames() - 1) : played / shot.seconds;
         CameraPose pose = move.at(Ease.clamp(t), smooth, game.aspect(), shot.distance, startYaw);
         Vec center = smooth.feet().add(0, smooth.height() * .55, 0);
-        double free = game.clear(center, pose.position());
+        // Un obstacle rapproche la caméra tout de suite ; elle s'éloigne ensuite sans à-coup.
+        double clear = game.clear(center, pose.position());
+        free = phase == Phase.PREROLL || clear < free ? clear : Math.min(clear, free + (record ? 20 * shot.speed / settings.fps : .5) * .04);
         if (free < 1) pose = new CameraPose(center.lerp(pose.position(), Math.max(.15, free * .92)), pose.yaw(), pose.pitch(), pose.fov());
         if (shake > .02) {
             pose = new CameraPose(pose.position(), pose.yaw() + Math.sin(at * 2.9) * shake * 1.3, pose.pitch() + Math.sin(at * 3.7 + 1) * shake * 1.6, pose.fov());

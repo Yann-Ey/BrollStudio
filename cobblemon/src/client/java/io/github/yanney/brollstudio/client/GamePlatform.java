@@ -3,6 +3,7 @@ package io.github.yanney.brollstudio.client;
 import com.cobblemon.mod.common.CobblemonEntities;
 import com.cobblemon.mod.common.CobblemonSounds;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
+import com.cobblemon.mod.common.api.pokemon.aspect.AspectProvider;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import io.github.yanney.brollstudio.Platform;
@@ -48,7 +49,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Set;
 
@@ -67,6 +70,10 @@ final class GamePlatform implements Platform {
     private int oldWidth, oldHeight;
     private long time = -1;
     private int weather = -1;
+    /** Ce qu'il faudra remettre après le tournage. */
+    private boolean locked;
+    private long realTime;
+    private float realRain, realThunder;
 
     @Override
     public Path folder() {
@@ -144,7 +151,14 @@ final class GamePlatform implements Platform {
     private Entity pokemon(String properties) {
         PokemonProperties wanted = PokemonProperties.Companion.parse(properties);
         if (wanted.getSpecies() == null || PokemonSpecies.getByIdentifier(species(wanted.getSpecies())) == null) return null;
-        PokemonEntity entity = new PokemonEntity(mc.level, wanted.create(), CobblemonEntities.POKEMON);
+        var pokemon = wanted.create();
+        PokemonEntity entity = new PokemonEntity(mc.level, pokemon, CobblemonEntities.POKEMON);
+        // Le serveur calcule d'habitude ces données : sans elles, un shiny garde ses couleurs normales.
+        Set<String> aspects = new HashSet<>(wanted.getAspects());
+        for (AspectProvider provider : AspectProvider.Companion.getProviders()) aspects.addAll(provider.provide(pokemon));
+        if (pokemon.getShiny()) aspects.add("shiny");
+        entity.getEntityData().set(PokemonEntity.getSPECIES(), pokemon.getSpecies().getResourceIdentifier().toString());
+        entity.getEntityData().set(PokemonEntity.getASPECTS(), aspects);
         entity.getEntityData().set(PokemonEntity.getHIDE_LABEL(), true);
         return entity;
     }
@@ -162,7 +176,10 @@ final class GamePlatform implements Platform {
 
     @Override
     public double ground(double x, double y, double z) {
-        var hit = mc.level.clip(new ClipContext(new Vec3(x, y + 3, z), new Vec3(x, y - 8, z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        // À flanc de colline, le point de départ peut être sous terre : on remonte jusqu'à l'air libre.
+        double top = y + 3;
+        while (top < y + 15 && mc.level.getBlockState(net.minecraft.core.BlockPos.containing(x, top, z)).isSuffocating(mc.level, net.minecraft.core.BlockPos.containing(x, top, z))) top++;
+        var hit = mc.level.clip(new ClipContext(new Vec3(x, top, z), new Vec3(x, y - 8, z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
         return hit.getType() == HitResult.Type.MISS ? y : hit.getLocation().y;
     }
 
@@ -224,36 +241,48 @@ final class GamePlatform implements Platform {
 
     @Override
     public void ambience(long time, int weather) {
+        if (!locked) {
+            locked = true;
+            realTime = mc.level.getDayTime();
+            realRain = mc.level.getRainLevel(1);
+            realThunder = mc.level.getThunderLevel(1) / Math.max(.01f, realRain);
+        }
         this.time = time;
         this.weather = weather;
     }
 
     /** Le serveur renvoie l'heure et la météo chaque seconde : on les remet à chaque image. */
     void applyAmbience() {
-        if (time >= 0) mc.level.setDayTime(time);
-        if (weather >= 0) {
-            mc.level.setRainLevel(weather > 0 ? 1 : 0);
-            mc.level.setThunderLevel(weather > 1 ? 1 : 0);
-        }
+        if (!locked) return;
+        setTime(time >= 0 ? time : realTime);
+        mc.level.setRainLevel(weather < 0 ? realRain : weather > 0 ? 1 : 0);
+        mc.level.setThunderLevel(weather < 0 ? realThunder : weather > 1 ? 1 : 0);
     }
 
+    private void setTime(long ticks) {
+        mc.level.setDayTime(ticks);
+    }
+
+    /** L'heure du monde, pas celle de la scène en cours. */
     @Override
     public long time() {
-        return mc.level.getDayTime();
+        return locked ? realTime : mc.level.getDayTime();
     }
 
     @Override
     public int weather() {
+        if (locked) return realRain < .2 ? 0 : realThunder > .9 ? 2 : 1;
         return mc.level.isThundering() ? 2 : mc.level.isRaining() ? 1 : 0;
     }
 
     @Override
     public void clearAmbience() {
-        time = -1;
-        weather = -1;
-        if (mc.level == null) return;
-        mc.level.setRainLevel(mc.level.getLevelData().isRaining() ? 1 : 0);
-        mc.level.setThunderLevel(mc.level.getLevelData().isThundering() ? 1 : 0);
+        if (locked && mc.level != null) {
+            time = -1;
+            weather = -1;
+            applyAmbience();
+        }
+        locked = false;
     }
 
     @Override

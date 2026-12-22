@@ -65,7 +65,7 @@ public final class SceneLibrary {
                 .actor("player", key(0, 0, -3, 0), key(70, 0, -3, 0), key(85, 0, -4.2, 0))
                 .cue(20, THUNDER, 0).cue(30, SMOKE, 0).cue(45, DUST, 0).cue(60, DUST, 0).cue(75, DUST, 0).cue(80, CRY, 0).cue(80, SHAKE, 0)
                 .angle(LOW_ANGLE, 10, 5, 1, 1, 0).angle(FOLLOW, 20, 5, 1, 1.2, 1).angle(PUSH_IN, 60, 4, .5, 1, 0)
-                .mood(18000, 2);
+                .mood(12700, 2);
         s.depth = 12;
         return s;
     }

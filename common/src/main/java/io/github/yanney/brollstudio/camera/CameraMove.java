@@ -53,8 +53,8 @@ public enum CameraMove {
             case FOLLOW -> around(center.add(0, s.height() * .2, 0), s.yaw() + 172, 14, d * 1.25, FOV + 10);
             case TOP -> around(center, startYaw + 180 + 40 * e, 78, d * 1.6, FOV);
             case SIDE -> {
-                Vec along = Vec.heading(startYaw + 180).scale(d * Ease.lerp(-.45, .45, t));
-                Vec from = center.add(Vec.heading(startYaw + 90).scale(d * 1.1)).add(along);
+                Vec along = Vec.heading(startYaw + 180).scale(d * Ease.lerp(-.35, .35, t));
+                Vec from = center.add(Vec.heading(startYaw + 90).scale(d * .85)).add(along);
                 yield new CameraPose(from, startYaw - 90, 0, FOV);
             }
             case VERTIGO -> {
