@@ -96,7 +96,7 @@ final class GameActor implements Actor {
 
     static Subject subject(Entity e, float partial) {
         var p = e.getPosition(partial);
-        return new Subject(new Vec(p.x, p.y, p.z), Math.max(.4, e.getBbWidth()), Math.max(.4, e.getBbHeight()),
+        return new Subject(new Vec(p.x, p.y, p.z), Math.max(.4, e.getBbWidth()), Math.max(.4, e instanceof PokemonEntity ? ModelHeight.of(e, partial) : e.getBbHeight()),
                 e instanceof LivingEntity l ? net.minecraft.util.Mth.rotLerp(partial, l.yBodyRotO, l.yBodyRot) : e.getViewYRot(partial));
     }
 

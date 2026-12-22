@@ -26,7 +26,7 @@ public final class SceneLibrary {
         return List.of(
                 entrance("pokemon:rayquaza"),
                 new Scene("shiny")
-                        .actor("pokemon:gardevoir shiny=yes", key(0, 0, 4, 180))
+                        .actor("pokemon:gardevoir shiny=yes", key(0, 1.5, 4, 180))
                         .actor("player", walking(0, 0, -5), walking(50, 0, 0), facing(51, 0, 0, 0))
                         .cue(55, SPARKLES, 0).cue(62, CRY, 0).cue(75, SPARKLES, 0)
                         .angle(FOLLOW, 5, 3, 1, 1, 1).angle(PUSH_IN, 50, 4, 1, 1, 0).angle(HALF_TURN, 52, 5, .5, 1, 0),
@@ -62,7 +62,7 @@ public final class SceneLibrary {
     private static Scene entrance(String boss) {
         Scene s = new Scene("boss")
                 .actor(boss, key(0, 0, 9, 180), key(30, 0, 9, 180), key(75, 0, 5, 180))
-                .actor("player", key(0, 0, -3, 0), key(70, 0, -3, 0), key(85, 0, -4.2, 0))
+                .actor("player", key(0, 0, -6, 0), key(70, 0, -6, 0), key(85, 0, -7.2, 0))
                 .cue(20, THUNDER, 0).cue(30, SMOKE, 0).cue(45, DUST, 0).cue(60, DUST, 0).cue(75, DUST, 0).cue(80, CRY, 0).cue(80, SHAKE, 0)
                 .angle(LOW_ANGLE, 10, 5, 1, 1, 0).angle(FOLLOW, 20, 5, 1, 1.2, 1).angle(PUSH_IN, 60, 4, .5, 1, 0)
                 .mood(12200, 2);

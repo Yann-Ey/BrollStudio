@@ -50,7 +50,8 @@ public enum CameraMove {
                 yield CameraPose.lookingAt(from, s.feet().add(0, s.height() * .7, 0), FOV + 8);
             }
             case FRONT -> around(center, s.yaw() + 8, 4, d * 1.1, FOV);
-            case FOLLOW -> around(center.add(0, s.height() * .2, 0), s.yaw() + 172, 14, d * 1.25, FOV + 10);
+            // Par-dessus l'épaule : le sujet est au tiers gauche et laisse voir ce qu'il regarde.
+            case FOLLOW -> around(center.add(Vec.heading(s.yaw() + 90).scale(d * .35)).add(0, s.height() * .2, 0), s.yaw() + 180, 10, d * 1.25, FOV + 10);
             case TOP -> around(center, startYaw + 180 + 40 * e, 78, d * 1.6, FOV);
             case SIDE -> {
                 Vec along = Vec.heading(startYaw + 180).scale(d * Ease.lerp(-.22, .22, t));
