@@ -46,6 +46,9 @@ public final class PhotoSettings {
     public int clipRate = 60;
     public boolean clipTurn;
 
+    /** Blocs du décor envoyés à Blockbench autour des personnages. 0 : les personnages seuls. */
+    public int benchRadius = 10;
+
     /** Les poignées à tirer, pour un personnage entier et pour un membre. */
     public Gizmo.Tool tool = Gizmo.Tool.MOVE, limbTool = Gizmo.Tool.TURN;
     /** Suivre les axes du personnage au lieu de ceux du monde. */
@@ -103,6 +106,7 @@ public final class PhotoSettings {
             if (!(s.snapTurn > 0)) s.snapTurn = 15;
             s.clip = s.clip >= .5f ? Math.min(20, s.clip) : 3;
             s.clipRate = s.clipRate == 30 ? 30 : 60;
+            s.benchRadius = Math.clamp(s.benchRadius, 0, 32);
             s.settle = Math.max(1, Math.min(400, s.settle));
             return s;
         } catch (IOException | JsonSyntaxException e) {

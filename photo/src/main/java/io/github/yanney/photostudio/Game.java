@@ -113,4 +113,9 @@ public interface Game {
     int[] shooting();
 
     void openFolder(Path folder);
+
+    /** Écrit la scène pour Blockbench puis l'ouvre. */
+    void bench(Path file, String name);
+
+    boolean benching();
 }

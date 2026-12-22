@@ -798,6 +798,10 @@ public final class Editor {
         o.clipTurn = toggle(c, t("clip.turn"), x, w, o.clipTurn);
         if (room() && ui.button(t("clip.film"), x, y - ROW, w - 4, 16, Ui.Look.CLOTH, false, done == null && !studio.scene.figures.isEmpty())) studio.film();
         if (action(t("clip.folder"), x, w)) studio.game.openFolder(studio.clips());
+        title(c, t("bench"), x, w);
+        o.benchRadius = Math.round(slider(c, "bench", t("bench.radius"), x, w, o.benchRadius, 0, 32, 10, null));
+        if (room() && ui.button(t(studio.game.benching() ? "bench.wait" : "bench.send"), x, y - ROW, w - 4, 16, Ui.Look.CLOTH, false, done == null && !studio.game.benching() && !studio.scene.figures.isEmpty())) studio.bench();
+        if (action(t("bench.folder"), x, w)) studio.game.openFolder(studio.benches());
         title(c, t("batch"), x, w);
         o.views = toggle(c, t("batch.views", studio.scene.shots.size()), x, w, o.views);
         o.hours = field("hours", o.hours, t("batch.hours"), x, w);

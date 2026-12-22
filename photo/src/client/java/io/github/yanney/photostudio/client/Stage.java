@@ -89,6 +89,7 @@ final class Stage implements Game {
     private final Map<String, List<String>> known = new HashMap<>();
     private final Map<String, ItemStack> icons = new HashMap<>();
     private Shooting shooting;
+    private boolean benching;
     /** Vrai pendant qu'on dessine un personnage à part : ses membres ne sont pas relevés. */
     boolean aside;
 
@@ -715,6 +716,26 @@ final class Stage implements Game {
     }
 
     // Photo
+
+    @Override
+    public void bench(Path file, String name) {
+        benching = true;
+        mc.tell(() -> Crate.pack(this, file, name, wrong -> {
+            benching = false;
+            if (wrong != null) {
+                System.getLogger("photostudio").log(System.Logger.Level.ERROR, "Envoi vers Blockbench impossible", wrong);
+                studio.notice = text("photostudio.error.write", file.getFileName().toString());
+                return;
+            }
+            studio.notice = text("photostudio.bench.done", file.getFileName().toString());
+            Util.getPlatform().openPath(file);
+        }));
+    }
+
+    @Override
+    public boolean benching() {
+        return benching;
+    }
 
     @Override
     public void shoot(List<Shoot> list, Path folder) {
