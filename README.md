@@ -7,6 +7,7 @@ Des outils pour filmer des vidéos Minecraft et Cobblemon. Tout se passe côté 
 | `cobblemon/` | Le mod pour Minecraft 1.21.1 et Cobblemon 1.7.3 ou plus |
 | `recent/` | Le mod pour Minecraft 26.3, sans Cobblemon |
 | `common/` | Le moteur partagé par les deux : caméras, scènes, prises, tournage, menu |
+| `photo/` | Studio photo, un mod à part pour les miniatures, Minecraft 1.21.1 et Cobblemon 1.7.3 ou plus |
 | `obs/` | `temps-forts.lua`, le script OBS qui pose des repères nommés pour Premiere |
 
 ## Le mod
@@ -63,6 +64,28 @@ Le mod contient un petit serveur [MCP](https://modelcontextprotocol.io), pour qu
 
 Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815), demande une clé, et n'ouvre que les replays de Flashback. Il ne quitte jamais une partie en cours. Les exports sont sans son, sauf si la case des **Réglages** est cochée.
 
+## Studio photo
+
+**F6** arrête le jeu autour de vous et ouvre le studio : la scène à gauche, les réglages à droite, l'image au milieu. L'onglet **Aide** liste les gestes. Il faut Fabric API et Cobblemon ; Iris est facultatif, pour les rendus avec shader.
+
+- **Ajouter** : joueurs (pseudo et skin au choix), Pokémon, mobs, blocs, objets, particules, constructions, images, modèles Blockbench.
+- **Poser** : chaque membre se tire à la souris, avec des poses prêtes et des poses gardées. Un Pokémon peut être figé à n'importe quel instant d'une attaque ou d'un cri.
+- **Foule** : une ligne, une grille ou un cercle de copies d'un personnage.
+- **Vues** et **Monde** : cadrages gardés, angle de vue, heure, météo.
+- **Photo** : jusqu'en 4K, une série pour chaque vue, heure et rendu cochés. Chaque série contient l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, la profondeur ou l'image sans ciel.
+
+Tout est dans le dossier `photostudio` du jeu :
+
+| Dossier | Contenu |
+| --- | --- |
+| `photos` | Les photos, un dossier par série |
+| `scenes`, `personnages` | Ce que le studio garde |
+| `modeles` | `.bbmodel`, ou `.geo.json` avec sa texture `.png` du même nom |
+| `constructions` | `.schem`, `.litematic`, `.nbt` |
+| `images`, `guides` | Images à poser dans la scène, et gabarits de cadrage |
+
+Un modèle, une construction ou une image se glisse aussi directement dans la fenêtre.
+
 ## Le script OBS
 
 Outils > Scripts > +, puis choisir les touches dans Paramètres > Raccourcis clavier, en cherchant « Temps forts ».
@@ -76,4 +99,5 @@ Outils > Scripts > +, puis choisir les touches dans Paramètres > Raccourcis cla
 ```
 cd cobblemon && ./gradlew build   # Java 21
 cd recent && ./gradlew build      # Java 25
+cd photo && ./gradlew build       # Java 21
 ```

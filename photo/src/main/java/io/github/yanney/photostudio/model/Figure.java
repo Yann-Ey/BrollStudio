@@ -1,0 +1,182 @@
+package io.github.yanney.photostudio.model;
+
+import java.util.Map;
+import java.util.TreeMap;
+
+/** Un personnage ou un accessoire de la scène. C'est cet objet qui est enregistré ; l'entité du jeu n'en est que l'image. */
+public final class Figure {
+    public static final String PLAYER = "player:", POKEMON = "pokemon:", MOB = "mob:";
+    /** Accessoires : ils n'ont ni membres ni équipement. */
+    public static final String BLOCK = "block:", ITEM = "item:", ENTITY = "entity:", IMAGE = "image:", STRUCTURE = "structure:", PARTICLE = "particle:";
+    /** Un modèle Blockbench : un accessoire, mais avec des membres. */
+    public static final String MODEL = "model:";
+    public static final int GEAR = 6;
+    public static final int MOST = 400;
+
+    public int id;
+    /** {@code player:Pseudo skin=fichier}, {@code pokemon:pikachu shiny}, {@code mob:creeper}, {@code block:lantern[hanging=true]}. */
+    public String role = PLAYER;
+    public double x, y, z;
+    public float yaw, scale = 1;
+    /** La tête, par rapport au corps. */
+    public float headYaw, headPitch;
+    public float leanForward, leanSide;
+    public Map<String, Limb> limbs = new TreeMap<>();
+    /** Main droite, main gauche, bottes, jambières, plastron, casque. */
+    public String[] gear = {"", "", "", "", "", ""};
+    /** Pose de Cobblemon, ou CROUCHING pour un joueur accroupi. Vide : pose normale. */
+    public String stance = "";
+    /** Le moment de l'animation où le personnage est arrêté, en secondes. */
+    public float moment;
+    /** Force des pas de l'animation de marche. */
+    public float stride;
+    public boolean alive, hidden, named, bright, baby, using, burning, shadeless;
+    /** Contour lumineux : 0 pour aucun, sinon une couleur de teinture à partir de 1. */
+    public int glow;
+    /** Couleur d'une particule ou d'une image, 0xRRGGBB. */
+    public int tint = 0xFFFFFF;
+    /** Nombre de particules, et la place qu'elles prennent en blocs. */
+    public int count = 1;
+    public float spread = 1;
+    /** Une image ou une particule qui reste face à la caméra. */
+    public boolean facing;
+    /** Couvercle d'un coffre ou d'une boîte, de 0 à 1. */
+    public float open;
+    /** Animation de Cobblemon jouée par-dessus la pose : cri, attaque… Vide : aucune. */
+    public String action = "";
+
+    public boolean isPlayer() {
+        return role.startsWith(PLAYER);
+    }
+
+    public boolean isPokemon() {
+        return role.startsWith(POKEMON);
+    }
+
+    public boolean isMob() {
+        return role.startsWith(MOB);
+    }
+
+    /** Vrai pour ce qui est dessiné par le studio et n'est pas une créature du jeu. */
+    public boolean isProp() {
+        return !isPlayer() && !isPokemon() && !isMob() && !role.startsWith(ENTITY);
+    }
+
+    /** Vrai pour ce qui a une tête, une main et un équipement. */
+    public boolean isBody() {
+        return isPlayer() || isPokemon() || isMob();
+    }
+
+    public boolean isModel() {
+        return role.startsWith(MODEL);
+    }
+
+    /** Vrai pour ce qui a des membres. */
+    public boolean bends() {
+        return isBody() || isModel();
+    }
+
+    public String kind() {
+        return role.substring(0, role.indexOf(':') + 1);
+    }
+
+    /** Ce qui suit le type : pseudo, espèce ou nom du mob. */
+    public String subject() {
+        return role.substring(role.indexOf(':') + 1);
+    }
+
+    /** Un nom lisible, pour la liste et les fichiers. */
+    public String title() {
+        String s = subject().trim().replaceFirst("(^| )skin=.*", "").replaceFirst("[\\[{].*", "").replaceFirst("^(minecraft|cobblemon):", "").replaceFirst("(?i)\\.(png|jpe?g|nbt|schem|litematic|bbmodel|geo\\.json)$", "");
+        // « village/plains/houses/plains_small_house_1 » : la fin suffit.
+        if (role.startsWith(STRUCTURE)) s = s.substring(s.lastIndexOf('/') + 1);
+        if (isPokemon()) {
+            int space = s.indexOf(' ');
+            if (space > 0) s = s.substring(0, space);
+        }
+        if (!isPlayer()) s = s.replace('_', ' ');
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    public Limb limb(String part) {
+        Limb l = limbs.get(part);
+        return l == null ? new Limb() : l;
+    }
+
+    /** Range un membre ; un membre remis à zéro disparaît du fichier. */
+    public void limb(String part, Limb limb) {
+        if (limb.neutral()) limbs.remove(part);
+        else limbs.put(part, limb);
+    }
+
+    /** La même pose vue dans un miroir : gauche et droite échangées. */
+    public void mirror() {
+        Map<String, Limb> flipped = new TreeMap<>();
+        limbs.forEach((part, limb) -> flipped.put(swapSide(part), limb.mirrored()));
+        limbs = flipped;
+        headYaw = -headYaw;
+        leanSide = -leanSide;
+        String main = gear[0];
+        gear[0] = gear[1];
+        gear[1] = main;
+    }
+
+    /** Le personnage tel qu'il était : à comparer plus tard avec {@link #follow}. */
+    public Figure snapshot() {
+        return PhotoScene.twin(this);
+    }
+
+    /**
+     * Refait sur celui-ci ce qui vient de changer sur un autre. Les places, les directions et les tailles gardent leur
+     * écart ; le reste est recopié.
+     */
+    public void follow(Figure before, Figure after) {
+        x += after.x - before.x;
+        y += after.y - before.y;
+        z += after.z - before.z;
+        yaw += after.yaw - before.yaw;
+        scale = Math.clamp(scale * after.scale / before.scale, .1f, 16);
+        headYaw = Math.clamp(headYaw + after.headYaw - before.headYaw, -90, 90);
+        headPitch = Math.clamp(headPitch + after.headPitch - before.headPitch, -90, 90);
+        leanForward += after.leanForward - before.leanForward;
+        leanSide += after.leanSide - before.leanSide;
+        if (!after.limbs.equals(before.limbs) && bends()) {
+            java.util.Set<String> parts = new java.util.TreeSet<>(before.limbs.keySet());
+            parts.addAll(after.limbs.keySet());
+            for (String part : parts) if (!after.limb(part).equals(before.limb(part))) limb(part, after.limb(part).copy());
+        }
+        for (int i = 0; i < GEAR; i++) if (!after.gear[i].equals(before.gear[i])) gear[i] = after.gear[i];
+        // Une attitude de Pokémon n'a pas de sens pour un joueur.
+        if (kind().equals(after.kind())) {
+            if (!after.stance.equals(before.stance)) stance = after.stance;
+            if (!after.action.equals(before.action)) action = after.action;
+        }
+        if (after.moment != before.moment) moment = after.moment;
+        if (after.stride != before.stride) stride = after.stride;
+        if (after.glow != before.glow) glow = after.glow;
+        if (after.tint != before.tint) tint = after.tint;
+        if (after.count != before.count) count = after.count;
+        if (after.spread != before.spread) spread = after.spread;
+        if (after.open != before.open) open = after.open;
+        alive = after.alive != before.alive ? after.alive : alive;
+        hidden = after.hidden != before.hidden ? after.hidden : hidden;
+        named = after.named != before.named ? after.named : named;
+        bright = after.bright != before.bright ? after.bright : bright;
+        baby = after.baby != before.baby ? after.baby : baby;
+        using = after.using != before.using ? after.using : using;
+        burning = after.burning != before.burning ? after.burning : burning;
+        shadeless = after.shadeless != before.shadeless ? after.shadeless : shadeless;
+        facing = after.facing != before.facing ? after.facing : facing;
+    }
+
+    static String swapSide(String part) {
+        String[] steps = part.split("/", -1);
+        for (int i = 0; i < steps.length; i++) {
+            String s = steps[i];
+            if (s.contains("left")) s = s.replace("left", "right");
+            else if (s.contains("right")) s = s.replace("right", "left");
+            steps[i] = s;
+        }
+        return String.join("/", steps);
+    }
+}

@@ -1,0 +1,207 @@
+package io.github.yanney.photostudio.model;
+
+import io.github.yanney.photostudio.math.Vec;
+import org.joml.Matrix3f;
+import org.joml.Vector3f;
+import org.junit.jupiter.api.Test;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModelTest {
+    private static Figure figure(String role) {
+        Figure f = new Figure();
+        f.role = role;
+        return f;
+    }
+
+    private static PhotoScene scene(int people) {
+        PhotoScene s = new PhotoScene();
+        for (int i = 1; i <= people; i++) {
+            Figure f = figure(Figure.MOB + "minecraft:zombie");
+            f.id = i;
+            s.figures.add(f);
+        }
+        return s;
+    }
+
+    private static List<String> files(PhotoSettings o, PhotoScene s, String... looks) {
+        return Shoot.plan(o, s, List.of(looks), Figure::title).stream().map(Shoot::file).toList();
+    }
+
+    // Foule
+
+    @Test
+    void crowdHasTheRightCountAndKeepsTheOriginalInPlace() {
+        for (Crowd.Shape shape : Crowd.Shape.values()) {
+            Crowd c = new Crowd();
+            c.shape = shape;
+            c.count = 9;
+            assertEquals(0, c.places().getFirst().length());
+            assertEquals(9, c.places().stream().distinct().count(), shape.name());
+            assertEquals(8, c.make(figure(Figure.MOB + "minecraft:cow")).size());
+        }
+    }
+
+    @Test
+    void neighboursInACrowdAreNeverCloserThanTheGap() {
+        for (Crowd.Shape shape : List.of(Crowd.Shape.LINE, Crowd.Shape.SQUARE)) {
+            Crowd c = new Crowd();
+            c.shape = shape;
+            c.count = 25;
+            c.gap = 2;
+            List<Vec> all = c.places();
+            for (int i = 0; i < all.size(); i++) for (int j = 0; j < i; j++) assertTrue(all.get(i).sub(all.get(j)).length() >= 2 - 1e-9);
+        }
+    }
+
+    @Test
+    void aCrowdIsTheSameEachTimeAndIsLimited() {
+        Crowd c = new Crowd();
+        c.count = 5000;
+        c.mess = 1;
+        Figure from = figure(Figure.PLAYER);
+        List<Figure> a = c.make(from), b = c.make(from);
+        assertEquals(Crowd.MOST - 1, a.size());
+        for (int i = 0; i < a.size(); i++) assertEquals(a.get(i).x, b.get(i).x);
+    }
+
+    // Photos en série
+
+    @Test
+    void threeImagesForEachLook() {
+        PhotoSettings o = new PhotoSettings();
+        assertEquals(List.of("sans-shader_2-decor", "sans-shader_1-tout", "sans-shader_3-sujet", "bsl_2-decor", "bsl_1-tout", "bsl_3-sujet"),
+                files(o, scene(1), "BSL.zip", PhotoSettings.PLAIN));
+    }
+
+    @Test
+    void everyViewHourAndLensGetsItsOwnFile() {
+        PhotoSettings o = new PhotoSettings();
+        o.group = o.each = o.empty = false;
+        o.views = true;
+        o.hours = "7h 18h30";
+        o.fovs = "30, 70";
+        PhotoScene s = scene(2);
+        for (int i = 0; i < 3; i++) s.shots.add(new PhotoScene.Shot());
+        s.shots.get(1).name = "De près";
+        List<String> files = files(o, s, PhotoSettings.PLAIN);
+        assertEquals(12, files.size());
+        assertEquals(12, files.stream().distinct().count());
+        assertTrue(files.contains("sans-shader_vue-2-de-pres_18h30_fov70_1-tout"), files.toString());
+    }
+
+    @Test
+    void aBatchIsLimitedAndACrowdIsNotCutOneByOne() {
+        PhotoSettings o = new PhotoSettings();
+        o.views = true;
+        PhotoScene s = scene(Shoot.EACH + 1);
+        for (int i = 0; i < 100; i++) s.shots.add(new PhotoScene.Shot());
+        assertEquals(Batch.MOST, Batch.all(s, true, List.of(), List.of()).size());
+        assertTrue(files(o, s, PhotoSettings.PLAIN).stream().noneMatch(f -> f.contains("_4-")));
+    }
+
+    @Test
+    void hoursAreReadLikeAClock() {
+        assertEquals(List.of(1000, 12500, 18000), Batch.hours("7h, 18:30 24"));
+        assertEquals(List.of(), Batch.hours("99 abc 7h75"));
+        assertEquals(List.of(30, 70), Batch.numbers("30 70 70 400 2", 5, 110));
+    }
+
+    @Test
+    void twoFiguresWithTheSameNameDoNotShareAFile() {
+        List<String> files = files(new PhotoSettings(), scene(3), PhotoSettings.PLAIN);
+        assertEquals(files.size(), files.stream().distinct().count());
+    }
+
+    // Images
+
+    private static ByteBuffer pixels(int... rgba) {
+        ByteBuffer b = ByteBuffer.allocateDirect(rgba.length * 4).order(ByteOrder.nativeOrder());
+        for (int c : rgba) b.put((byte) (c >>> 24)).put((byte) (c >>> 16)).put((byte) (c >>> 8)).put((byte) c);
+        return b;
+    }
+
+    @Test
+    void theSkyBecomesTransparentAndTheRestStays() {
+        ByteBuffer image = pixels(0x112233FF, 0x99AABB00);
+        int[] out = Pixels.convert(Pixels.skyless(image, FloatBuffer.wrap(new float[]{1, .5f})), 2, 1, 1, true);
+        assertArrayEquals(new int[]{0, 0xFF99AABB}, out);
+    }
+
+    @Test
+    void theImageIsTurnedTheRightWayUp() {
+        assertArrayEquals(new int[]{0xFF020202, 0xFF010101}, Pixels.convert(pixels(0x010101FF, 0x020202FF), 1, 2, 1, false));
+    }
+
+    @Test
+    void aHalfCoveredEdgeKeepsItsColour() {
+        int[] out = Pixels.convert(pixels(0xC80000FF, 0, 0xC80000FF, 0), 2, 2, 2, true);
+        assertEquals(0x80C80000, out[0]);
+    }
+
+    // Personnages
+
+    @Test
+    void theWholeSelectionFollowsButKeepsItsDifferences() {
+        Figure a = figure(Figure.PLAYER), b = figure(Figure.PLAYER);
+        b.x = 4;
+        b.scale = 2;
+        Figure before = a.snapshot();
+        a.x += 1;
+        a.scale = 1.5f;
+        a.gear[0] = "minecraft:stick";
+        b.follow(before, a);
+        assertEquals(5, b.x);
+        assertEquals(3, b.scale);
+        assertEquals("minecraft:stick", b.gear[0]);
+    }
+
+    @Test
+    void namesAreShortAndReadable() {
+        assertEquals("Plains small house 1", figure(Figure.STRUCTURE + "minecraft:village/plains/houses/plains_small_house_1").title());
+        assertEquals("Charizard", figure(Figure.POKEMON + "charizard shiny level=5").title());
+    }
+
+    @Test
+    void aSceneComesBackTheSameFromItsFile() {
+        PhotoScene s = scene(2);
+        Limb l = new Limb();
+        l.rx = 30;
+        s.figures.getFirst().limb("right_arm", l);
+        s.shots.add(new PhotoScene.Shot());
+        assertEquals(s.toJson(), PhotoScene.fromJson(s.toJson()).toJson());
+    }
+
+    @Test
+    void aLimbPointsWhereTheMousePulls() {
+        Vector3f r = Grip.drag(new Matrix3f(), new Vector3f(), new Vector3f(0, 1, 0), new Vector3f(1, 0, 0));
+        Vector3f tip = new Matrix3f().rotationZYX(r.z, r.y, r.x).transform(new Vector3f(0, 1, 0));
+        assertEquals(1, tip.x, 1e-4);
+        assertEquals(0, tip.y, 1e-4);
+    }
+
+    @Test
+    void undoComesBackOneStepAtATime() {
+        History h = new History();
+        h.reset("a");
+        h.commit("b");
+        h.commit("b");
+        h.commit("c");
+        assertEquals("b", h.undo());
+        assertEquals("a", h.undo());
+        assertNull(h.undo());
+        assertEquals("b", h.redo());
+    }
+
+    @Test
+    void coloursAreReadFromText() {
+        assertEquals(0xB02E26, Dyes.parse(" #b02e26 ", 0));
+        assertEquals(7, Dyes.parse("rouge", 7));
+        assertEquals(5, Dyes.index(Dyes.color(5)));
+    }
+}

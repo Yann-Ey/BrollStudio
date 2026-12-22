@@ -1,0 +1,636 @@
+package io.github.yanney.photostudio.client;
+
+import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
+import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
+import com.cobblemon.mod.common.entity.PoseType;
+import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.cobblemon.mod.common.item.PokemonItem;
+import com.cobblemon.mod.common.pokemon.Species;
+import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.yanney.photostudio.Game;
+import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.film.Shaders;
+import io.github.yanney.photostudio.math.Ease;
+import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Framing;
+import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Poses;
+import io.github.yanney.photostudio.model.Shoot;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.Util;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.BaseFireBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/** Branche le studio sur Minecraft 1.21.1 et Cobblemon. */
+final class Stage implements Game {
+    /** Au-delà, la dernière scène est remontée devant le joueur : il a sûrement changé d'endroit. */
+    private static final double FAR = 96;
+    private static final long MOST_COPIED = 128 * 128 * 128;
+    /** Les animations de Cobblemon les plus utiles d'abord. */
+    private static final List<String> ACTIONS = List.of("cry", "battle_cry", "physical", "special", "status", "recoil", "faint");
+    /** Le jeu n'en dessine rien. */
+    private static final Set<EntityType<?>> INVISIBLE = Set.of(EntityType.MARKER, EntityType.INTERACTION, EntityType.AREA_EFFECT_CLOUD, EntityType.BLOCK_DISPLAY, EntityType.ITEM_DISPLAY, EntityType.TEXT_DISPLAY, EntityType.ITEM, EntityType.FALLING_BLOCK, EntityType.FISHING_BOBBER);
+    /** Ces poses de Cobblemon servent à ses menus. */
+    private static final Set<String> MENU_POSES = Set.of("NONE", "OPEN", "PROFILE", "PORTRAIT");
+
+    private final Minecraft mc = Minecraft.getInstance();
+    final Studio studio;
+    final Cast cast;
+    final Props props;
+    final View view = new View();
+    private final Map<Integer, List<Limbs.Spot>> spots = new HashMap<>();
+    private boolean open;
+    private StudioScreen screen;
+    /** Les coins de la zone à recopier. */
+    private final BlockPos[] corners = new BlockPos[2];
+    private final Map<String, List<String>> known = new HashMap<>();
+    private final Map<String, ItemStack> icons = new HashMap<>();
+    private Shooting shooting;
+    /** Vrai pendant qu'on dessine un personnage à part : ses membres ne sont pas relevés. */
+    boolean aside;
+
+    private CameraType oldCamera;
+    private boolean oldHide, oldBob, oldPause;
+    private long realTime;
+    private float realRain, realThunder;
+
+    Stage() {
+        studio = new Studio(this, FabricLoader.getInstance().getGameDir().resolve("photostudio"));
+        cast = new Cast(this);
+        props = new Props(this);
+    }
+
+    boolean open() {
+        return open;
+    }
+
+    void enter() {
+        PhotoScene last = studio.scene.figures.isEmpty() ? studio.last() : studio.scene;
+        PhotoScene.Shot eye = new PhotoScene.Shot();
+        Vec3 at = mc.player.getEyePosition();
+        eye.x = at.x;
+        eye.y = at.y;
+        eye.z = at.z;
+        eye.yaw = mc.player.getYRot();
+        eye.pitch = mc.player.getXRot();
+        if (last != null && !last.figures.isEmpty()) {
+            if (at.distanceTo(new Vec3(last.camera.x, last.camera.y, last.camera.z)) > FAR) {
+                eye.pitch = last.camera.pitch;
+                eye.fov = last.camera.fov;
+                last.moveTo(eye);
+                last.camera = eye;
+            }
+            studio.scene = last;
+        } else {
+            studio.scene.camera = eye;
+        }
+        studio.history.reset("");
+        studio.commit();
+        studio.notice = "";
+
+        oldCamera = mc.options.getCameraType();
+        oldHide = mc.options.hideGui;
+        oldBob = mc.options.bobView().get();
+        oldPause = mc.options.pauseOnLostFocus;
+        realTime = mc.level.getDayTime();
+        realRain = mc.level.getRainLevel(1);
+        realThunder = mc.level.getThunderLevel(1) / Math.max(.01f, realRain);
+        // En vue extérieure, le jeu dessine le joueur et pas sa main.
+        mc.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+        mc.options.hideGui = true;
+        mc.options.bobView().set(false);
+        mc.options.pauseOnLostFocus = false;
+        // Avant de dessiner la main, le jeu efface la profondeur : le détourage et le ciel en ont besoin.
+        mc.gameRenderer.setRenderHand(false);
+        open = true;
+        screen = new StudioScreen(this);
+        mc.setScreen(screen);
+    }
+
+    void leave() {
+        if (!open) return;
+        if (shooting != null) shooting.stop();
+        shooting = null;
+        open = false;
+        mc.options.setCameraType(oldCamera);
+        mc.options.hideGui = oldHide;
+        mc.options.bobView().set(oldBob);
+        mc.options.pauseOnLostFocus = oldPause;
+        mc.gameRenderer.setRenderHand(true);
+        if (mc.level != null) sky(realTime, realRain, realThunder);
+        cast.clear();
+        props.clear();
+        screen = null;
+        spots.clear();
+        studio.commit();
+        studio.saveLast();
+    }
+
+    boolean paused() {
+        return shooting != null || studio.settings.freeze && studio.scene.figures.stream().noneMatch(f -> f.alive);
+    }
+
+    /** Avant chaque image. */
+    void frame() {
+        if (mc.level == null || mc.player == null) return;
+        cast.sync(studio.scene);
+        PhotoScene s = studio.scene;
+        long day = realTime - Math.floorMod(realTime, 24000L);
+        sky(s.hour >= 0 ? day + s.hour : realTime, s.weather < 0 ? realRain : s.weather > 0 ? 1 : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
+        if (shooting != null) Shaders.freeze();
+    }
+
+    private void sky(long time, float rain, float thunder) {
+        mc.level.setDayTime(time);
+        mc.level.setRainLevel(rain);
+        mc.level.setThunderLevel(thunder);
+    }
+
+    double fov() {
+        double photo = studio.scene.camera.fov;
+        return shooting != null ? photo : Framing.windowFov(photo, studio.settings.aspect(), mc.getWindow().getWidth() / (double) mc.getWindow().getHeight());
+    }
+
+    boolean fogless() {
+        return shooting != null && shooting.fogless();
+    }
+
+    void worldDrawn() {
+        if (shooting != null) shooting.worldDrawn();
+    }
+
+    /** @return {@code null} pour laisser le jeu décider */
+    Boolean shown(Entity e, Figure f) {
+        if (f != null) return shooting != null ? shooting.shows(f) : !f.hidden;
+        if (e == mc.player) return studio.settings.hideSelf ? false : null;
+        return studio.settings.hideMobs && (e instanceof LivingEntity && !(e instanceof ArmorStand) || e instanceof ItemEntity || e instanceof ExperienceOrb) ? false : null;
+    }
+
+    // Membres
+
+    void remember(Figure f, Limbs limbs, PoseStack pose) {
+        if (!aside) spots.put(f.id, limbs.spots(pose));
+    }
+
+    /** @return une liste à remplir, ou {@code null} si ce dessin n'est pas celui de l'écran */
+    List<Limbs.Spot> remember(Figure f) {
+        if (aside || !open) return null;
+        List<Limbs.Spot> found = new ArrayList<>();
+        spots.put(f.id, found);
+        return found;
+    }
+
+    List<Limbs.Spot> spots(Figure f) {
+        return spots.getOrDefault(f.id, List.of());
+    }
+
+    @Override
+    public List<Part> parts(Figure f) {
+        List<Part> all = new ArrayList<>();
+        boolean human = false;
+        for (Limbs.Spot s : spots(f)) {
+            human |= s.key().equals(Poses.UPPER);
+            all.add(new Part(s.key(), name(s.key())));
+        }
+        if (human && !f.gear[0].isBlank()) all.add(new Part(Poses.RIGHT_ITEM, text("photostudio.limb.right_item")));
+        if (human && !f.gear[1].isBlank()) all.add(new Part(Poses.LEFT_ITEM, text("photostudio.limb.left_item")));
+        return all;
+    }
+
+    /** Les membres d'un Pokémon ont des noms anglais comme {@code arm_left2} : on traduit mot par mot. */
+    String name(String key) {
+        String known = textOrNull("photostudio.limb." + key);
+        if (known != null) return known;
+        StringBuilder out = new StringBuilder();
+        for (String word : key.substring(key.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT).split("[_ ]+|(?<=[a-z])(?=[0-9])")) {
+            String translated = textOrNull("photostudio.word." + word);
+            out.append(out.isEmpty() ? "" : " ").append(translated == null ? word : translated);
+        }
+        return out.isEmpty() ? key : Character.toUpperCase(out.charAt(0)) + out.substring(1);
+    }
+
+    @Override
+    public List<String> stances(Figure f) {
+        if (f.isPlayer()) return List.of("", "CROUCHING");
+        if (!f.isPokemon()) return List.of();
+        List<String> all = new ArrayList<>(List.of(""));
+        for (PoseType t : PoseType.values()) if (t != PoseType.STAND && !MENU_POSES.contains(t.name())) all.add(t.name());
+        return all;
+    }
+
+    // Textes et propositions
+
+    @Override
+    public String text(String key, Object... args) {
+        return I18n.get(key, args);
+    }
+
+    @Override
+    public String textOrNull(String key) {
+        return I18n.exists(key) ? I18n.get(key) : null;
+    }
+
+    @Override
+    public List<String> actions(Figure f) {
+        if (!f.isPokemon()) return List.of();
+        List<String> all = new ArrayList<>(List.of(""));
+        if (cast.entity(f) instanceof PokemonEntity p && p.getDelegate() instanceof PokemonClientDelegate state && state.getCurrentModel() != null) {
+            Set<String> known = state.getCurrentModel().getAnimations().keySet();
+            for (String a : ACTIONS) if (known.contains(a)) all.add(a);
+            known.stream().filter(a -> !all.contains(a)).sorted().forEach(all::add);
+        }
+        // Le modèle n'est chargé qu'à sa première image.
+        if (!all.contains(f.action)) all.add(f.action);
+        return all;
+    }
+
+    private static String shortId(ResourceLocation id) {
+        return id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
+    }
+
+    @Override
+    public List<String> catalog(String kind) {
+        List<String> all = new ArrayList<>();
+        switch (kind) {
+            case Figure.POKEMON -> {
+                List<Species> species = new ArrayList<>(PokemonSpecies.getSpecies());
+                species.sort(java.util.Comparator.comparingInt(Species::getNationalPokedexNumber));
+                // Le modèle manque pour une partie du Pokédex : ne proposer que ceux qui existent.
+                for (Species s : species) if (s.getImplemented()) all.add(s.getResourceIdentifier().getPath());
+            }
+            case Figure.MOB, Figure.ENTITY -> {
+                boolean living = kind.equals(Figure.MOB);
+                for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
+                    // Seuls les êtres vivants ont ces caractéristiques : ni flèches, ni bateaux.
+                    if (type != EntityType.PLAYER && DefaultAttributes.hasSupplier(type) == living && (living || !INVISIBLE.contains(type))) all.add(shortId(BuiltInRegistries.ENTITY_TYPE.getKey(type)));
+                }
+                java.util.Collections.sort(all);
+            }
+            case Figure.BLOCK -> {
+                for (Block b : BuiltInRegistries.BLOCK) if (!b.defaultBlockState().isAir() && (b.asItem() != Items.AIR || !b.defaultBlockState().getFluidState().isEmpty() || b instanceof BaseFireBlock)) all.add(shortId(BuiltInRegistries.BLOCK.getKey(b)));
+            }
+            case Figure.ITEM -> {
+                for (Item i : BuiltInRegistries.ITEM) if (i != Items.AIR) all.add(shortId(BuiltInRegistries.ITEM.getKey(i)));
+            }
+            case Figure.PARTICLE -> {
+                Set<String> names = new java.util.TreeSet<>();
+                // flame_0, flame_1… sont les étapes d'une même particule.
+                for (ResourceLocation id : mc.getResourceManager().listResources("textures/particle", r -> r.getPath().endsWith(".png")).keySet()) {
+                    names.add(shortId(id.withPath(p -> p.substring("textures/particle/".length(), p.length() - 4).replaceFirst("_[0-9]+$", ""))));
+                }
+                all.addAll(names);
+            }
+            case Figure.STRUCTURE -> {
+                all.addAll(files(Blueprint.FOLDER));
+                all.addAll(Blueprint.known());
+            }
+            case Figure.IMAGE -> all.addAll(files(Props.IMAGES));
+            case Figure.MODEL -> all.addAll(files(Statue.FOLDER));
+            default -> {}
+        }
+        return all.stream().map(kind::concat).toList();
+    }
+
+    @Override
+    public String roleName(String role) {
+        String what = role.substring(role.indexOf(':') + 1);
+        ResourceLocation id = ResourceLocation.tryParse(what);
+        if (id == null) return what;
+        if (role.startsWith(Figure.POKEMON)) {
+            Species s = PokemonSpecies.getByName(what);
+            return s == null ? what : s.getTranslatedName().getString();
+        }
+        if (role.startsWith(Figure.MOB) || role.startsWith(Figure.ENTITY)) return BuiltInRegistries.ENTITY_TYPE.get(id).getDescription().getString();
+        if (role.startsWith(Figure.BLOCK)) return BuiltInRegistries.BLOCK.get(id).getName().getString();
+        if (role.startsWith(Figure.ITEM)) return BuiltInRegistries.ITEM.get(id).getDescription().getString();
+        if (role.startsWith(Figure.PARTICLE)) {
+            String known = textOrNull("photostudio.particle." + what);
+            return known != null ? known : what.replace('_', ' ');
+        }
+        // « minecraft:village/plains/houses/plains_small_house_1 » : la fin suffit à la reconnaître.
+        return role.startsWith(Figure.STRUCTURE) && what.indexOf(':') > 0 ? what.substring(what.lastIndexOf('/') + 1).replace('_', ' ') + " (" + what.replaceFirst("^minecraft:", "") + ")" : what;
+    }
+
+    @Override
+    public void icon(String role, int x, int y) {
+        if (screen != null) screen.icon(icons.computeIfAbsent(role, this::stack), x, y);
+    }
+
+    private ItemStack stack(String role) {
+        String what = role.substring(role.indexOf(':') + 1);
+        if (role.startsWith(Figure.POKEMON)) {
+            Species s = PokemonSpecies.getByName(what.split(" ")[0]);
+            return s == null ? ItemStack.EMPTY : PokemonItem.from(s, what.endsWith(" shiny") ? Set.of("shiny") : Set.of(), 1, null);
+        }
+        ResourceLocation id = ResourceLocation.tryParse(what);
+        if (id == null) return ItemStack.EMPTY;
+        if (role.startsWith(Figure.ITEM)) return new ItemStack(BuiltInRegistries.ITEM.get(id));
+        if (role.startsWith(Figure.BLOCK)) {
+            Block b = BuiltInRegistries.BLOCK.get(id);
+            return new ItemStack(b == Blocks.WATER ? Items.WATER_BUCKET : b == Blocks.LAVA ? Items.LAVA_BUCKET : b instanceof BaseFireBlock ? Items.FLINT_AND_STEEL : b.asItem());
+        }
+        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.get(id);
+        SpawnEggItem egg = SpawnEggItem.byId(type);
+        // Une flèche, un bateau ou un cadre ont un objet du même nom.
+        Item same = BuiltInRegistries.ITEM.getOptional(id).orElse(Items.NAME_TAG);
+        return new ItemStack(egg != null ? egg : same == Items.AIR ? Items.NAME_TAG : same);
+    }
+
+    @Override
+    public void guide(String name, int x, int y, int w, int h, float strength) {
+        Props.Picture p = props.picture(Props.GUIDES, name);
+        if (p != null && screen != null) screen.picture(p.id(), x, y, w, h, strength);
+    }
+
+    @Override
+    public List<String> files(String folder) {
+        Path root = studio.folder.resolve(folder);
+        String ends = folder.equals(Blueprint.FOLDER) ? ".*\\.(nbt|schem|litematic)" : folder.equals(Statue.FOLDER) ? Statue.FILES : ".*\\.(png|jpe?g)";
+        try (var files = Files.list(root)) {
+            return files.map(f -> f.getFileName().toString()).filter(f -> f.toLowerCase(Locale.ROOT).matches(ends)).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    void bring(Path file) {
+        String name = file.getFileName().toString(), low = name.toLowerCase(Locale.ROOT);
+        String folder = low.matches(Statue.FILES) ? Statue.FOLDER : low.matches(".*\\.(nbt|schem|litematic)") ? Blueprint.FOLDER : low.matches(".*\\.(png|jpe?g)") ? Props.IMAGES : null;
+        if (folder == null) {
+            studio.notice = text("photostudio.error.kind", name);
+            return;
+        }
+        try {
+            Path to = studio.folder.resolve(folder);
+            Files.createDirectories(to);
+            // Un fichier du même nom est remplacé : c'est la nouvelle version qu'on vient de lâcher.
+            if (!file.toAbsolutePath().normalize().equals(to.resolve(name).toAbsolutePath().normalize())) Files.copy(file, to.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            studio.notice = text("photostudio.error.write", name);
+            return;
+        }
+        props.forget(folder + "/" + name);
+        studio.add((folder.equals(Statue.FOLDER) ? Figure.MODEL : folder.equals(Blueprint.FOLDER) ? Figure.STRUCTURE : Figure.IMAGE) + name);
+    }
+
+    // Blocs
+
+    @Override
+    public List<Trait> traits(Figure f) {
+        if (!f.role.startsWith(Figure.BLOCK)) return List.of();
+        BlockState s = Props.block(f.subject().trim());
+        if (s == null) return List.of();
+        List<Trait> all = new ArrayList<>();
+        for (Property<?> p : s.getProperties()) all.add(trait(s, p));
+        return all;
+    }
+
+    private static <T extends Comparable<T>> Trait trait(BlockState s, Property<T> p) {
+        return new Trait(p.getName(), p.getName(s.getValue(p)), p.getPossibleValues().stream().map(p::getName).toList());
+    }
+
+    @Override
+    public String withTrait(String role, String name, String value) {
+        BlockState s = Props.block(role.substring(Figure.BLOCK.length()).trim());
+        Property<?> p = s == null ? null : s.getBlock().getStateDefinition().getProperty(name);
+        return p == null ? role : Figure.BLOCK + BlockStateParser.serialize(with(s, p, value)).replaceFirst("^minecraft:", "");
+    }
+
+    private static <T extends Comparable<T>> BlockState with(BlockState s, Property<T> p, String value) {
+        return p.getValue(value).map(v -> s.setValue(p, v)).orElse(s);
+    }
+
+    @Override
+    public boolean opens(Figure f) {
+        return f.role.startsWith(Figure.BLOCK) && Props.opens(Props.block(f.subject().trim()));
+    }
+
+    @Override
+    public void aimCorner(boolean first) {
+        PhotoScene.Shot c = studio.scene.camera;
+        Vec3 eye = eye();
+        BlockHitResult hit = mc.level.clip(new ClipContext(eye, eye.add(Vec3.directionFromRotation(c.pitch, c.yaw).scale(128)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+        if (hit.getType() != HitResult.Type.MISS) corners[first ? 0 : 1] = hit.getBlockPos();
+    }
+
+    @Override
+    public String corner(boolean first) {
+        BlockPos p = corners[first ? 0 : 1];
+        return p == null ? "-" : p.getX() + " " + p.getY() + " " + p.getZ();
+    }
+
+    @Override
+    public void copyBlocks(String name) {
+        String clean = Studio.clean(name);
+        if (clean.isEmpty() || corners[0] == null || corners[1] == null) {
+            studio.notice = text("photostudio.blocks.missing");
+            return;
+        }
+        BoundingBox box = BoundingBox.fromCorners(corners[0], corners[1]);
+        if ((long) box.getXSpan() * box.getYSpan() * box.getZSpan() > MOST_COPIED) {
+            studio.notice = text("photostudio.blocks.big");
+            return;
+        }
+        try {
+            Blueprint.copy(mc.level, corners[0], corners[1], studio.folder.resolve(Blueprint.FOLDER).resolve(clean + ".nbt"));
+            studio.notice = text("photostudio.saved", clean);
+        } catch (IOException e) {
+            studio.notice = text("photostudio.error.write", clean);
+        }
+    }
+
+    @Override
+    public List<String> suggestRole(String typed) {
+        int colon = typed.indexOf(':');
+        String kind = typed.substring(0, colon + 1), t = typed.substring(colon + 1).trim().toLowerCase(Locale.ROOT);
+        List<String> first = new ArrayList<>(), then = new ArrayList<>();
+        for (String role : known.computeIfAbsent(kind, this::catalog)) {
+            String id = role.substring(kind.length());
+            if (id.equals(t)) return List.of();
+            if (id.startsWith(t)) first.add(id);
+            else if (id.contains(t)) then.add(id);
+        }
+        first.addAll(then);
+        return first.subList(0, Math.min(6, first.size()));
+    }
+
+    @Override
+    public List<String> suggestItem(String typed) {
+        String t = typed.trim().toLowerCase(Locale.ROOT);
+        if (t.isEmpty()) return List.of();
+        List<String> first = new ArrayList<>(), then = new ArrayList<>();
+        for (ResourceLocation id : BuiltInRegistries.ITEM.keySet()) {
+            String name = id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
+            if (name.equals(t)) return List.of();
+            if (id.getPath().startsWith(t)) first.add(name);
+            else if (name.contains(t)) then.add(name);
+        }
+        first.addAll(then);
+        return first.subList(0, Math.min(6, first.size()));
+    }
+
+    @Override
+    public List<String> shaders() {
+        return Shaders.list();
+    }
+
+    @Override
+    public String shader() {
+        return Shaders.current();
+    }
+
+    @Override
+    public void shader(String pack) {
+        // Pas au milieu d'une image : Iris refait toutes ses surfaces.
+        mc.tell(() -> {
+            if (!Shaders.use(pack)) studio.notice = text("photostudio.error.shader");
+        });
+    }
+
+    // Placer
+
+    private Vec3 eye() {
+        PhotoScene.Shot c = studio.scene.camera;
+        return new Vec3(c.x, c.y, c.z);
+    }
+
+    @Override
+    public void bringInFront(Figure f) {
+        PhotoScene.Shot c = studio.scene.camera;
+        Vec3 eye = eye(), ahead = Vec3.directionFromRotation(c.pitch, c.yaw);
+        HitResult hit = mc.level.clip(new ClipContext(eye, eye.add(ahead.scale(12)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        double far = hit.getType() == HitResult.Type.MISS ? 5 : Math.max(1.5, Math.min(8, hit.getLocation().distanceTo(eye) - .3));
+        Vec3 at = eye.add(ahead.scale(far)), side = Vec3.directionFromRotation(0, c.yaw + 90);
+        // Le suivant se met à côté, pas dans le premier.
+        for (int i = 1; i < 12; i++) {
+            Vec3 here = at;
+            if (studio.scene.figures.stream().noneMatch(o -> Math.hypot(o.x - here.x, o.z - here.z) < 1)) break;
+            at = at.add(side.scale(i % 2 == 0 ? -1.4 * i : 1.4 * i));
+        }
+        f.x = at.x;
+        f.y = at.y;
+        f.z = at.z;
+        toGround(f);
+        lookAtCamera(f, false);
+    }
+
+    @Override
+    public void toGround(Figure f) {
+        // À flanc de colline, le point de départ peut être sous terre : on remonte jusqu'à l'air libre.
+        double top = f.y + .5;
+        while (top < f.y + 12 && mc.level.getBlockState(BlockPos.containing(f.x, top, f.z)).isSuffocating(mc.level, BlockPos.containing(f.x, top, f.z))) top++;
+        HitResult hit = mc.level.clip(new ClipContext(new Vec3(f.x, top, f.z), new Vec3(f.x, f.y - 24, f.z), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+        if (hit.getType() != HitResult.Type.MISS) f.y = hit.getLocation().y;
+    }
+
+    @Override
+    public void lookAtCamera(Figure f, boolean headOnly) {
+        PhotoScene.Shot c = studio.scene.camera;
+        double dx = c.x - f.x, dz = c.z - f.z;
+        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        if (!headOnly) {
+            f.yaw = yaw;
+            f.headYaw = f.headPitch = 0;
+            return;
+        }
+        Entity e = cast.entity(f);
+        double dy = c.y - f.y - (e == null ? 1.6 * f.scale : e.getEyeHeight());
+        f.headYaw = Math.max(-90, Math.min(90, (float) Ease.wrap(yaw - f.yaw)));
+        f.headPitch = Math.max(-90, Math.min(90, (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz)))));
+    }
+
+    /** Le personnage sous la souris, ou {@code null}. @param x et y de 0 à 1 */
+    Figure pick(double x, double y) {
+        Vector3f ray = view.ray(x, y);
+        Vec3 from = view.eye, to = from.add(new Vec3(ray).scale(256));
+        Figure best = null;
+        double near = Double.MAX_VALUE;
+        for (Figure f : studio.scene.figures) {
+            Entity e = cast.entity(f);
+            if (f.hidden || e == null) continue;
+            AABB box = e.getBoundingBox().inflate(.08);
+            var hit = box.contains(from) ? java.util.Optional.<Vec3>empty() : box.clip(from, to);
+            if (hit.isPresent() && hit.get().distanceToSqr(from) < near) {
+                near = hit.get().distanceToSqr(from);
+                best = f;
+            }
+        }
+        return best;
+    }
+
+    @Override
+    public int worldHour() {
+        return (int) Math.floorMod(realTime, 24000L);
+    }
+
+    // Photo
+
+    @Override
+    public void shoot(List<Shoot> list, Path folder) {
+        shooting = new Shooting(this, list, folder);
+    }
+
+    @Override
+    public int[] shooting() {
+        return shooting == null ? null : new int[] {shooting.done(), shooting.total()};
+    }
+
+    void cancel() {
+        if (shooting != null) shooting.stop();
+    }
+
+    void finished(String notice) {
+        shooting = null;
+        studio.notice = notice;
+    }
+
+    @Override
+    public void openFolder(Path folder) {
+        try {
+            Files.createDirectories(folder);
+            Util.getPlatform().openPath(folder);
+        } catch (IOException e) {
+            studio.notice = text("photostudio.error.write", folder.getFileName().toString());
+        }
+    }
+}

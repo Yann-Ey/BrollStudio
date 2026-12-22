@@ -73,6 +73,18 @@ MASCOT_HAT = """
 .0300003333330.
 .0333333333330.
 .0000000000000."""
+# Studio photo : un appareil photo posé sur la mascotte.
+PHOTO_CLOTH = (0x2F, 0x7F, 0x8C)
+PHOTO_HAT = """
+...............
+....00000......
+....03330..00..
+.0000000000000.
+.0333300003310.
+.0333012210330.
+.0000122110000.
+.0333012210330.
+.0000000000000."""
 GOLDS = {"3": (0xF4, 0xEA, 0xD0), "0": INK, "1": (0xFF, 0xD8, 0x4A), "2": (0xE8, 0x9A, 0x2C)}
 SPARKS = {"0": INK, "1": (0xFF, 0xD8, 0x4A), "2": (0xFF, 0xFB, 0xE0)}
 
@@ -172,21 +184,26 @@ def chain():
     return img
 
 
-def main():
+def sheet(hat, cloth, out):
     sheet = Image.new("RGBA", (256, 256))
     sheet.paste(wood(LIGHT_WOOD, 11), (0, 0))
     sheet.paste(wood(DARK_WOOD, 8), (64, 0))
-    sheet.paste(awning(CLOTH), (128, 0))
+    sheet.paste(awning(cloth), (128, 0))
     sheet.paste(awning(CREAM), (148, 0))
     sheet.paste(mascot(), (169, 11))
-    sheet.alpha_composite(sprite(MASCOT_HAT), (171, 4))
+    sheet.alpha_composite(sprite(hat), (171, 4))
     sheet.paste(mascot(), (192, 0))
     sheet.paste(sprite(SPARKLE, SPARKS), (0, 64))
     sheet.paste(sprite(STAR), (16, 64))
     sheet.paste(chain(), (28, 64))
     sheet.paste(sprite(BOLT), (32, 64))
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    sheet.save(OUT)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out)
+
+
+def main():
+    sheet(MASCOT_HAT, CLOTH, OUT)
+    sheet(PHOTO_HAT, PHOTO_CLOTH, OUT.parents[8] / "photo/src/client/resources/assets/photostudio/textures/gui/fairground.png")
 
 
 if __name__ == "__main__":
