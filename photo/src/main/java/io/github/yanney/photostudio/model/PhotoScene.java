@@ -6,6 +6,9 @@ import com.google.gson.JsonSyntaxException;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.math.Vec;
 
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,9 +44,22 @@ public final class PhotoScene {
         public Vec position() {
             return new Vec(x, y, z);
         }
+
+        /** Les quatre coins de l'image à cette distance, puis un point au-dessus du bord haut, comptés depuis l'œil. */
+        public Vector3f[] corners(double aspect, float far) {
+            Quaternionf turn = new Quaternionf().rotationYXZ((float) Math.toRadians(180 - yaw), (float) Math.toRadians(-pitch), (float) Math.toRadians(roll));
+            float h = (float) Math.tan(Math.toRadians(fov) / 2) * far, w = (float) (h * aspect);
+            Vector3f[] all = {new Vector3f(-w, h, -far), new Vector3f(w, h, -far), new Vector3f(w, -h, -far), new Vector3f(-w, -h, -far), new Vector3f(0, h * 1.6f, -far)};
+            for (Vector3f v : all) turn.transform(v);
+            return all;
+        }
     }
 
+    /** Un vrai bloc du monde, fissuré comme si quelqu'un était en train de le casser. */
+    public record Crack(int x, int y, int z, int level) {}
+
     public List<Figure> figures = new ArrayList<>();
+    public List<Crack> cracks = new ArrayList<>();
     public Shot camera = new Shot();
     /** Les cadrages gardés dans cette scène. */
     public List<Shot> shots = new ArrayList<>();
@@ -72,6 +88,8 @@ public final class PhotoScene {
             if (s.figures == null) s.figures = new ArrayList<>();
             if (s.shots == null) s.shots = new ArrayList<>();
             if (s.camera == null) s.camera = new Shot();
+            if (s.cracks == null) s.cracks = new ArrayList<>();
+            s.cracks.removeIf(java.util.Objects::isNull);
             s.shots.removeIf(java.util.Objects::isNull);
             for (Shot k : s.shots) if (k.name == null) k.name = "";
             s.figures.removeIf(f -> f == null || f.role == null || f.role.indexOf(':') < 0);
@@ -83,6 +101,7 @@ public final class PhotoScene {
                 if (f.cape == null) f.cape = "";
                 if (!(f.scale > 0)) f.scale = 1;
                 f.count = Math.clamp(f.count, 1, Figure.MOST);
+                f.cracks = Math.clamp(f.cracks, 0, 10);
                 String[] gear = new String[Figure.GEAR];
                 for (int i = 0; i < gear.length; i++) gear[i] = f.gear != null && i < f.gear.length && f.gear[i] != null ? f.gear[i] : "";
                 f.gear = gear;
@@ -117,6 +136,17 @@ public final class PhotoScene {
         return add(c);
     }
 
+    /** @return 0 pour un bloc intact */
+    public int crack(int x, int y, int z) {
+        for (Crack c : cracks) if (c.x == x && c.y == y && c.z == z) return c.level;
+        return 0;
+    }
+
+    public void crack(int x, int y, int z, int level) {
+        cracks.removeIf(c -> c.x == x && c.y == y && c.z == z);
+        if (level > 0) cracks.add(new Crack(x, y, z, Math.min(10, level)));
+    }
+
     /** L'instant du monde à montrer : le jour choisit la forme de la lune. */
     public long time(long real) {
         long day = moon >= 0 ? moon : Math.floorDiv(real, 24000L);
@@ -128,6 +158,8 @@ public final class PhotoScene {
         double turn = to.yaw - camera.yaw;
         // Une lumière réglée à la main reste du même côté des personnages. Le ciel tourne dans l'autre sens que les regards.
         if (sunTurn != 0) sunTurn = (float) Ease.wrap(sunTurn - turn);
+        // Ces fissures sont sur des blocs du monde : ailleurs, elles tomberaient n'importe où.
+        cracks.clear();
         Vec from = camera.position(), at = to.position();
         for (Figure f : figures) {
             Vec p = turned(new Vec(f.x, f.y, f.z).sub(from), turn).add(at);

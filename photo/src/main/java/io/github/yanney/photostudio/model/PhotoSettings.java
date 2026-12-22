@@ -6,7 +6,9 @@ import com.google.gson.JsonSyntaxException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 
 public final class PhotoSettings {
@@ -26,6 +28,12 @@ public final class PhotoSettings {
     public boolean smooth = true, hideSelf = true, hideMobs = true, grid = true;
     /** Montrer la vue à la taille d'une miniature YouTube. */
     public boolean thumb;
+    /** La vue gardée montrée dans un coin : 0 aucune, 1 la première. */
+    public int monitor;
+    /** Dessiner les vues gardées dans le monde, même hors de l'onglet des vues. */
+    public boolean cameras;
+    /** Les touches changées par le joueur. */
+    public Map<Shortcut, Integer> keys = new EnumMap<>(Shortcut.class);
     /** Le monde est en pause pendant qu'on monte la scène. */
     public boolean freeze = true;
     /** Une série d'images par rendu : sans shader, puis chaque shader coché. */
@@ -45,6 +53,23 @@ public final class PhotoSettings {
     /** Avancer par crans : en blocs, et en degrés. */
     public boolean snap;
     public float snapMove = .25f, snapTurn = 15;
+
+    public int key(Shortcut s) {
+        return keys.getOrDefault(s, s.usual);
+    }
+
+    /** Donne cette touche à ce raccourci. Une touche ne fait qu'une chose : celui qui l'avait la perd. */
+    public void bind(Shortcut s, int key) {
+        for (Shortcut o : Shortcut.values()) if (o != s && key != Shortcut.NONE && key(o) == key) keys.put(o, Shortcut.NONE);
+        keys.put(s, key);
+        keys.entrySet().removeIf(e -> e.getValue() == e.getKey().usual);
+    }
+
+    /** @return {@code null} si cette touche ne sert à rien ici */
+    public Shortcut shortcut(int key) {
+        for (Shortcut s : Shortcut.values()) if (key != Shortcut.NONE && key(s) == key) return s;
+        return null;
+    }
 
     public int width() {
         return SIZES[Math.floorMod(size, SIZES.length)][0];
@@ -66,6 +91,12 @@ public final class PhotoSettings {
             if (s.hours == null) s.hours = "";
             if (s.fovs == null) s.fovs = "";
             if (s.guide == null) s.guide = "";
+            Map<Shortcut, Integer> keys = new EnumMap<>(Shortcut.class);
+            // Un raccourci inconnu, venu d'une autre version, est lu comme null.
+            if (s.keys != null) s.keys.forEach((k, v) -> {
+                if (k != null && v != null) keys.put(k, v);
+            });
+            s.keys = keys;
             if (s.tool == null) s.tool = Gizmo.Tool.MOVE;
             if (s.limbTool == null) s.limbTool = Gizmo.Tool.TURN;
             if (!(s.snapMove > 0)) s.snapMove = .25f;

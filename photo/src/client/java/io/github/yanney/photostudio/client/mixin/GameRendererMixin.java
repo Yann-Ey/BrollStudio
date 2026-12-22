@@ -17,6 +17,11 @@ abstract class GameRendererMixin {
         Hooks.frame();
     }
 
+    @Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;)V"))
+    private void photostudio$before(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
+        Hooks.before(delta);
+    }
+
     @Inject(method = "getFov", at = @At("HEAD"), cancellable = true)
     private void photostudio$fov(Camera camera, float partial, boolean useSetting, CallbackInfoReturnable<Double> cir) {
         double fov = Hooks.fov();

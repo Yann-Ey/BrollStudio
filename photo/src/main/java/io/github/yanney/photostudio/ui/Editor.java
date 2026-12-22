@@ -14,9 +14,12 @@ import io.github.yanney.photostudio.model.ItemText;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
+import io.github.yanney.photostudio.model.Shortcut;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** Le menu du studio : la troupe à gauche, les réglages à droite, la photo au milieu. */
@@ -24,6 +27,7 @@ public final class Editor {
     private enum Tab { PLACE, POSE, OUTFIT, CROWD, CAMERA, WORLD, PHOTO, SCENES, HELP }
 
     private static final int HELP = 7;
+    private static final int CRACKS = 10;
     /** Temps laissé pour lire un message, en millisecondes. */
     private static final long NOTICE = 7000;
     private static final int LEFT = 104, RIGHT = 158, ROW = 17;
@@ -48,6 +52,10 @@ public final class Editor {
     private long toldAt;
     private final Crowd crowd = new Crowd();
     private final Picker picker;
+    /** Le raccourci qui attend sa nouvelle touche. */
+    private Shortcut listening;
+    /** Le dossier ouvert dans les poses et dans les scènes, vide pour la racine. */
+    private final Map<String, String> inside = new HashMap<>();
 
     public Editor(Studio studio) {
         this.studio = studio;
@@ -59,6 +67,7 @@ public final class Editor {
     /** @return vrai si le clic est pour le menu, faux s'il est pour la photo */
     public boolean press(double x, double my, int button, int width) {
         down = true;
+        if (tab != Tab.HELP) listening = null;
         if (picker.open || panels && (x < LEFT + 6 || x >= width - RIGHT - 6)) {
             ui.click(x, my, button);
             return true;
@@ -133,6 +142,41 @@ public final class Editor {
         return tab == Tab.PLACE && panels;
     }
 
+    /** Vrai quand on règle les vues : leurs caméras se déplacent à la souris. */
+    public boolean filming() {
+        return tab == Tab.CAMERA && panels;
+    }
+
+    /** Vrai quand on peut viser un bloc du monde. */
+    public boolean aiming() {
+        return tab == Tab.WORLD && panels;
+    }
+
+    public boolean listening() {
+        return listening != null;
+    }
+
+    /** @param key la touche choisie, {@link Shortcut#NONE} pour n'en mettre aucune, 0 pour ne rien changer */
+    public void bind(int key) {
+        if (key != 0) studio.settings.bind(listening, key);
+        listening = null;
+    }
+
+    public void run(Shortcut s) {
+        switch (s) {
+            case ADD -> add();
+            case TOOL -> nextTool();
+            case FACE -> studio.chosen().forEach(f -> studio.game.lookAtCamera(f, false));
+            case GROUND -> studio.chosen().forEach(studio.game::toGround);
+            case HIDE -> studio.chosen().forEach(f -> f.hidden = !f.hidden);
+            case DELETE -> studio.delete();
+            case KEEP -> studio.keepView();
+            case SHOOT -> studio.shoot();
+            case PANELS -> togglePanels();
+        }
+        studio.commit();
+    }
+
     /** Vrai si la souris est sur un panneau. */
     public boolean over(double x, int width) {
         return panels && (x < LEFT + 6 || x >= width - RIGHT - 6);
@@ -185,7 +229,7 @@ public final class Editor {
         } else if (!told.isEmpty() && System.currentTimeMillis() - toldAt > NOTICE) {
             studio.notice = "";
         }
-        String hint = studio.notice.isEmpty() ? t(panels ? "hint" : "hint.hidden") : studio.notice;
+        String hint = studio.notice.isEmpty() ? panels ? t("hint") : t("hint.hidden", studio.game.keyName(studio.settings.key(Shortcut.PANELS))) : studio.notice;
         int room = panels ? w - LEFT - RIGHT - 24 : w - 20, x0 = panels ? LEFT + 12 : 10;
         Fair.centered(c, Fair.fit(c, hint, room), x0 + room / 2, h - 12, Fair.CREAM);
         ui.end();
@@ -458,9 +502,26 @@ public final class Editor {
         if (action(t("limb.reset.all"), x, w)) f.limbs.clear();
         if (action(t("mirror"), x, w)) f.mirror();
         title(c, t("poses.mine"), x, w);
-        poseName = field("pose", poseName, t("name"), x, w);
-        if (action(t("pose.save"), x, w)) studio.savePose(poseName);
-        grid(studio.list("poses"), id2 -> id2, x, w, studio::loadPose, name -> studio.trash("poses", name));
+        poseName = field("pose", poseName, t("name.folder"), x, w);
+        if (action(t("pose.save"), x, w)) studio.savePose(into("poses", poseName));
+        String in = folder(c, "poses", x, w);
+        grid(studio.list(in), id2 -> id2, x, w, name -> studio.loadPose(into("poses", name)), name -> studio.trash("poses", into("poses", name)));
+    }
+
+    /** Le choix du dossier, s'il y en a. @return où lire les fichiers */
+    private String folder(Canvas c, String kind, int x, int w) {
+        List<String> all = new java.util.ArrayList<>(studio.folders(kind));
+        all.addFirst("");
+        int at = Math.max(0, all.indexOf(inside.getOrDefault(kind, "")));
+        if (all.size() > 1) at = Math.floorMod(at + step(c, t("folder"), at == 0 ? t("folder.none") : all.get(at), x, w), all.size());
+        inside.put(kind, all.get(at));
+        return at == 0 ? kind : kind + "/" + all.get(at);
+    }
+
+    /** Un nom sans dossier va dans celui qui est ouvert. */
+    private String into(String kind, String name) {
+        String in = inside.getOrDefault(kind, "");
+        return in.isEmpty() || name.isBlank() || name.matches(".*[/\\\\].*") ? name : in + "/" + name;
     }
 
     private String action(String id) {
@@ -503,12 +564,17 @@ public final class Editor {
             int step = step(c, trait.name().replace('_', ' '), trait.value(), x, w);
             if (step != 0) f.role = studio.game.withTrait(f.role, trait.name(), trait.values().get(Math.floorMod(trait.values().indexOf(trait.value()) + step, trait.values().size())));
         }
+        if (f.kind().equals(Figure.BLOCK) || f.kind().equals(Figure.STRUCTURE)) f.cracks = cracks(c, "cracks", t("cracks"), x, w, f.cracks);
         if (f.isBody()) gear(c, f, x, w);
         if (f.isPlayer()) cape(c, f, x, w);
         look(c, f, x, w);
         title(c, t("cast.mine"), x, w);
         castName = field("cast", castName, t("name"), x, w);
         if (action(t("cast.save"), x, w)) studio.saveCast(castName);
+    }
+
+    private int cracks(Canvas c, String id, String title, int x, int w, int level) {
+        return Math.round(slider(c, id, title, x, w, level, 0, CRACKS, 0, level == 0 ? t("cracks.none") : level + "/" + CRACKS));
     }
 
     private void gear(Canvas c, Figure f, int x, int w) {
@@ -603,11 +669,7 @@ public final class Editor {
         s.camera.fov = slider(c, "fov", t("fov"), x, w, s.camera.fov, 5, 110, 50, null);
         s.camera.roll = slider(c, "roll", t("roll"), x, w, s.camera.roll, -90, 90, 0, null);
         title(c, t("shots"), x, w);
-        if (action(t("shot.save"), x, w)) {
-            PhotoScene.Shot kept = s.camera.copy();
-            kept.name = "";
-            s.shots.add(kept);
-        }
+        if (action(t("shot.save"), x, w)) studio.keepView();
         for (int i = 0; i < s.shots.size(); i++) {
             PhotoScene.Shot shot = s.shots.get(i);
             shot.name = field("shot" + i, shot.name, t("shot", i + 1), x, w);
@@ -621,8 +683,14 @@ public final class Editor {
             }
             if (ui.button(t("shot.remove"), x + 2 * third, ry, third, 15, Ui.Look.WOOD, false, true)) s.shots.remove(i--);
         }
-        title(c, t("guide"), x, w);
         PhotoSettings o = studio.settings;
+        if (!s.shots.isEmpty()) {
+            label(c, t("shots.hint"), x, w);
+            o.monitor = Math.min(o.monitor, s.shots.size());
+            o.monitor = Math.floorMod(o.monitor + step(c, t("monitor"), o.monitor == 0 ? t("monitor.none") : studio.shotName(o.monitor - 1), x, w), s.shots.size() + 1);
+            o.cameras = toggle(c, t("cameras"), x, w, o.cameras);
+        }
+        title(c, t("guide"), x, w);
         o.grid = toggle(c, t("grid"), x, w, o.grid);
         o.thumb = toggle(c, t("thumb"), x, w, o.thumb);
         List<String> guides = new java.util.ArrayList<>(studio.game.files("guides"));
@@ -634,6 +702,19 @@ public final class Editor {
     }
 
     private void help(Canvas c, int x, int w) {
+        title(c, t("keys"), x, w);
+        label(c, t("keys.hint"), x, w);
+        for (Shortcut s : Shortcut.values()) {
+            int key = studio.settings.key(s);
+            String shown = listening == s ? t("keys.press") : key == Shortcut.NONE ? t("keys.none") : studio.game.keyName(key);
+            if (!room()) continue;
+            int ry = y - ROW, wide = Math.min(60, c.textWidth(shown) + 12);
+            c.text(Fair.fit(c, t("key." + s.name().toLowerCase(Locale.ROOT)), w - wide - 10), x + 2, ry + 4, Fair.CREAM);
+            if (ui.button(shown, x + w - 4 - wide, ry, wide, 15, Ui.Look.PAPER, listening == s, true)) {
+                if (ui.rightClick) studio.settings.bind(s, s.usual);
+                listening = ui.rightClick || listening == s ? null : s;
+            }
+        }
         for (int i = 1; i <= HELP; i++) {
             title(c, t("help." + i + ".title"), x, w);
             label(c, t("help." + i), x, w);
@@ -674,6 +755,15 @@ public final class Editor {
         o.freeze = toggle(c, t("freeze"), x, w, o.freeze);
         o.hideSelf = toggle(c, t("hide.self"), x, w, o.hideSelf);
         o.hideMobs = toggle(c, t("hide.mobs"), x, w, o.hideMobs);
+        title(c, t("cracks.title"), x, w);
+        int[] at = studio.game.aimed();
+        if (at == null) {
+            label(c, t("cracks.hint"), x, w);
+        } else {
+            int now = s.crack(at[0], at[1], at[2]), wanted = cracks(c, "crack", t("cracks.aimed"), x, w, now);
+            if (wanted != now) s.crack(at[0], at[1], at[2], wanted);
+        }
+        if (!s.cracks.isEmpty() && action(t("cracks.clear", s.cracks.size()), x, w)) s.cracks.clear();
         title(c, t("blocks"), x, w);
         label(c, t("blocks.hint"), x, w);
         if (action(t("blocks.first", studio.game.corner(true)), x, w)) studio.game.aimCorner(true);
@@ -729,25 +819,25 @@ public final class Editor {
     private void scenes(Canvas c, int x, int w) {
         if (room() && ui.button(t("capture"), x, y - ROW, w - 4, 16, Ui.Look.CLOTH, false, true)) studio.capture();
         label(c, t("capture.hint"), x, w);
-        sceneName = field("scene", sceneName, t("name"), x, w);
-        if (action(t("scene.save"), x, w)) studio.saveScene(sceneName);
+        sceneName = field("scene", sceneName, t("name.folder"), x, w);
+        if (action(t("scene.save"), x, w)) studio.saveScene(into("scenes", sceneName));
         if (action(t("scene.new"), x, w)) {
             studio.scene.figures.clear();
             studio.select(0);
         }
         title(c, t("scene.list"), x, w);
-        for (String name : studio.list("scenes")) {
+        for (String name : studio.list(folder(c, "scenes", x, w))) {
             if (!room()) continue;
             int ry = y - ROW;
             if (ui.button(name, x, ry, w - 64, 15, Ui.Look.PAPER, false, true)) {
                 sceneName = name;
-                studio.loadScene(name, false);
+                studio.loadScene(into("scenes", name), false);
             }
             if (ui.button(t("scene.here"), x + w - 62, ry, 38, 15, Ui.Look.WOOD, false, true)) {
                 sceneName = name;
-                studio.loadScene(name, true);
+                studio.loadScene(into("scenes", name), true);
             }
-            if (ui.button("x", x + w - 22, ry, 18, 15, Ui.Look.WOOD, false, true)) studio.trash("scenes", name);
+            if (ui.button("x", x + w - 22, ry, 18, 15, Ui.Look.WOOD, false, true)) studio.trash("scenes", into("scenes", name));
         }
         label(c, t("scene.hint"), x, w);
     }

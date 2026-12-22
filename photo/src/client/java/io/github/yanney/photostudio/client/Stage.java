@@ -6,6 +6,7 @@ import com.cobblemon.mod.common.entity.PoseType;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.item.PokemonItem;
 import com.cobblemon.mod.common.pokemon.Species;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
@@ -20,6 +21,7 @@ import io.github.yanney.photostudio.model.Shoot;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.Util;
 import net.minecraft.client.CameraType;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
@@ -30,6 +32,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -92,6 +95,11 @@ final class Stage implements Game {
     private CameraType oldCamera;
     private boolean oldHide, oldBob, oldPause;
     private double oldLight;
+    final Monitor monitor;
+    /** La vue gardée qu'on dessine pour le moniteur, ou {@code null}. */
+    private PhotoScene.Shot watched;
+    /** Combien de blocs du monde le jeu montre fissurés pour nous. */
+    private int cracked;
     private long realTime;
     private float realRain, realThunder;
 
@@ -99,6 +107,7 @@ final class Stage implements Game {
         studio = new Studio(this, FabricLoader.getInstance().getGameDir().resolve("photostudio"));
         cast = new Cast(this);
         props = new Props(this);
+        monitor = new Monitor(studio);
     }
 
     boolean open() {
@@ -161,6 +170,8 @@ final class Stage implements Game {
         mc.options.gamma().set(oldLight);
         mc.gameRenderer.setRenderHand(true);
         if (mc.level != null) sky(realTime, realRain, realThunder);
+        cracks(List.of());
+        monitor.close();
         cast.clear();
         props.clear();
         screen = null;
@@ -180,7 +191,34 @@ final class Stage implements Game {
         PhotoScene s = studio.scene;
         mc.options.gamma().set(s.light < 0 ? oldLight : (double) s.light);
         sky(s.time(realTime), s.weather < 0 ? realRain : s.weather > 0 ? 1 : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
+        cracks(s.cracks);
         if (shooting != null) Shaders.freeze();
+    }
+
+    PhotoScene.Shot eyes() {
+        return watched != null ? watched : studio.scene.camera;
+    }
+
+    void before(DeltaTracker delta) {
+        if (watched != null || shooting != null || !monitor.due()) return;
+        watched = monitor.shot();
+        aside = true;
+        try {
+            monitor.draw(delta);
+        } finally {
+            watched = null;
+            aside = false;
+        }
+    }
+
+    /** Le jeu sait déjà montrer un bloc que quelqu'un casse. Il l'oublie au bout de vingt secondes : on le lui redit. */
+    private void cracks(List<PhotoScene.Crack> list) {
+        for (int i = 0; i < Math.max(cracked, list.size()); i++) {
+            // Nos numéros sont négatifs : ce ne sont ceux d'aucun joueur.
+            if (i < list.size()) mc.levelRenderer.destroyBlockProgress(-7000 - i, new BlockPos(list.get(i).x(), list.get(i).y(), list.get(i).z()), Math.min(9, list.get(i).level() - 1));
+            else mc.levelRenderer.destroyBlockProgress(-7000 - i, BlockPos.ZERO, -1);
+        }
+        cracked = list.size();
     }
 
     private void sky(long time, float rain, float thunder) {
@@ -190,7 +228,7 @@ final class Stage implements Game {
     }
 
     double fov() {
-        double photo = studio.scene.camera.fov;
+        double photo = eyes().fov;
         return shooting != null ? photo : Framing.windowFov(photo, studio.settings.aspect(), mc.getWindow().getWidth() / (double) mc.getWindow().getHeight());
     }
 
@@ -466,12 +504,45 @@ final class Stage implements Game {
         return f.role.startsWith(Figure.BLOCK) && Props.opens(Props.block(f.subject().trim()));
     }
 
-    @Override
-    public void aimCorner(boolean first) {
+    private BlockPos aim() {
         PhotoScene.Shot c = studio.scene.camera;
         Vec3 eye = eye();
         BlockHitResult hit = mc.level.clip(new ClipContext(eye, eye.add(Vec3.directionFromRotation(c.pitch, c.yaw).scale(128)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
-        if (hit.getType() != HitResult.Type.MISS) corners[first ? 0 : 1] = hit.getBlockPos();
+        return hit.getType() == HitResult.Type.MISS ? null : hit.getBlockPos();
+    }
+
+    @Override
+    public void aimCorner(boolean first) {
+        BlockPos p = aim();
+        if (p != null) corners[first ? 0 : 1] = p;
+    }
+
+    @Override
+    public int[] aimed() {
+        BlockPos p = aim();
+        return p == null ? null : new int[] {p.getX(), p.getY(), p.getZ()};
+    }
+
+    @Override
+    public String keyName(int key) {
+        return InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName().getString();
+    }
+
+    @Override
+    public String keywords(String role) {
+        ResourceLocation id = ResourceLocation.tryParse(role.substring(role.indexOf(':') + 1));
+        if (id == null) return "";
+        StringBuilder words = new StringBuilder();
+        if (role.startsWith(Figure.POKEMON)) {
+            Species s = PokemonSpecies.getByName(id.getPath());
+            if (s == null) return "";
+            s.getTypes().forEach(t -> words.append(t.getDisplayName().getString()).append(' '));
+            for (String label : s.getLabels()) words.append(I18n.exists("photostudio.tag." + label) ? I18n.get("photostudio.tag." + label) : label).append(' ');
+        } else if (role.startsWith(Figure.MOB)) {
+            MobCategory c = BuiltInRegistries.ENTITY_TYPE.get(id).getCategory();
+            words.append(text("photostudio.tag." + (c == MobCategory.MONSTER ? "hostile" : c == MobCategory.CREATURE || c == MobCategory.AMBIENT || c == MobCategory.MISC ? "friendly" : "aquatic")));
+        }
+        return words.toString();
     }
 
     @Override

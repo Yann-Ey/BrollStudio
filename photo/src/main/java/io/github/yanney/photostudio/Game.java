@@ -68,6 +68,15 @@ public interface Game {
     /** Les coordonnées de ce coin, ou un tiret. */
     String corner(boolean first);
 
+    /** Le bloc visé au milieu de la vue : x, y, z ; ou {@code null}. */
+    int[] aimed();
+
+    /** Le nom d'une touche du clavier. */
+    String keyName(int key);
+
+    /** Des mots en plus pour la recherche : le type d'un Pokémon, hostile ou aquatique pour un mob. */
+    String keywords(String role);
+
     List<String> suggestRole(String typed);
 
     List<String> suggestItem(String typed);

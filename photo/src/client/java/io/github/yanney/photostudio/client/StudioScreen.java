@@ -12,6 +12,7 @@ import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
+import io.github.yanney.photostudio.model.Shortcut;
 import io.github.yanney.photostudio.ui.Canvas;
 import io.github.yanney.photostudio.ui.Editor;
 import io.github.yanney.photostudio.ui.Fair;
@@ -40,7 +41,7 @@ final class StudioScreen extends Screen implements Canvas {
     /** Distance de la souris à un point de membre, en pixels de l'interface. */
     private static final double REACH = 7;
 
-    private enum Drag { NONE, FIGURE, LIMB, LOW, HANDLE, LOOK, PAN }
+    private enum Drag { NONE, FIGURE, LIMB, LOW, HANDLE, LOOK, PAN, CAMERA }
 
     /** Rouge, vert et bleu, comme dans tous les logiciels 3D, puis le milieu. */
     private static final int[] AXES = {0xFFE4523F, 0xFF7CC142, 0xFF4C8FE8, Fair.CREAM};
@@ -59,6 +60,8 @@ final class StudioScreen extends Screen implements Canvas {
     private Limbs.Spot startSpot;
     private Vector3f[] startAxes;
     private String readout = "";
+    /** La caméra gardée qu'on déplace. */
+    private int shot;
     private long lastFrame = System.nanoTime(), lastClick;
 
     StudioScreen(Stage stage) {
@@ -87,12 +90,70 @@ final class StudioScreen extends Screen implements Canvas {
         if (f != null && !f.hidden && !editor.adding()) mark(f, mouseX, mouseY);
         if (!editor.adding()) for (Figure o : studio.chosen()) if (o != f && !o.hidden) arrow(o, Fair.CREAM);
         if (f != null && !f.hidden && !editor.adding()) handles(f, mouseX, mouseY);
+        if (!editor.adding() && (editor.filming() || studio.settings.cameras)) cameras(mouseX, mouseY);
+        if (editor.aiming()) {
+            fill(width / 2 - 3, height / 2, width / 2 + 4, height / 2 + 1, Fair.CREAM);
+            fill(width / 2, height / 2 - 3, width / 2 + 1, height / 2 + 4, Fair.CREAM);
+        }
+        int[] between = editor.free(width);
+        if (!editor.adding()) stage.monitor.show(this, g, between[0], between[1], height - 18, stage.monitor.over(mouseX, mouseY));
         editor.draw(this, mouseX, mouseY);
         if (thumb) {
             int[] free = editor.free(width);
             this.thumb.draw(g, font, free[0], free[1], height - 18);
         }
         if (editor.takeSound()) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
+    }
+
+    // Vues gardées
+
+    private Vector3f eye(PhotoScene.Shot s) {
+        return new Vec3(s.x, s.y, s.z).subtract(stage.view.eye).toVector3f();
+    }
+
+    /** Chaque vue gardée est une petite caméra : son œil, et le cadre de ce qu'elle voit. */
+    private void cameras(int mouseX, int mouseY) {
+        int near = editor.filming() && drag == Drag.NONE && !editor.over(mouseX, width) ? camera(mouseX, mouseY) : drag == Drag.CAMERA ? shot : -1;
+        for (int i = 0; i < studio.scene.shots.size(); i++) {
+            PhotoScene.Shot s = studio.scene.shots.get(i);
+            Vector3f eye = eye(s), at = stage.view.screen(eye);
+            // On est dedans : son cadre remplirait l'écran.
+            if (at == null || eye.length() < .4f) continue;
+            int color = i == near ? Fair.YELLOW : Fair.CREAM;
+            Vector3f[] ends = s.corners(studio.settings.aspect(), .7f);
+            for (int k = 0; k < 4; k++) {
+                between(eye, new Vector3f(eye).add(ends[k]), color);
+                between(new Vector3f(eye).add(ends[k]), new Vector3f(eye).add(ends[(k + 1) % 4]), color);
+            }
+            // La pointe dit où est le haut.
+            between(new Vector3f(eye).add(ends[0]), new Vector3f(eye).add(ends[4]), color);
+            between(new Vector3f(eye).add(ends[1]), new Vector3f(eye).add(ends[4]), color);
+            int x = (int) (at.x * width), y = (int) (at.y * height);
+            fill(x - 3, y - 3, x + 4, y + 4, Fair.INK);
+            fill(x - 2, y - 2, x + 3, y + 3, color);
+            Fair.outlined(this, i == near ? studio.shotName(i) : String.valueOf(i + 1), x + 6, y - 4, color);
+        }
+    }
+
+    private void between(Vector3f from, Vector3f to, int color) {
+        Vector3f a = stage.view.screen(from), b = stage.view.screen(to);
+        if (a != null && b != null) line(new float[] {a.x * width, a.y * height, b.x * width, b.y * height}, color);
+    }
+
+    /** La caméra gardée sous la souris, ou -1. */
+    private int camera(double mouseX, double mouseY) {
+        int best = -1;
+        double near = REACH;
+        for (int i = 0; i < studio.scene.shots.size(); i++) {
+            Vector3f eye = eye(studio.scene.shots.get(i)), p = stage.view.screen(eye);
+            if (p == null || eye.length() < .4f) continue;
+            double d = Math.hypot(p.x * width - mouseX, p.y * height - mouseY);
+            if (d < near) {
+                near = d;
+                best = i;
+            }
+        }
+        return best;
     }
 
     // Poignées
@@ -362,8 +423,25 @@ final class StudioScreen extends Screen implements Canvas {
     public boolean mouseClicked(double x, double y, int button) {
         if (stage.shooting() != null) return true;
         if (editor.press(x, y, button, width)) return true;
+        if (button == 0 && stage.monitor.over(x, y)) {
+            studio.view(studio.settings.monitor - 1);
+            return true;
+        }
         if (button != 0) {
             drag = button == 1 ? Drag.LOOK : Drag.PAN;
+            return true;
+        }
+        int camera = editor.filming() ? camera(x, y) : -1;
+        if (camera >= 0) {
+            boolean again = camera == shot && System.currentTimeMillis() - lastClick < 300;
+            lastClick = System.currentTimeMillis();
+            shot = camera;
+            if (again) {
+                studio.view(camera);
+                return true;
+            }
+            drag = Drag.CAMERA;
+            hold = null;
             return true;
         }
         Figure f = studio.figure();
@@ -422,6 +500,9 @@ final class StudioScreen extends Screen implements Canvas {
             case FIGURE -> {
                 if (f != null) drag(f, x, y, dx);
             }
+            case CAMERA -> {
+                if (shot < studio.scene.shots.size()) drag(studio.scene.shots.get(shot), x, y, dx, dy);
+            }
             case LIMB -> {
                 if (f != null) bend(f, x, y);
             }
@@ -435,6 +516,26 @@ final class StudioScreen extends Screen implements Canvas {
         }
         if (before != null) studio.follow(before);
         return true;
+    }
+
+    /** Une caméra glisse dans le plan de l'écran, ou se tourne avec Maj. */
+    private void drag(PhotoScene.Shot s, double x, double y, double dx, double dy) {
+        if (hasShiftDown()) {
+            s.yaw += (float) dx * .5f;
+            s.pitch = (float) Math.clamp(s.pitch + dy * .5, -90, 90);
+            hold = null;
+            return;
+        }
+        Vec3 now = new Vec3(s.x, s.y, s.z), at = onPlane(x, y, now, forward());
+        if (at == null) return;
+        if (hold == null) {
+            hold = at.subtract(now);
+            return;
+        }
+        Vec3 to = at.subtract(hold);
+        s.x = to.x;
+        s.y = to.y;
+        s.z = to.z;
     }
 
     private void drag(Figure f, double x, double y, double dx) {
@@ -526,6 +627,12 @@ final class StudioScreen extends Screen implements Canvas {
             if (key == GLFW.GLFW_KEY_ESCAPE) stage.cancel();
             return true;
         }
+        if (editor.listening()) {
+            // Échap et les chiffres des vues ne changent jamais de rôle.
+            boolean kept = key == GLFW.GLFW_KEY_ESCAPE || key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9;
+            editor.bind(kept ? 0 : key == GLFW.GLFW_KEY_BACKSPACE ? Shortcut.NONE : key);
+            return true;
+        }
         if (editor.key(key == GLFW.GLFW_KEY_BACKSPACE, key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_ESCAPE)) return true;
         if (hasControlDown()) {
             // GLFW donne la place de la touche sur un clavier américain : Z et W sont échangés sur un clavier français.
@@ -539,12 +646,10 @@ final class StudioScreen extends Screen implements Canvas {
             }
             return true;
         }
-        if (key == GLFW.GLFW_KEY_DELETE) studio.delete();
+        Shortcut does = studio.settings.shortcut(key);
+        if (key == GLFW.GLFW_KEY_ESCAPE) onClose();
         else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) studio.view(key - GLFW.GLFW_KEY_1);
-        else if (key == GLFW.GLFW_KEY_INSERT) editor.add();
-        else if (key == GLFW.GLFW_KEY_G) editor.nextTool();
-        else if (key == GLFW.GLFW_KEY_TAB) editor.togglePanels();
-        else if (key == GLFW.GLFW_KEY_ESCAPE) onClose();
+        else if (does != null) editor.run(does);
         return true;
     }
 

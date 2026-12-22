@@ -272,7 +272,36 @@ public final class Studio {
     // Fichiers
 
     private Path file(String kind, String name) {
-        return folder.resolve(kind).resolve(clean(name) + ".json");
+        return folder.resolve(kind).resolve(path(name) + ".json");
+    }
+
+    /** « combat/épée » range « épée » dans un dossier « combat ». Un seul étage suffit. */
+    public static String path(String name) {
+        String[] parts = name.split("[/\\\\]", 2);
+        String first = clean(parts[0]), then = parts.length < 2 ? "" : clean(parts[1]);
+        return first.isEmpty() ? then : then.isEmpty() ? parts.length < 2 ? first : "" : first + "/" + then;
+    }
+
+    /** Les dossiers faits par le joueur dans ses poses ou ses scènes. */
+    public List<String> folders(String kind) {
+        try (Stream<Path> files = Files.list(folder.resolve(kind))) {
+            return files.filter(Files::isDirectory).map(f -> f.getFileName().toString()).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    /** Le nom donné par le joueur à une vue gardée, ou son numéro. */
+    public String shotName(int i) {
+        String name = scene.shots.get(i).name;
+        return name.isBlank() ? game.text("photostudio.shot", i + 1) : name;
+    }
+
+    public void keepView() {
+        PhotoScene.Shot kept = scene.camera.copy();
+        kept.name = "";
+        scene.shots.add(kept);
+        notice = game.text("photostudio.shot.kept", scene.shots.size());
     }
 
     /** Le nom vient d'un champ libre : il ne doit pas pouvoir sortir du dossier. */
@@ -303,8 +332,8 @@ public final class Studio {
     }
 
     public void saveScene(String name) {
-        if (clean(name).isEmpty()) return;
-        notice = game.text(write(file("scenes", name), scene.toJson()) ? "photostudio.saved" : "photostudio.error.write", clean(name));
+        if (path(name).isEmpty()) return;
+        notice = game.text(write(file("scenes", name), scene.toJson()) ? "photostudio.saved" : "photostudio.error.write", path(name));
     }
 
     /** @param here monter la scène devant la caméra actuelle, au lieu de l'endroit où elle a été faite */
@@ -347,7 +376,7 @@ public final class Studio {
 
     public void savePose(String name) {
         Figure f = figure();
-        if (f != null && !clean(name).isEmpty()) write(file("poses", name), new Gson().toJson(f.limbs));
+        if (f != null && !path(name).isEmpty()) notice = game.text(write(file("poses", name), new Gson().toJson(f.limbs)) ? "photostudio.saved" : "photostudio.error.write", path(name));
     }
 
     public void loadPose(String name) {
@@ -404,7 +433,7 @@ public final class Studio {
         Path file = file(kind, name);
         try {
             // Dans une corbeille : un clic de travers ne doit pas perdre une scène.
-            Path bin = folder.resolve("corbeille").resolve(kind + "-" + file.getFileName());
+            Path bin = folder.resolve("corbeille").resolve(kind + "-" + path(name).replace('/', '-') + ".json");
             Files.createDirectories(bin.getParent());
             Files.move(file, bin, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
