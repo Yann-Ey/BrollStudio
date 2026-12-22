@@ -1,13 +1,20 @@
--- Temps forts : marque les bons moments pendant l'enregistrement, pour Premiere Pro.
+-- Temps forts : pose des repères nommés sur la vidéo pendant l'enregistrement. Il ne coupe et ne monte rien.
 -- OBS > Outils > Scripts > + > ce fichier, puis OBS > Paramètres > Raccourcis clavier > « Temps forts ».
--- À côté de la vidéo, un fichier « ... - temps forts.xml » s'ouvre dans Premiere (Fichier > Importer).
+-- À côté de la vidéo : « ... - repères.xml » pour Premiere (Fichier > Importer) et « ... - repères.txt » à lire ou à donner à une IA.
 
 local obs = obslua
 
 local KEEP, CUT = "keep", "cut"
-local COLOR = { [KEEP] = 4281049552, [CUT] = 4281740498 } -- jaune et rouge de Premiere
+-- Couleurs de Premiere, écrites alpha, bleu, vert, rouge.
+local YELLOW, RED, PURPLE, GREEN, ORANGE, BLUE, CYAN =
+  0xFF2BA1D0, 0xFF362CD2, 0xFFB18BAF, 0xFF378671, 0xFF246FE9, 0xFFFC8D42, 0xFFD6F419
+local COLOR = { [CUT] = RED, shiny = PURPLE, legendary = PURPLE, capture = GREEN, death = ORANGE,
+  dimension = BLUE, platform = BLUE, advancement = CYAN, craft = CYAN } -- le reste en jaune
 
-local settings = { before = 20, after = 5, remuxed = true }
+-- Deux moments du jeu aussi proches (une capture et son succès) font un seul repère.
+local SAME_SCENE = 15
+
+local settings = { before = 30, after = 30, remuxed = true }
 local rec = nil -- l'enregistrement en cours
 local hotkeys = {}
 local last = "Aucun enregistrement marqué pour l'instant."
@@ -15,37 +22,6 @@ local last = "Aucun enregistrement marqué pour l'instant."
 ---------------------------------------------------------------- Calculs (sans OBS, testés dans test.lua)
 
 local M = {}
-
--- Trie, borne à la vidéo et fusionne les passages qui se touchent.
-function M.merge(ranges, total)
-  local sorted, out = {}, {}
-  for _, r in ipairs(ranges) do
-    local a, b = math.max(0, r.a), math.min(total, r.b)
-    if b > a then sorted[#sorted + 1] = { a = a, b = b } end
-  end
-  table.sort(sorted, function(x, y) return x.a < y.a end)
-  for _, r in ipairs(sorted) do
-    local prev = out[#out]
-    if prev and r.a <= prev.b then prev.b = math.max(prev.b, r.b) else out[#out + 1] = r end
-  end
-  return out
-end
-
--- Retire les passages « cuts » des passages « ranges » (deux listes déjà fusionnées).
-function M.subtract(ranges, cuts)
-  local out = {}
-  for _, r in ipairs(ranges) do
-    local a = r.a
-    for _, c in ipairs(cuts) do
-      if c.b > a and c.a < r.b then
-        if c.a > a then out[#out + 1] = { a = a, b = c.a } end
-        a = math.max(a, c.b)
-      end
-    end
-    if a < r.b then out[#out + 1] = { a = a, b = r.b } end
-  end
-  return out
-end
 
 function M.escape(s)
   return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"))
@@ -78,77 +54,101 @@ local function file_xml(v)
     M.escape(v.name), M.url(v.path), rate(v), v.total, rate(v), v.width, v.height, table.concat(audio))
 end
 
-local function sequence(v, id, name, ranges, markers, state)
+-- Toute la vidéo, sans coupe, avec ses repères.
+local function sequence(v, markers)
   local parts = {}
   local function add(...) parts[#parts + 1] = string.format(...) end
-  local length = 0
-  for _, r in ipairs(ranges) do length = length + r.b - r.a end
 
-  local function clip(track, i, r, start)
-    local kind = track == 0 and "video" or "audio"
-    local attrs = track == 0 and "" or ' premiereChannelType="stereo"'
-    add('<clipitem id="s%d-t%d-c%d"%s><masterclipid>master-1</masterclipid><name>%s</name><enabled>TRUE</enabled><duration>%d</duration>%s<start>%d</start><end>%d</end><in>%d</in><out>%d</out>',
-      id, track, i, attrs, M.escape(v.name), v.total, rate(v), start, start + r.b - r.a, r.a, r.b)
-    if state.file then add('<file id="file-1"/>') else add("%s", file_xml(v)); state.file = true end
+  local function clip(track)
+    add('<clipitem id="t%d"%s><masterclipid>master-1</masterclipid><name>%s</name><enabled>TRUE</enabled><duration>%d</duration>%s<start>0</start><end>%d</end><in>0</in><out>%d</out>',
+      track, track == 0 and "" or ' premiereChannelType="stereo"', M.escape(v.name), v.total, rate(v), v.total, v.total)
+    add("%s", track == 0 and file_xml(v) or '<file id="file-1"/>')
     if track > 0 then add("<sourcetrack><mediatype>audio</mediatype><trackindex>%d</trackindex></sourcetrack>", track) end
     for t = 0, v.tracks * 2 do
-      add('<link><linkclipref>s%d-t%d-c%d</linkclipref><mediatype>%s</mediatype><trackindex>%d</trackindex><clipindex>%d</clipindex>%s</link>',
-        id, t, i, t == 0 and "video" or "audio", t == 0 and 1 or t, i, t == 0 and "" or "<groupindex>1</groupindex>")
+      add('<link><linkclipref>t%d</linkclipref><mediatype>%s</mediatype><trackindex>%d</trackindex><clipindex>1</clipindex>%s</link>',
+        t, t == 0 and "video" or "audio", t == 0 and 1 or t, t == 0 and "" or "<groupindex>1</groupindex>")
     end
     add("</clipitem>")
-    return kind
   end
 
-  local function track_clips(track)
-    local at = 0
-    for i, r in ipairs(ranges) do
-      clip(track, i, r, at)
-      at = at + r.b - r.a
-    end
-  end
-
-  add('<sequence id="sequence-%d"><name>%s</name><duration>%d</duration>%s', id, M.escape(name), length, rate(v))
+  add('<sequence id="sequence-1"><name>%s</name><duration>%d</duration>%s', M.escape(v.base), v.total, rate(v))
   add("<timecode>%s<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode>", rate(v))
   add("<media><video><format><samplecharacteristics>%s<width>%d</width><height>%d</height><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance></samplecharacteristics></format><track>", rate(v), v.width, v.height)
-  track_clips(0)
+  clip(0)
   add("</track></video><audio><numOutputChannels>2</numOutputChannels><format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>")
   for t = 1, v.tracks * 2 do
     add('<track currentExplodedTrackIndex="%d" totalExplodedTrackCount="2" premiereTrackType="Stereo">', (t - 1) % 2)
-    track_clips(t)
+    clip(t)
     add("<outputchannelindex>%d</outputchannelindex></track>", (t - 1) % 2 + 1)
   end
   add("</audio></media>")
   for _, m in ipairs(markers) do
-    add("<marker><name>%s</name><comment></comment><in>%d</in><out>%d</out><pproColor>%d</pproColor></marker>",
-      M.escape(m.name), m.a, m.b, COLOR[m.kind])
+    add("<marker><name>%s</name><comment>%s</comment><in>%d</in><out>%d</out><pproColor>%.0f</pproColor></marker>",
+      M.escape(m.name), m.kind == CUT and "À jeter" or "À garder", m.a, m.b, COLOR[m.kind] or YELLOW)
   end
   add("</sequence>")
   return table.concat(parts)
 end
 
--- v : path, name, fps_num, fps_den, width, height, tracks, total (images) ; marks : liste de { kind, a, b, name }
-function M.build(v, marks)
-  local keeps, cuts, markers = {}, {}, {}
+-- Borne les repères à la vidéo et les met dans l'ordre.
+function M.markers(marks, total)
+  local out = {}
   for _, m in ipairs(marks) do
-    local a, b = math.max(0, m.a), math.min(v.total, m.b)
-    if b > a then
-      markers[#markers + 1] = { name = m.name, kind = m.kind, a = a, b = b }
-      local list = m.kind == CUT and cuts or keeps
-      list[#list + 1] = m
-    end
+    local a, b = math.max(0, m.a), math.min(total, m.b)
+    if b > a then out[#out + 1] = { name = m.name, kind = m.kind, a = a, b = b, at = m.at and math.min(total, math.max(0, m.at)) } end
   end
-  keeps, cuts = M.merge(keeps, v.total), M.merge(cuts, v.total)
-  table.sort(markers, function(x, y) return x.a < y.a end)
+  table.sort(out, function(x, y) return x.a < y.a end)
+  return out
+end
 
-  local whole, state, seqs = { { a = 0, b = v.total } }, {}, {}
-  seqs[1] = sequence(v, 1, v.base .. " - complet", whole, markers, state)
-  local best = M.subtract(keeps, cuts)
-  if #best > 0 then seqs[#seqs + 1] = sequence(v, 2, v.base .. " - temps forts", best, {}, state) end
-  local clean = M.subtract(whole, cuts)
-  if #cuts > 0 and #clean > 0 then seqs[#seqs + 1] = sequence(v, 3, v.base .. " - sans les coupes", clean, {}, state) end
-
+-- v : path, name, base, fps_num, fps_den, width, height, tracks, total (images) ; marks : liste de { kind, a, b, name, at }
+function M.build(v, marks)
   return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4"><project><name>'
-    .. M.escape(v.base) .. "</name><children>" .. table.concat(seqs, "\n") .. "</children></project></xmeml>\n"
+    .. M.escape(v.base) .. "</name><children>" .. sequence(v, M.markers(marks, v.total)) .. "</children></project></xmeml>\n"
+end
+
+function M.clock(frames, v)
+  local s = math.floor(frames * v.fps_den / v.fps_num + 0.5)
+  return string.format("%02d:%02d:%02d", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60)
+end
+
+-- La même liste en texte, avec de quoi la comprendre sans nous.
+function M.text(v, marks)
+  local lines = {
+    "REPÈRES DE LA VIDÉO " .. v.name .. " (durée " .. M.clock(v.total, v) .. ")",
+    "",
+    "Comment lire cette liste :",
+    "- La vidéo est entière, rien n'a été coupé. Les heures sont comptées depuis son début.",
+    "- GARDER : un bon moment. « action à » donne l'instant où il se passe, quand il est connu.",
+    "- Le début et la fin sont posés automatiquement autour de cet instant : l'action a pu commencer plus tôt ou continuer après.",
+    "  Regardez toujours ce qui suit la fin avant de couper.",
+    "- JETER : un passage raté, à retirer même s'il est aussi dans un passage à garder.",
+    "- Un moment absent de la liste n'est pas forcément mauvais : il n'a simplement pas été marqué.",
+    "",
+  }
+  for _, m in ipairs(M.markers(marks, v.total)) do
+    lines[#lines + 1] = string.format("%s à %s | %s | %s%s", M.clock(m.a, v), M.clock(m.b, v),
+      m.kind == CUT and "JETER " or "GARDER", m.name, m.at and " | action à " .. M.clock(m.at, v) or "")
+  end
+  return table.concat(lines, "\n") .. "\n"
+end
+
+-- Une ligne écrite par le mod B-roll : heure en secondes, type, nom.
+function M.parse(line)
+  local time, kind, name = line:match("^(%d+)\t([%w_]+)\t([^\r\n]+)")
+  if time then return { time = tonumber(time), kind = kind, name = name } end
+end
+
+-- Ajoute un moment du jeu, ou le joint au précédent si c'est la même scène.
+function M.join(marks, m, gap)
+  local prev = marks[#marks]
+  if prev and prev.auto and m.at - prev.at <= gap then
+    prev.b = math.max(prev.b, m.b)
+    if not prev.name:find(m.name, 1, true) then prev.name = prev.name .. " + " .. m.name end
+  else
+    m.auto = true
+    marks[#marks + 1] = m
+  end
 end
 
 if not obs then return M end -- lancé par les tests
@@ -191,14 +191,14 @@ local function begin()
     end
   end)
   rec = { path = path, fps_num = video.fps_num, fps_den = video.fps_den, width = video.output_width, height = video.output_height,
-    tracks = math.max(1, tracks), marks = {}, open = {}, count = { [KEEP] = 0, [CUT] = 0 }, total = 0 }
+    tracks = math.max(1, tracks), marks = {}, open = {}, count = {}, total = 0 }
 end
 
 local function save()
   if not rec or #rec.marks == 0 then return end
   local folder, base, ext = M.split(rec.path)
   if base == "" then
-    obs.script_log(obs.LOG_WARNING, "Chemin de la vidéo inconnu : marqueurs non enregistrés.")
+    obs.script_log(obs.LOG_WARNING, "Chemin de la vidéo inconnu : repères non enregistrés.")
     return
   end
   -- Premiere ne lit pas le MKV : on vise la copie MP4 du même nom faite par OBS.
@@ -206,9 +206,9 @@ local function save()
   local name = base .. "." .. ext
   local v = { path = folder .. name, name = name, base = base, fps_num = rec.fps_num, fps_den = rec.fps_den,
     width = rec.width, height = rec.height, tracks = rec.tracks, total = math.max(1, rec.total) }
-  local target = folder .. base .. " - temps forts.xml"
-  if write(target, M.build(v, rec.marks)) then
-    last = string.format("%d marqueur(s) dans : %s", #rec.marks, target)
+  local target = folder .. base .. " - repères"
+  if write(target .. ".xml", M.build(v, rec.marks)) and write(target .. ".txt", M.text(v, rec.marks)) then
+    last = string.format("%d repère(s) dans : %s.xml et .txt", #rec.marks, target)
   else
     last = "Impossible d'écrire : " .. target
   end
@@ -219,18 +219,58 @@ local function active()
   return rec and obs.obs_frontend_recording_active() and not obs.obs_frontend_recording_paused()
 end
 
-local function mark(kind, a, b)
-  rec.count[kind] = rec.count[kind] + 1
-  rec.marks[#rec.marks + 1] = { kind = kind, a = a, b = b, name = (kind == CUT and "À couper " or "Temps fort ") .. rec.count[kind] }
+local function mark(kind, a, b, at)
+  local name = kind == CUT and "À couper" or at and "Temps fort" or "Passage à garder"
+  rec.count[name] = (rec.count[name] or 0) + 1
+  rec.marks[#rec.marks + 1] = { kind = kind, a = a, b = b, at = at, name = name .. " " .. rec.count[name] }
+end
+
+-- L'instant et ce qui l'entoure, en images.
+local function around(at)
+  local fps = rec.fps_num / rec.fps_den
+  local a, b = math.floor(at - settings.before * fps), math.floor(at + settings.after * fps)
+  rec.total = math.max(rec.total, b)
+  return a, b
 end
 
 local function highlight(pressed)
   if not pressed or not active() then return end
-  local now, fps = frame(), rec.fps_num / rec.fps_den
-  mark(KEEP, math.floor(now - settings.before * fps), math.floor(now + settings.after * fps))
-  -- Écrit tout de suite : si OBS plante, les marqueurs sont déjà sur le disque.
-  rec.total = math.floor(now + settings.after * fps)
+  local now = frame()
+  local a, b = around(now)
+  mark(KEEP, a, b, now)
+  -- Écrit tout de suite : si OBS plante, les repères sont déjà sur le disque.
   save()
+end
+
+-- Le mod B-roll ajoute une ligne à ce fichier à chaque moment important du jeu.
+local appdata, home = os.getenv("APPDATA"), os.getenv("HOME")
+local GAME = appdata and appdata .. "\\brollstudio\\reperes.txt" or (home or "") .. "/.brollstudio/reperes.txt"
+local read_to = 0
+
+local function read_game()
+  local f = io.open(GAME, "rb")
+  if not f then read_to = 0; return end
+  local size = f:seek("end")
+  if size < read_to then read_to = 0 end -- le jeu a vidé son fichier
+  local new = ""
+  if size > read_to then
+    f:seek("set", read_to)
+    new = f:read("*a"):match("^.*\n") or "" -- une ligne à moitié écrite attend le prochain passage
+    read_to = read_to + #new
+  end
+  f:close()
+  if new == "" or not active() then return end
+  local now, found = frame(), false
+  for line in new:gmatch("[^\n]+") do
+    local m = M.parse(line)
+    if m then
+      local at = math.max(0, math.floor(now - math.max(0, os.time() - m.time) * rec.fps_num / rec.fps_den))
+      local a, b = around(at)
+      M.join(rec.marks, { kind = m.kind, a = a, b = b, at = at, name = m.name }, SAME_SCENE * rec.fps_num / rec.fps_den)
+      found = true
+    end
+  end
+  if found then save() end
 end
 
 local function toggle(kind)
@@ -264,14 +304,15 @@ local function on_event(event)
 end
 
 local HOTKEYS = {
-  { id = "temps_forts.moment", label = "Temps forts : garder ce qui vient de se passer", fn = highlight },
+  { id = "temps_forts.moment", label = "Temps forts : garder ce moment", fn = highlight },
   { id = "temps_forts.passage", label = "Temps forts : début / fin d'un passage à garder", fn = toggle(KEEP) },
   { id = "temps_forts.couper", label = "Temps forts : début / fin d'un passage à couper", fn = toggle(CUT) },
 }
 
 function script_description()
-  return "<h2>Temps forts</h2>Marque les bons moments pendant l'enregistrement.<br>Touches : Paramètres &gt; Raccourcis clavier, chercher « Temps forts ».<br>"
-    .. "Dans Premiere : Fichier &gt; Importer le fichier « ... - temps forts.xml » posé à côté de la vidéo."
+  return "<h2>Temps forts</h2>Pose des repères nommés sur la vidéo pendant l'enregistrement.<br>Touches : Paramètres &gt; Raccourcis clavier, chercher « Temps forts ».<br>"
+    .. "Dans Premiere : Fichier &gt; Importer le fichier « ... - repères.xml » posé à côté de la vidéo.<br>"
+    .. "Avec le mod B-roll, les moments importants du jeu sont marqués tout seuls."
 end
 
 function script_properties()
@@ -284,8 +325,8 @@ function script_properties()
 end
 
 function script_defaults(s)
-  obs.obs_data_set_default_int(s, "before", 20)
-  obs.obs_data_set_default_int(s, "after", 5)
+  obs.obs_data_set_default_int(s, "before", 30)
+  obs.obs_data_set_default_int(s, "after", 30)
   obs.obs_data_set_default_bool(s, "remuxed", true)
 end
 
@@ -303,6 +344,8 @@ function script_load(s)
     obs.obs_data_array_release(saved)
   end
   obs.obs_frontend_add_event_callback(on_event)
+  read_game() -- ce qui date d'avant ne concerne pas cette vidéo
+  obs.timer_add(read_game, 500)
   if obs.obs_frontend_recording_active() then begin() end
 end
 

@@ -1,26 +1,34 @@
 -- luajit test.lua [fichier.xml à écrire]
 local M = dofile((arg[0]:match("^(.*/)") or "") .. "temps-forts.lua")
-local function show(list)
-  local t = {}
-  for _, r in ipairs(list) do t[#t + 1] = r.a .. "-" .. r.b end
-  return table.concat(t, " ")
-end
 local function eq(got, want) assert(got == want, string.format("obtenu « %s », attendu « %s »", got, want)) end
 
-eq(show(M.merge({ { a = 50, b = 90 }, { a = -10, b = 20 }, { a = 15, b = 30 }, { a = 95, b = 200 } }, 100)), "0-30 50-90 95-100")
-eq(show(M.merge({ { a = 120, b = 130 } }, 100)), "")
-eq(show(M.subtract({ { a = 0, b = 100 } }, { { a = 10, b = 20 }, { a = 90, b = 120 } })), "0-10 20-90")
-eq(show(M.subtract({ { a = 10, b = 20 } }, { { a = 0, b = 50 } })), "")
 eq(M.url("C:\\Users\\Yann E\\Vidéos\\a.mp4"), "file://localhost/C%3a/Users/Yann%20E/Vid%c3%a9os/a.mp4")
 eq(M.url("/tmp/a.mp4"), "file://localhost/tmp/a.mp4")
 eq(table.concat({ M.split("C:\\V\\2026.12.22 a.mkv") }, "|"), "C:\\V\\|2026.12.22 a|mkv")
 
+local m = M.parse("1766420000\tshiny\tShiny Pikachu\r")
+eq(m.time .. m.kind .. m.name, "1766420000shinyShiny Pikachu")
+eq(M.parse("n'importe quoi"), nil)
+
+-- Une capture et son succès font un seul repère, le moment suivant en fait un autre.
+local marks = {}
+M.join(marks, { kind = "capture", at = 1000, a = 0, b = 2000, name = "Capture Évoli" }, 900)
+M.join(marks, { kind = "advancement", at = 1100, a = 100, b = 2100, name = "Succès" }, 900)
+M.join(marks, { kind = "death", at = 5000, a = 4000, b = 9000, name = "Mort" }, 900)
+eq(#marks, 2)
+eq(marks[1].name .. marks[1].b, "Capture Évoli + Succès2100")
+
 local v = { path = "/tmp/a & b.mp4", name = "a & b.mp4", base = "a & b", fps_num = 60, fps_den = 1, width = 1920, height = 1080, tracks = 2, total = 6000 }
-local xml = M.build(v, { { kind = "keep", a = 100, b = 400, name = "Temps fort 1" }, { kind = "cut", a = 200, b = 300, name = "À couper 1" } })
-local _, n = xml:gsub("<sequence ", "")
-eq(n, 3)
-_, n = xml:gsub('<file id="file%-1">', "")
-eq(n, 1)
+marks[#marks + 1] = { kind = "cut", a = 200, b = 300, name = "À couper 1" }
+local xml = M.build(v, marks)
+eq(select(2, xml:gsub("<sequence ", "")), 1)
+eq(select(2, xml:gsub('<file id="file%-1">', "")), 1)
+eq(select(2, xml:gsub("<marker>", "")), 3)
+assert(xml:find("<out>6000</out><pproColor>4280578025</pproColor>", 1, true), "la fin dépasse de la vidéo, ou mauvaise couleur")
+eq(M.clock(3661 * 60, v), "01:01:01")
+local text = M.text(v, marks)
+assert(text:find("00:00:00 à 00:00:35 | GARDER | Capture Évoli + Succès | action à 00:00:17", 1, true), text)
+assert(text:find("00:00:03 à 00:00:05 | JETER  | À couper 1\n", 1, true), text)
 if arg[1] then
   local f = assert(io.open(arg[1], "wb"))
   f:write(xml)

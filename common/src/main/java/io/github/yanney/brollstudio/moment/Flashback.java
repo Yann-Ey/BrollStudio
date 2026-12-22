@@ -1,0 +1,163 @@
+package io.github.yanney.brollstudio.moment;
+
+import java.lang.reflect.Field;
+import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Parle au mod Flashback s'il est là, sans jamais en dépendre : tout passe par la réflexion et une version trop différente
+ * coupe seulement cette partie. Vérifié avec les versions 0.39.5, 0.39.10 (Minecraft 1.21.1) et 0.50.0 (26.3).
+ */
+final class Flashback {
+    private static final String ROOT = "com.moulberry.flashback.";
+    /** Flashback place les pieds de la caméra, l'image est prise à hauteur des yeux. */
+    private static final double EYES = 1.62;
+
+    record Recording(UUID id, int tick) {}
+
+    private static final class Marker {
+        final int color;
+        final String name;
+        int age;
+
+        Marker(int color, String name) {
+            this.color = color;
+            this.name = name;
+        }
+    }
+
+    private final Deque<Marker> waiting = new ArrayDeque<>();
+    private Class<?> main;
+    private Field recorder, ticks, metadata;
+    /** Le replay ouvert dont les plans sont déjà ajoutés. */
+    private Object prepared;
+
+    Flashback() {
+        try {
+            main = Class.forName(ROOT + "Flashback");
+            recorder = main.getField("RECORDER");
+            ticks = recorder.getType().getDeclaredField("writtenTicks");
+            ticks.setAccessible(true);
+            metadata = recorder.getType().getDeclaredField("metadata");
+            metadata.setAccessible(true);
+        } catch (ClassNotFoundException e) {
+            main = null;
+        } catch (ReflectiveOperationException | LinkageError e) {
+            off(e);
+        }
+    }
+
+    private void off(Throwable e) {
+        main = null;
+        System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Cette version de Flashback n'est pas reconnue : ni repères ni plans extérieurs", e);
+    }
+
+    /** L'enregistrement en cours, ou {@code null}. */
+    Recording recording() {
+        if (main == null) return null;
+        try {
+            Object r = recorder.get(null);
+            if (r == null) return null;
+            Object meta = metadata.get(r);
+            return new Recording((UUID) meta.getClass().getField("replayIdentifier").get(meta), ticks.getInt(r));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            off(e);
+            return null;
+        }
+    }
+
+    void mark(Kind kind, String name) {
+        if (recording() != null) waiting.add(new Marker(kind.color, name));
+    }
+
+    /** À chaque tick. Flashback ne garde qu'un repère par tick et pose aussi les siens : on attend une place libre. */
+    void tick() {
+        Marker m = waiting.peek();
+        if (m == null || m.age++ < 2) return;
+        try {
+            Object r = recorder.get(null);
+            if (r == null) {
+                waiting.clear();
+                return;
+            }
+            Object meta = metadata.get(r);
+            if (((Map<?, ?>) meta.getClass().getField("replayMarkers").get(meta)).containsKey(ticks.getInt(r))) return;
+            Class<?> type = Class.forName(ROOT + "record.ReplayMarker"), position = Class.forName(ROOT + "record.ReplayMarker$MarkerPosition");
+            r.getClass().getMethod("addMarker", type).invoke(r, type.getConstructor(int.class, position, String.class).newInstance(m.color, null, m.name));
+            waiting.poll();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            waiting.clear();
+            off(e);
+        }
+    }
+
+    boolean inReplay() {
+        if (main == null) return false;
+        try {
+            return (boolean) main.getMethod("isInReplay").invoke(null);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            off(e);
+            return false;
+        }
+    }
+
+    /** Le replay qui vient de s'ouvrir, une seule fois, ou {@code null}. */
+    UUID opened() {
+        if (main == null) return null;
+        try {
+            Object server = main.getMethod("getReplayServer").invoke(null);
+            if (server == null || server == prepared || server.getClass().getMethod("getEditorState").invoke(server) == null) return null;
+            prepared = server;
+            Object meta = server.getClass().getMethod("getMetadata").invoke(server);
+            return (UUID) meta.getClass().getField("replayIdentifier").get(meta);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            off(e);
+            return null;
+        }
+    }
+
+    /** Ajoute une scène par plan : une piste de caméra ordinaire, que l'on retouche et exporte dans Flashback. */
+    @SuppressWarnings("unchecked")
+    boolean add(List<Journal.Shot> shots) {
+        if (main == null) return false;
+        try {
+            Object state = prepared.getClass().getMethod("getEditorState").invoke(prepared);
+            Class<?> sceneType = Class.forName(ROOT + "state.EditorScene"), trackType = Class.forName(ROOT + "state.KeyframeTrack");
+            Class<?> keyType = Class.forName(ROOT + "keyframe.impl.CameraKeyframe"), cameraType = Class.forName(ROOT + "keyframe.types.CameraKeyframeType");
+            Class<? extends Enum<?>> blend = (Class<? extends Enum<?>>) Class.forName(ROOT + "keyframe.interpolation.InterpolationType");
+            Class<?> vector = Class.forName("org.joml.Vector3d");
+            var newVector = vector.getConstructor(double.class, double.class, double.class);
+            var newKey = keyType.getConstructor(vector, float.class, float.class, float.class, blend);
+            var newTrack = trackType.getConstructor(Class.forName(ROOT + "keyframe.KeyframeType"));
+            Object camera = cameraType.getField("INSTANCE").get(null), smooth = blend.getField("SMOOTH").get(null), hold = blend.getField("HOLD").get(null);
+
+            long stamp = (long) state.getClass().getMethod("acquireWrite").invoke(state);
+            try {
+                var scenes = (Collection<Object>) state.getClass().getMethod("getScenes", long.class).invoke(state, stamp);
+                for (Journal.Shot shot : shots) {
+                    Object scene = sceneType.getConstructor(String.class).newInstance(shot.name);
+                    Object track = newTrack.newInstance(camera);
+                    var keys = (Map<Integer, Object>) trackType.getField("keyframesByTick").get(track);
+                    for (OutsideShot.Key k : shot.keys) {
+                        keys.put(k.tick(), newKey.newInstance(newVector.newInstance(k.x(), k.y() - EYES, k.z()), k.yaw(), k.pitch(), 0f, k.cut() ? hold : smooth));
+                    }
+                    ((Collection<Object>) sceneType.getField("keyframeTracks").get(scene)).add(track);
+                    sceneType.getField("exportStartTicks").setInt(scene, shot.start);
+                    sceneType.getField("exportEndTicks").setInt(scene, shot.end);
+                    scenes.add(scene);
+                }
+            } finally {
+                state.getClass().getMethod("release", long.class).invoke(state, stamp);
+            }
+            state.getClass().getMethod("markDirty").invoke(state);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            off(e);
+            return false;
+        }
+    }
+}

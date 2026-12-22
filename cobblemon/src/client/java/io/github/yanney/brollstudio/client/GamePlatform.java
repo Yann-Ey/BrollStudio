@@ -37,6 +37,9 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -64,6 +67,10 @@ final class GamePlatform implements Platform {
     private final Set<Entity> hidden = new HashSet<>();
     private final List<GameActor> actors = new ArrayList<>();
     private int aimed;
+    /** Ce que le joueur regarde pendant le jeu, et le dernier Pokémon rare qu'il a vu. */
+    private Entity watched;
+    Entity star;
+    private long watchedAt;
     private boolean record;
     private CameraType oldCamera;
     private boolean oldHide, oldPause, oldVsync;
@@ -107,6 +114,35 @@ final class GamePlatform implements Platform {
     public Subject target(float partial) {
         Entity e = aimed == 0 ? null : mc.level.getEntity(aimed);
         return e == null ? null : GameActor.subject(e, partial);
+    }
+
+    @Override
+    public Subject watched() {
+        LocalPlayer p = mc.player;
+        long now = mc.level.getGameTime();
+        if (watched != null && (watched.isRemoved() || !watched.isAlive() || watched.level() != mc.level || watched.distanceTo(p) > 20 || now - watchedAt > 100)) watched = null;
+        Vec3 eye = p.getEyePosition(), look = p.getViewVector(1);
+        double best = .8;
+        for (Entity e : mc.level.getEntities(p, p.getBoundingBox().inflate(16), e -> e instanceof LivingEntity && !(e instanceof ArmorStand) && e.isAlive() && !e.isSpectator() && e != p.getVehicle())) {
+            // Le shiny d'abord, puis celui qu'on suivait déjà : l'image ne passe pas sans arrêt de l'un à l'autre.
+            double facing = e == star ? 9 : e.getBoundingBox().getCenter().subtract(eye).normalize().dot(look) + (e == watched ? .15 : 0);
+            if (facing <= best || !p.hasLineOfSight(e)) continue;
+            best = facing;
+            watched = e;
+            watchedAt = now;
+        }
+        return watched == null ? null : GameActor.subject(watched, 1);
+    }
+
+    /** Le joueur a-t-il ce Pokémon sous les yeux ? */
+    boolean sees(Entity e) {
+        LocalPlayer p = mc.player;
+        return e.distanceTo(p) < 48 && e.getBoundingBox().getCenter().subtract(p.getEyePosition()).normalize().dot(p.getViewVector(1)) > .6 && p.hasLineOfSight(e);
+    }
+
+    @Override
+    public boolean solid(int x, int z) {
+        return mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) > mc.level.getMinBuildHeight();
     }
 
     @Override
