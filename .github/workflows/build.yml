@@ -28,7 +28,8 @@ jobs:
           bad = 0
           for fr in pathlib.Path('.').glob('**/src/**/lang/fr_fr.json'):
               a, b = (set(json.loads(p.read_text('utf-8'))) for p in (fr, fr.with_name('en_us.json')))
-              for key in sorted(a ^ b):
+              # Les « .word. » traduisent les noms anglais des membres d'un modèle : ils n'existent qu'en français.
+              for key in sorted(k for k in a ^ b if '.word.' not in k):
                   print(f'::error file={fr}::{key} manque dans une des deux langues')
                   bad = 1
           sys.exit(bad)
