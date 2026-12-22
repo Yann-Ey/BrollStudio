@@ -4,10 +4,9 @@ import io.github.yanney.brollstudio.film.Director;
 import io.github.yanney.brollstudio.film.Library;
 import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.film.Shot;
-import io.github.yanney.brollstudio.obs.ObsMarkers;
+import io.github.yanney.brollstudio.moment.Moments;
 
 import java.util.List;
-import java.util.function.Consumer;
 
 /** Le mod vu de loin : réglages, bibliothèque et réalisateur. Chaque version de Minecraft en crée un seul. */
 public final class Studio {
@@ -15,12 +14,14 @@ public final class Studio {
     public final Settings settings;
     public final Library library;
     public final Director director;
+    public final Moments moments;
 
     public Studio(Platform game) {
         this.game = game;
         settings = Settings.load(game.folder().resolve("reglages.json"));
         library = new Library(game.folder());
         director = new Director(game, settings, library);
+        moments = new Moments(game, settings);
     }
 
     public void saveSettings() {
@@ -33,14 +34,5 @@ public final class Studio {
 
     public void recordTake(String role) {
         director.startTake(role);
-    }
-
-    public void mark(Consumer<String> result) {
-        ObsMarkers.mark(settings.obsPort, settings.obsPassword, key -> game.onGameThread(() -> result.accept(key)));
-    }
-
-    /** Un événement du jeu mérite un marqueur, sauf si l'option OBS est coupée. */
-    public void autoMark(boolean wanted) {
-        if (settings.obs && wanted) mark(key -> game.toast(key));
     }
 }

@@ -10,7 +10,8 @@ final class Ui {
     Canvas c;
     int mouseX, mouseY;
     private boolean clicked;
-    private boolean rightClick;
+    /** Le dernier clic était un clic droit. */
+    boolean rightClick;
     private int clickX, clickY;
     private String focus = "";
     private String typed = "";

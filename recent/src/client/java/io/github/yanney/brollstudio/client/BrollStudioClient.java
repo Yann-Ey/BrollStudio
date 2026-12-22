@@ -3,6 +3,7 @@ package io.github.yanney.brollstudio.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.yanney.brollstudio.Studio;
 import io.github.yanney.brollstudio.film.Gate;
+import io.github.yanney.brollstudio.moment.Kind;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -10,14 +11,25 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
+import net.minecraft.stats.Stats;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.resources.Identifier;
+
+import java.util.HashSet;
+import java.util.Set;
 
 public final class BrollStudioClient implements ClientModInitializer {
     public static Studio studio;
     static GamePlatform game;
 
     private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("brollstudio", "main"));
-    private static final KeyMapping MENU = key("menu", InputConstants.KEY_B), MARK = key("mark", InputConstants.UNKNOWN.getValue());
+    private static final KeyMapping MENU = key("menu", InputConstants.KEY_B), MOMENT = key("moment", InputConstants.KEY_F8), KEEP = key("keep", InputConstants.KEY_F9),
+            CUT = key("cut", InputConstants.KEY_F10);
+    /** Objets déjà fabriqués depuis l'arrivée dans ce monde. */
+    private static final Set<Item> crafted = new HashSet<>();
     private boolean dead;
 
     private static KeyMapping key(String id, int code) {
@@ -26,8 +38,7 @@ public final class BrollStudioClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        KeyMappingHelper.registerKeyMapping(MENU);
-        KeyMappingHelper.registerKeyMapping(MARK);
+        for (KeyMapping k : new KeyMapping[]{MENU, MOMENT, KEEP, CUT}) KeyMappingHelper.registerKeyMapping(k);
         game = new GamePlatform();
         studio = new Studio(game);
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
@@ -36,8 +47,10 @@ public final class BrollStudioClient implements ClientModInitializer {
             studio.director.tick();
         });
         ClientTickEvents.END_CLIENT_TICK.register(this::endTick);
+        // Le jeu ne connaît les objets déjà fabriqués que si on les demande.
+        ClientPlayConnectionEvents.JOIN.register((h, sender, mc) -> h.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.REQUEST_STATS)));
         ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> mc.execute(this::left));
-        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> studio.director.reset());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> left());
         ClientLifecycleEvents.CLIENT_STARTED.register(mc -> mc.getSoundManager().addListener((sound, set, range) -> {
             if (studio.director.wantsSounds()) game.heard(sound, range);
         }));
@@ -46,6 +59,20 @@ public final class BrollStudioClient implements ClientModInitializer {
     private void left() {
         Gate.lock(false);
         studio.director.reset();
+        studio.moments.left();
+        crafted.clear();
+        game.star = null;
+    }
+
+    /** Marque le premier objet fabriqué, puis chaque premier outil, arme, armure ou objet d'un mod : le reste ferait trop de repères. */
+    public static void crafted(ItemStack stack) {
+        var stats = Minecraft.getInstance().player.getStats();
+        boolean first = crafted.isEmpty() && BuiltInRegistries.ITEM.stream().allMatch(i -> stats.getValue(Stats.ITEM_CRAFTED, i) == 0);
+        Item item = stack.getItem();
+        if (!crafted.add(item) || stats.getValue(Stats.ITEM_CRAFTED, item) > 0) return;
+        if (first || stack.isDamageableItem() || !BuiltInRegistries.ITEM.getKey(item).getNamespace().equals("minecraft")) {
+            studio.moments.happened(Kind.CRAFT, stack.getHoverName().getString());
+        }
     }
 
     private void endTick(Minecraft mc) {
@@ -57,11 +84,14 @@ public final class BrollStudioClient implements ClientModInitializer {
                 mc.gui.setScreen(new StudioScreen(studio));
             }
         }
-        while (MARK.consumeClick()) studio.mark(key -> game.toast(key));
+        while (MOMENT.consumeClick()) studio.moments.pressed(Kind.MOMENT);
+        while (KEEP.consumeClick()) studio.moments.pressed(Kind.KEEP);
+        while (CUT.consumeClick()) studio.moments.pressed(Kind.CUT);
         // Une interface ouverte (Échap) pendant un plan se verrait à l'image : elle arrête le tournage.
         if (studio.director.filming() && mc.gui.screen() != null) studio.director.stop();
         boolean now = mc.player.isDeadOrDying();
-        if (now && !dead) studio.autoMark(studio.settings.markDeath);
+        if (now && !dead) studio.moments.happened(Kind.DEATH);
         dead = now;
+        if (!mc.isPaused()) studio.moments.tick();
     }
 }

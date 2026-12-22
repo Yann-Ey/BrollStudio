@@ -25,6 +25,12 @@ public interface Platform {
     /** Ce que le joueur visait en ouvrant le menu, ou {@code null} s'il a disparu. */
     Subject target(float partial);
 
+    /** Ce qui compte autour du joueur (un shiny, son adversaire, ce qu'il regarde), ou {@code null}. */
+    Subject watched();
+
+    /** Y a-t-il un bloc quelque part dans cette colonne ? */
+    boolean solid(int x, int z);
+
     /** Le joueur en ce moment, pour enregistrer une prise. */
     ActorFrame sample();
 

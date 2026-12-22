@@ -1,7 +1,11 @@
 package io.github.yanney.brollstudio.film;
 
+import io.github.yanney.brollstudio.moment.Kind;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Réglages gardés d'une partie à l'autre dans {@code brollstudio/reglages.json}. */
 public final class Settings {
@@ -19,10 +23,14 @@ public final class Settings {
     public double seconds = 5, speed = 1, distance = 1;
     public String role = "player";
     public String ffmpeg = "";
-    public boolean obs = false;
-    public int obsPort = 4455;
-    public String obsPassword = "";
-    public boolean markShiny = true, markLegendary = true, markCapture = true, markDeath = true;
+    /** Moments que l'on ne veut pas voir marqués. */
+    public Set<Kind> muted = new HashSet<>();
+    /** Préparer un plan extérieur dans Flashback pour les grands moments. */
+    public boolean outside = true;
+    /** Secondes filmées de dehors autour d'un moment. */
+    public int before = 30, after = 30;
+    /** Une plateforme agrandie est marquée tous les tant de blocs, après 9, 25 et 50. */
+    public int platformEvery = 100;
 
     public int width() {
         return Math.round(height * 16f / 9 / 2) * 2;
@@ -44,6 +52,11 @@ public final class Settings {
         seconds = Math.clamp(seconds, .5, 60);
         speed = Math.clamp(speed, .05, 4);
         distance = Math.clamp(distance, .3, 5);
+        before = Math.clamp(before, 0, 300);
+        after = Math.clamp(after, 0, 300);
+        platformEvery = Math.clamp(platformEvery, 50, 1000);
+        muted = muted == null ? new HashSet<>() : new HashSet<>(muted);
+        muted.remove(null);
         return this;
     }
 

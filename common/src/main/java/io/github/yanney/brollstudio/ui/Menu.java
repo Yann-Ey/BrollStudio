@@ -7,6 +7,7 @@ import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.film.Shot;
 import io.github.yanney.brollstudio.math.Vec;
+import io.github.yanney.brollstudio.moment.Kind;
 import io.github.yanney.brollstudio.scene.Scene;
 import io.github.yanney.brollstudio.scene.SceneLibrary;
 import io.github.yanney.brollstudio.ui.Ui.Look;
@@ -16,11 +17,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Le menu du studio : un stand de fête foraine avec cinq comptoirs. Dessiné pareil dans les deux versions de Minecraft. */
+/** Le menu du studio : un stand de fête foraine avec six comptoirs. Dessiné pareil dans les deux versions de Minecraft. */
 public final class Menu {
-    private enum Tab { FILM, SCENES, TAKES, QUEUE, SETTINGS }
+    private enum Tab { FILM, SCENES, TAKES, QUEUE, MOMENTS, SETTINGS }
 
-    private static final int[] HEIGHTS = {720, 1080, 1440, 2160}, RATES = {24, 30, 60, 120};
+    private static final int[] HEIGHTS = {720, 1080, 1440, 2160}, RATES = {24, 30, 60, 120}, STEPS = {50, 100, 250, 500};
     private static final double[] SPEEDS = {.1, .25, .5, 1, 2, 4};
 
     private final Studio studio;
@@ -108,6 +109,7 @@ public final class Menu {
             case SCENES -> scenes(cx, cy, cw, bottom);
             case TAKES -> takes(cx, cy, cw, bottom);
             case QUEUE -> queue(cx, cy, cw, bottom);
+            case MOMENTS -> moments(cx, cy, cw);
             case SETTINGS -> settings(cx, cy, cw, bottom);
         }
         if (!note.isEmpty()) Fair.centered(c, Fair.fit(c, note, w - 10), x + w / 2, bottom - 31, Fair.YELLOW);
@@ -265,23 +267,30 @@ public final class Menu {
         set.showSelf = check("show_self", set.showSelf, x, row, bw - 4);
         set.hideWild = check("hide_wild", set.hideWild, x + bw, row, bw - 4);
         set.showNames = check("show_names", set.showNames, x + bw * 2, row, bw - 4);
-        row += 20;
-        set.obs = check("obs", set.obs, x, row, half - 4);
-        if (set.obs) {
-            String port = ui.field("port", String.valueOf(set.obsPort), "4455", x + half, row, 46, false).replaceAll("\\D", "");
-            set.obsPort = port.isEmpty() ? 0 : Math.min(65535, Integer.parseInt(port.substring(0, Math.min(5, port.length()))));
-            set.obsPassword = ui.field("password", set.obsPassword, tr("obs.password"), x + half + 50, row, half - 54, true);
-            row += 20;
-            int mw = (w + 4) / 4;
-            set.markDeath = check("mark.death", set.markDeath, x, row, mw - 4);
-            if (studio.game.cobblemon()) {
-                set.markShiny = check("mark.shiny", set.markShiny, x + mw, row, mw - 4);
-                set.markLegendary = check("mark.legendary", set.markLegendary, x + mw * 2, row, mw - 4);
-                set.markCapture = check("mark.capture", set.markCapture, x + mw * 3, row, mw - 4);
+        if (ui.button(tr("folder"), x, bottom - 20, bw - 4, 20, Look.WOOD, false, true)) studio.game.openFolder(studio.game.folder());
+    }
+
+    /** Tout est coché d'origine : décocher un moment le rend muet. */
+    private void moments(int x, int y, int w) {
+        help("moments.help", x, y, w);
+        int row = y + 40, column = 0, mw = (w + 4) / 3;
+        for (Kind k : Kind.values()) {
+            if (!k.automatic() || k.cobblemon() && !studio.game.cobblemon()) continue;
+            if (check("mark." + k.id(), !set.muted.contains(k), x + column * mw, row, mw - 4)) set.muted.remove(k);
+            else set.muted.add(k);
+            if (++column == 3) {
+                column = 0;
+                row += 20;
             }
         }
-        if (ui.button(tr("folder"), x, bottom - 20, bw - 4, 20, Look.WOOD, false, true)) studio.game.openFolder(studio.game.folder());
-        if (set.obs && ui.button(tr("obs.test"), x + bw, bottom - 20, bw - 4, 20, Look.WOOD, false, true)) studio.mark(key -> note = studio.game.text(key));
+        // La case qui reste après le dernier moment.
+        set.platformEvery = step(STEPS, set.platformEvery, ui.stepper(tr("platform_every"), tr("blocks", set.platformEvery), x + 2 * mw, row, mw - 4));
+        row += 44;
+        set.outside = check("outside", set.outside, x, row + 10, mw - 4);
+        if (set.outside) {
+            set.before = Math.clamp(set.before + 5 * ui.stepper(tr("before"), set.before + " s", x + mw, row, mw - 4), 5, 300);
+            set.after = Math.clamp(set.after + 5 * ui.stepper(tr("after"), set.after + " s", x + mw * 2, row, mw - 4), 5, 300);
+        }
     }
 
     private boolean check(String key, boolean value, int x, int y, int w) {
