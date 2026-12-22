@@ -177,7 +177,7 @@ final class Flashback {
     /**
      * Ajoute une scène par plan : des pistes de caméra et d'angle de vue ordinaires, que l'on retouche et exporte dans Flashback.
      *
-     * @param unnamed joueur dont le pseudo est caché, ou {@code null}
+     * @param unnamed joueur dont le pseudo est caché, comme tous les autres noms, ou {@code null} pour les garder
      */
     @SuppressWarnings("unchecked")
     boolean add(List<Journal.Shot> shots, UUID unnamed) {
@@ -232,7 +232,12 @@ final class Flashback {
             } finally {
                 state.getClass().getMethod("release", long.class).invoke(state, stamp);
             }
-            if (unnamed != null) ((Collection<Object>) state.getClass().getField("hideNametags").get(state)).add(unnamed);
+            if (unnamed != null) {
+                ((Collection<Object>) state.getClass().getField("hideNametags").get(state)).add(unnamed);
+                // Les dresseurs et les Pokémon ont aussi leur nom au-dessus de la tête.
+                Object visuals = state.getClass().getField("replayVisuals").get(state);
+                visuals.getClass().getField("renderNametags").setBoolean(visuals, false);
+            }
             state.getClass().getMethod("markDirty").invoke(state);
             return true;
         } catch (ReflectiveOperationException | RuntimeException e) {
