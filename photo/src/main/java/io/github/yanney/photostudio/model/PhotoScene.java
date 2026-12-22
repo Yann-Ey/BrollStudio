@@ -70,6 +70,7 @@ public final class PhotoScene {
                 f.limbs.values().removeIf(java.util.Objects::isNull);
                 if (f.stance == null) f.stance = "";
                 if (f.action == null) f.action = "";
+                if (f.cape == null) f.cape = "";
                 if (!(f.scale > 0)) f.scale = 1;
                 f.count = Math.clamp(f.count, 1, Figure.MOST);
                 String[] gear = new String[Figure.GEAR];

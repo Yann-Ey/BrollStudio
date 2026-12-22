@@ -8,8 +8,10 @@ import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Poses;
 import net.minecraft.client.Camera;
+import net.minecraft.client.model.ElytraModel;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.joml.Matrix4f;
@@ -93,8 +95,35 @@ public final class Hooks {
         pose.mulPose(Axis.XP.rotationDegrees(f.leanForward));
         // La taille d'une créature passe par le jeu ; un bateau ou un bloc n'a pas ce réglage.
         if (still) pose.scale(f.scale, f.scale, f.scale);
-        if (prop) stage().props.draw(f, pose, buffers, light);
+        if (prop) stage().props.draw(f, pose, veil(e, buffers), light);
         else pose.mulPose(Axis.YP.rotationDegrees(yaw));
+    }
+
+    /** Couleur et transparence du personnage. */
+    public static MultiBufferSource veil(Entity e, MultiBufferSource buffers) {
+        Figure f = figure(e);
+        if (f == null) return buffers;
+        // Images, particules et modèles se teignent eux-mêmes.
+        int tint = f.dyesItself() ? 0xFFFFFF : f.tint;
+        return tint == 0xFFFFFF && f.opacity >= 1 ? buffers : new Veil(buffers, tint, f.opacity);
+    }
+
+    public static float flash(Entity e, float white) {
+        Figure f = figure(e);
+        return f == null || f.flash == 0 ? white : f.flash;
+    }
+
+    /** Pliées, à moitié ou grandes ouvertes, comme en vol. */
+    public static void wings(LivingEntity e, ElytraModel<?> model) {
+        Figure f = figure(e);
+        if (f == null) return;
+        float crouch = e.isCrouching() ? 1 : 0;
+        float forward = Mth.lerp(f.wings, .262f + crouch * .436f, .349f), side = Mth.lerp(f.wings, -.262f - crouch * .524f, -(float) Math.PI / 2);
+        model.leftWing.xRot = model.rightWing.xRot = forward;
+        model.leftWing.zRot = side;
+        model.rightWing.zRot = -side;
+        model.leftWing.yRot = crouch * .087f;
+        model.rightWing.yRot = -crouch * .087f;
     }
 
     public static boolean glowing(Entity e) {

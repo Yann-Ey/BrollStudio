@@ -26,6 +26,7 @@ import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
@@ -40,6 +41,8 @@ final class Cast {
     private static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
     /** Laisse finir de taper un pseudo ou une espèce avant de changer de personnage. */
     private static final long PATIENCE = 400;
+    /** Les états « utilise un objet » et « de la main gauche », tels que le jeu les range. */
+    private static final int USING = 1, OFF_HAND = 2;
     /** Loin des numéros du mod B-roll, qui commencent plus haut. */
     private static int nextId = -7_000_000;
 
@@ -234,6 +237,7 @@ final class Cast {
         // Le jeu recule la marche selon l'avancée dans le tick : sans le compenser, elle tremblerait dans un clip.
         walk.photostudio$position(f.alive ? e.tickCount * f.stride : stage.filming() ? (ticks + 1 - (ticks - (int) ticks)) * f.stride : ticks);
         if (e instanceof Mob m && m.isBaby() != f.baby) m.setBaby(f.baby);
+        e.hurtTime = f.hurt ? 5 : 0;
         for (int i = 0; i < SLOTS.length; i++) equip(p, f, i);
         if (e instanceof PokemonEntity pokemon) {
             PoseType pose = PoseType.STAND;
@@ -245,7 +249,31 @@ final class Cast {
             return;
         }
         e.setPose("CROUCHING".equals(f.stance) ? Pose.CROUCHING : Pose.STANDING);
-        if (e instanceof FigurePlayer player) player.using(f.using && !(player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()));
+        use(e, f);
+        if (e instanceof Mob m) m.setAggressive(f.using);
+        if (e instanceof FigurePlayer player) {
+            boolean none = f.cape.equals(Figure.NO_CAPE);
+            var cape = f.cape.isEmpty() || none ? null : stage.props.picture(Props.CAPES, f.cape);
+            // Une image illisible ne fait pas perdre la cape du compte.
+            player.cape(cape == null && !none, cape == null ? null : cape.id());
+            player.wind(f.capeLift, f.capeSway);
+        }
+    }
+
+    /** Arc bandé, bouclier levé : le jeu lit cet état pour placer les bras et choisir l'image de l'arc. */
+    private static void use(LivingEntity e, Figure f) {
+        boolean left = e.getMainHandItem().isEmpty();
+        ItemStack held = left ? e.getOffhandItem() : e.getMainHandItem();
+        boolean on = f.using && held.getUseDuration(e) > 0;
+        // Le jeu retient l'objet au moment où l'état change : un nouvel objet demande de recommencer.
+        if (e.isUsingItem() && (!on || e.getUseItem() != held)) e.setLivingEntityFlag(USING, false);
+        if (!on) return;
+        if (!e.isUsingItem()) {
+            e.setLivingEntityFlag(OFF_HAND, left);
+            e.setLivingEntityFlag(USING, true);
+        }
+        int full = held.getItem() instanceof CrossbowItem ? CrossbowItem.getChargeDuration(held, e) : 20;
+        e.useItemRemaining = held.getUseDuration(e) - Math.round(f.draw * full);
     }
 
     private void equip(Puppet p, Figure f, int slot) {

@@ -77,6 +77,7 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 - **Ajouter** : joueurs (pseudo et skin au choix), Pokémon, mobs, blocs, objets, particules, constructions, images, modèles Blockbench.
 - **Placer** : des flèches pour bouger, des anneaux pour tourner, un carré pour agrandir (touche **G** pour changer), sur les axes du monde ou du personnage, avec ou sans crans.
 - **Poser** : chaque membre se tire à la souris, coudes et genoux compris, et sa largeur, sa longueur et son épaisseur se règlent. Il y a des poses prêtes et des poses gardées. Un Pokémon peut être figé à n'importe quel instant d'une attaque ou d'un cri.
+- **Qui** : pseudo, skin, cape et vent dans la cape, élytres ouvertes, équipement avec ornements et teintures, arc plus ou moins tendu. N'importe quel personnage ou bloc peut changer de couleur, devenir transparent ou se réduire à une silhouette.
 - **Foule** : une ligne, une grille ou un cercle de copies d'un personnage.
 - **Vues** et **Monde** : cadrages gardés, angle de vue, heure, météo.
 - **Photo** : jusqu'en 4K, une série pour chaque vue, heure et rendu cochés. Chaque série contient l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, la profondeur ou l'image sans ciel.
@@ -93,6 +94,7 @@ Tout est dans le dossier `photostudio` du jeu :
 | `scenes`, `personnages` | Ce que le studio garde |
 | `modeles` | `.bbmodel`, ou `.geo.json` avec sa texture `.png` du même nom |
 | `constructions` | `.schem`, `.litematic`, `.nbt` |
+| `skins`, `capes` | Skins en 64x64 et capes en 64x32, au format `.png` |
 | `images`, `guides` | Images à poser dans la scène, et gabarits de cadrage |
 
 Un modèle, une construction ou une image se glisse aussi directement dans la fenêtre.

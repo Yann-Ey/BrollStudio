@@ -10,6 +10,7 @@ import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Framing;
 import io.github.yanney.photostudio.model.Gizmo;
 import io.github.yanney.photostudio.model.Limb;
+import io.github.yanney.photostudio.model.ItemText;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
@@ -26,7 +27,7 @@ public final class Editor {
     /** Temps laissé pour lire un message, en millisecondes. */
     private static final long NOTICE = 7000;
     private static final int LEFT = 104, RIGHT = 158, ROW = 17;
-    private static final String SHINE = "[enchantment_glint_override=true]";
+    private static final String SHINE = "enchantment_glint_override";
     private static final String[] GEAR = {"main", "off", "feet", "legs", "chest", "head"};
 
     private final Studio studio;
@@ -326,28 +327,55 @@ public final class Editor {
         f.x = nudge(c, "x", x, w, f.x);
         f.y = nudge(c, "y", x, w, f.y);
         f.z = nudge(c, "z", x, w, f.z);
-        f.bright = toggle(c, t("bright"), x, w, f.bright);
-        boolean tinted = f.isModel() || f.kind().equals(Figure.IMAGE) || f.kind().equals(Figure.PARTICLE);
         if (f.kind().equals(Figure.IMAGE)) f.facing = toggle(c, t("facing"), x, w, f.facing);
         if (f.kind().equals(Figure.PARTICLE)) {
             f.count = Math.round(slider(c, "count", t("count"), x, w, f.count, 1, Figure.MOST, 1, null));
             f.spread = slider(c, "spread", t("spread"), x, w, f.spread, 0, 8, 1, number(f.spread));
         }
-        if (tinted) {
-            int at = Dyes.index(f.tint), step = step(c, t("tint"), at < 0 ? "#" + Dyes.hex(f.tint) : studio.game.text(Dyes.key(at)), x, w);
-            if (step != 0) f.tint = Dyes.color(at + step);
-            tint = field("tint", ui.focused("tint") && tint != null ? tint : Dyes.hex(f.tint), "FFFFFF", x, w);
-            f.tint = Dyes.parse(tint, f.tint);
-        }
-        if (studio.game.opens(f)) f.open = slider(c, "open", t("open"), x, w, f.open, 0, 1, 0, Math.round(f.open * 100) + " %");
+        if (studio.game.opens(f)) f.open = percent(c, "open", x, w, f.open, 0, 0);
+    }
+
+    private void look(Canvas c, Figure f, int x, int w) {
+        title(c, t("look"), x, w);
+        int at = Dyes.index(f.tint), step = step(c, t("tint"), at < 0 ? "#" + Dyes.hex(f.tint) : studio.game.text(Dyes.key(at)), x, w);
+        if (step != 0) f.tint = Dyes.color(at + step);
+        tint = field("tint", ui.focused("tint") && tint != null ? tint : Dyes.hex(f.tint), "FFFFFF", x, w);
+        f.tint = Dyes.parse(tint, f.tint);
+        f.opacity = percent(c, "opacity", x, w, f.opacity, 0, 1);
+        f.bright = toggle(c, t("bright"), x, w, f.bright);
         int glow = step(c, t("glow"), f.glow == 0 ? t("glow.none") : studio.game.text(Dyes.key(f.glow - 1)), x, w);
         if (glow != 0) f.glow = Math.floorMod(f.glow + glow, Dyes.COUNT + 1);
+        if (f.isBody()) {
+            f.hurt = toggle(c, t("hurt"), x, w, f.hurt);
+            // Le jeu ne montre pas les deux à la fois : le rouge passe devant.
+            if (!f.hurt) f.flash = percent(c, "flash", x, w, f.flash, 0, 0);
+        }
         if (!f.isProp()) {
-            f.shadeless = !toggle(c, t("shadow"), x, w, !f.shadeless);
             f.burning = toggle(c, t("burning"), x, w, f.burning);
+            f.shadeless = !toggle(c, t("shadow"), x, w, !f.shadeless);
         }
         if (f.isBody()) f.named = toggle(c, t("named"), x, w, f.named);
         if (f.isMob()) f.baby = toggle(c, t("baby"), x, w, f.baby);
+    }
+
+    private void cape(Canvas c, Figure f, int x, int w) {
+        title(c, t("cape"), x, w);
+        List<String> capes = new java.util.ArrayList<>(List.of("", Figure.NO_CAPE));
+        capes.addAll(studio.game.files("capes"));
+        String shown = f.cape.isEmpty() ? t("cape.own") : f.cape.equals(Figure.NO_CAPE) ? t("cape.none") : f.cape.replaceFirst("\\.[^.]*$", "");
+        int step = step(c, null, shown, x, w);
+        if (step != 0) f.cape = capes.get(Math.floorMod(capes.indexOf(f.cape) + step, capes.size()));
+        if (action(t("cape.folder"), x, w)) studio.game.openFolder(studio.folder.resolve("capes"));
+        if (f.gear[4].contains("elytra")) {
+            f.wings = percent(c, "wings", x, w, f.wings, 0, 0);
+        } else if (!f.cape.equals(Figure.NO_CAPE)) {
+            f.capeLift = percent(c, "cape.lift", x, w, f.capeLift, 0, 0);
+            f.capeSway = percent(c, "cape.sway", x, w, f.capeSway, -1, 0);
+        }
+    }
+
+    private float percent(Canvas c, String key, int x, int w, float value, float min, float start) {
+        return slider(c, key, t(key), x, w, value, min, 1, start, Math.round(value * 100) + " %");
     }
 
     private double nudge(Canvas c, String axis, int x, int w, double value) {
@@ -476,6 +504,8 @@ public final class Editor {
             if (step != 0) f.role = studio.game.withTrait(f.role, trait.name(), trait.values().get(Math.floorMod(trait.values().indexOf(trait.value()) + step, trait.values().size())));
         }
         if (f.isBody()) gear(c, f, x, w);
+        if (f.isPlayer()) cape(c, f, x, w);
+        look(c, f, x, w);
         title(c, t("cast.mine"), x, w);
         castName = field("cast", castName, t("name"), x, w);
         if (action(t("cast.save"), x, w)) studio.saveCast(castName);
@@ -489,12 +519,18 @@ public final class Editor {
             f.gear[i] = field("gear" + i, f.gear[i], t("gear." + GEAR[i]), x, w);
             if (ui.focused("gear" + i)) suggestions(studio.game.suggestItem(f.gear[i]), x, w, s -> f.gear[slot] = s, s -> s);
             if (f.gear[i].isBlank() || f.isPokemon()) continue;
-            boolean shine = f.gear[i].endsWith(SHINE), wanted = toggle(c, t("enchanted"), x + 8, w - 8, shine);
-            // Un objet qui a déjà ses propres données garde les siennes.
-            if (wanted && !shine && !f.gear[i].contains("[")) f.gear[i] = f.gear[i].trim() + SHINE;
-            if (!wanted && shine) f.gear[i] = f.gear[i].substring(0, f.gear[i].length() - SHINE.length());
+            ItemText item = new ItemText(f.gear[i]);
+            boolean shine = item.get(SHINE).equals("true"), wanted = toggle(c, t("enchanted"), x + 8, w - 8, shine);
+            if (wanted != shine) f.gear[i] = item.with(SHINE, wanted ? "true" : "").toString();
+            for (Game.Trait trait : studio.game.gearTraits(f.gear[i])) {
+                String shown = trait.value().isEmpty() ? t("gear.none") : studio.game.gearValue(trait.name(), trait.value());
+                int step = step(c, null, t("gear." + trait.name()) + " : " + shown, x + 8, w - 8);
+                if (step != 0) f.gear[i] = studio.game.withGear(f.gear[i], trait.name(), trait.values().get(Math.floorMod(trait.values().indexOf(trait.value()) + step, trait.values().size())));
+            }
         }
-        if (f.isPlayer()) f.using = toggle(c, t("using"), x, w, f.using);
+        if (f.isPokemon()) return;
+        f.using = toggle(c, t(f.isPlayer() ? "using" : "attacking"), x, w, f.using);
+        if (f.using && (f.gear[0].contains("bow") || f.gear[1].contains("bow"))) f.draw = percent(c, "draw", x, w, f.draw, 0, 1);
     }
 
     private void suggestions(List<String> found, int x, int w, Consumer<String> use, java.util.function.UnaryOperator<String> name) {

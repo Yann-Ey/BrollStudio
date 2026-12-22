@@ -47,6 +47,15 @@ public interface Game {
     /** Le même bloc avec un autre réglage. */
     String withTrait(String role, String name, String value);
 
+    /** Ce qui se règle sur un objet porté : motif d'armure, teinture, arbalète chargée. */
+    List<Trait> gearTraits(String item);
+
+    /** Le même objet avec un autre réglage, vide pour l'enlever. */
+    String withGear(String item, String name, String value);
+
+    /** Le nom affiché d'un de ces réglages. */
+    String gearValue(String name, String value);
+
     /** Vrai pour ce qui a un couvercle ou un faisceau à ouvrir. */
     boolean opens(Figure f);
 

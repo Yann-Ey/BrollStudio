@@ -13,7 +13,6 @@ import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.level.block.entity.SkullBlockEntity;
 
@@ -27,6 +26,8 @@ import java.util.concurrent.CompletableFuture;
 /** Un joueur de la scène, avec le skin du pseudo demandé ou d'un fichier. */
 final class FigurePlayer extends RemotePlayer {
     private volatile PlayerSkin skin;
+    private boolean ownCape = true;
+    private ResourceLocation cape;
 
     FigurePlayer(ClientLevel level, Costume costume) {
         super(level, new GameProfile(UUID.randomUUID(), costume.pseudo().isEmpty() ? Minecraft.getInstance().player.getScoreboardName() : costume.pseudo()));
@@ -65,19 +66,25 @@ final class FigurePlayer extends RemotePlayer {
         }
     }
 
-    /** Arc bandé, bouclier levé : le jeu lit cet état pour placer les bras. */
-    void using(boolean on) {
-        if (on == isUsingItem()) return;
-        InteractionHand hand = getMainHandItem().isEmpty() ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-        setLivingEntityFlag(LIVING_ENTITY_FLAG_IS_USING, on);
-        setLivingEntityFlag(LIVING_ENTITY_FLAG_OFF_HAND, on && hand == InteractionHand.OFF_HAND);
-        if (on) startUsingItem(hand);
-        else stopUsingItem();
+    /** @param own vrai pour garder la cape du compte @param texture {@code null} pour n'en porter aucune */
+    void cape(boolean own, ResourceLocation texture) {
+        ownCape = own;
+        cape = texture;
+    }
+
+    /** Le jeu penche la cape selon le retard qu'elle a sur le joueur : on choisit ce retard. */
+    void wind(float lift, float sway) {
+        double turn = Math.toRadians(yBodyRot), side = Math.sin(turn), back = -Math.cos(turn), away = lift * 1.5, across = sway * .2;
+        xCloak = xCloakO = getX() + away * side + across * back;
+        yCloak = yCloakO = getY();
+        zCloak = zCloakO = getZ() + away * back - across * side;
+        bob = oBob = 0;
     }
 
     @Override
     public PlayerSkin getSkin() {
-        return skin == null ? super.getSkin() : skin;
+        PlayerSkin s = skin == null ? super.getSkin() : skin;
+        return ownCape ? s : new PlayerSkin(s.texture(), s.textureUrl(), cape, cape, s.model(), s.secure());
     }
 
     @Override

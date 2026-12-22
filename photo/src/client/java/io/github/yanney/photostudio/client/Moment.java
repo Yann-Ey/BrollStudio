@@ -81,6 +81,8 @@ final class Moment {
         f.baby = e.isBaby() && !(e instanceof PokemonEntity);
         f.burning = e.isOnFire();
         f.using = e.isUsingItem();
+        f.draw = e.isUsingItem() ? Math.min(1, e.getTicksUsingItem() / 20f) : 1;
+        f.hurt = e.hurtTime > 0;
         if (e instanceof PokemonEntity p) {
             PoseType pose = p.getEntityData().get(PokemonEntity.getPOSE_TYPE());
             f.stance = pose == PoseType.STAND ? "" : pose.name();

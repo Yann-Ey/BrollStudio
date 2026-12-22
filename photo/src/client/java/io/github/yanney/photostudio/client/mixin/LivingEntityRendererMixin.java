@@ -1,5 +1,6 @@
 package io.github.yanney.photostudio.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.yanney.photostudio.client.Hooks;
 import net.minecraft.client.model.EntityModel;
@@ -23,6 +24,11 @@ abstract class LivingEntityRendererMixin {
     @Inject(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;setupAnim(Lnet/minecraft/world/entity/Entity;FFFFF)V", shift = At.Shift.AFTER))
     private void photostudio$pose(LivingEntity entity, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
         Hooks.pose(entity, model, pose);
+    }
+
+    @ModifyExpressionValue(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;getWhiteOverlayProgress(Lnet/minecraft/world/entity/LivingEntity;F)F"))
+    private float photostudio$flash(float white, LivingEntity entity) {
+        return Hooks.flash(entity, white);
     }
 
     /** Le même modèle sert à tous les autres : il faut le rendre comme on l'a pris. */
