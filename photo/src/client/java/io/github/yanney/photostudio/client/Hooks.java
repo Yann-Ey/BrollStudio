@@ -132,6 +132,10 @@ public final class Hooks {
         posed = null;
     }
 
+    public static void elbow(LivingEntity e, boolean left, PoseStack pose) {
+        if (posed != null && figure(e) != null) posed.elbow(left ? Poses.LEFT_ARM : Poses.RIGHT_ARM, pose);
+    }
+
     public static void item(LivingEntity e, boolean left, PoseStack pose) {
         Figure f = figure(e);
         if (f == null) return;

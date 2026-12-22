@@ -5,8 +5,10 @@ import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.model.Crowd;
 import io.github.yanney.photostudio.model.Dyes;
+import io.github.yanney.photostudio.model.Elbow;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Framing;
+import io.github.yanney.photostudio.model.Gizmo;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
@@ -20,7 +22,7 @@ import java.util.function.Consumer;
 public final class Editor {
     private enum Tab { PLACE, POSE, OUTFIT, CROWD, CAMERA, WORLD, PHOTO, SCENES, HELP }
 
-    private static final int HELP = 6;
+    private static final int HELP = 7;
     /** Temps laissé pour lire un message, en millisecondes. */
     private static final long NOTICE = 7000;
     private static final int LEFT = 104, RIGHT = 158, ROW = 17;
@@ -123,6 +125,24 @@ public final class Editor {
 
     public boolean posing() {
         return tab == Tab.POSE && panels;
+    }
+
+    /** Vrai quand les poignées du personnage entier se montrent. */
+    public boolean placing() {
+        return tab == Tab.PLACE && panels;
+    }
+
+    /** Vrai si la souris est sur un panneau. */
+    public boolean over(double x, int width) {
+        return panels && (x < LEFT + 6 || x >= width - RIGHT - 6);
+    }
+
+    /** Déplacer, tourner, agrandir, puis de nouveau déplacer. */
+    public void nextTool() {
+        PhotoSettings o = studio.settings;
+        Gizmo.Tool[] all = Gizmo.Tool.values();
+        if (tab == Tab.POSE) o.limbTool = all[(o.limbTool.ordinal() + 1) % all.length];
+        else o.tool = all[(o.tool.ordinal() + 1) % all.length];
     }
 
     /** Ouvre l'onglet des membres, par exemple après un double clic sur un personnage. */
@@ -260,7 +280,37 @@ public final class Editor {
 
     // Onglets
 
+    private Gizmo.Tool tools(Gizmo.Tool now, int x, int w) {
+        if (!room()) return now;
+        Gizmo.Tool[] all = Gizmo.Tool.values();
+        int third = (w - 4) / all.length;
+        for (int i = 0; i < all.length; i++) {
+            if (ui.button(t("tool." + all[i].name().toLowerCase(Locale.ROOT)), x + i * third, y - ROW, third - 1, 16, Ui.Look.TAB, now == all[i], true)) now = all[i];
+        }
+        return now;
+    }
+
+    private static final float[] MOVES = {.0625f, .125f, .25f, .5f, 1}, TURNS = {1, 5, 15, 22.5f, 45, 90};
+
+    private static float next(float[] all, float now, int step) {
+        int at = 0;
+        for (int i = 0; i < all.length; i++) if (Math.abs(all[i] - now) < Math.abs(all[at] - now)) at = i;
+        return all[Math.floorMod(at + step, all.length)];
+    }
+
+    private void snaps(Canvas c, int x, int w, boolean blocks) {
+        PhotoSettings o = studio.settings;
+        o.snap = toggle(c, t("snap"), x, w, o.snap);
+        if (!o.snap) return;
+        if (blocks) o.snapMove = next(MOVES, o.snapMove, step(c, t("snap.move"), t("readout.blocks", number(o.snapMove)), x, w));
+        o.snapTurn = next(TURNS, o.snapTurn, step(c, t("snap.turn"), (o.snapTurn == (int) o.snapTurn ? String.valueOf((int) o.snapTurn) : String.valueOf(o.snapTurn)) + "°", x, w));
+    }
+
     private void place(Canvas c, Figure f, int x, int w) {
+        PhotoSettings o = studio.settings;
+        o.tool = tools(o.tool, x, w);
+        if (o.tool == Gizmo.Tool.MOVE) o.ownAxes = toggle(c, t("own.axes"), x, w, o.ownAxes);
+        snaps(c, x, w, true);
         if (action(t("face"), x, w)) studio.game.lookAtCamera(f, false);
         if (f.isBody() && action(t("face.head"), x, w)) studio.game.lookAtCamera(f, true);
         if (action(t("ground"), x, w)) studio.game.toGround(f);
@@ -356,12 +406,21 @@ public final class Editor {
         studio.part = parts.get(at).key();
         int step = step(c, null, parts.get(at).name(), x, w);
         if (step != 0) studio.part = parts.get(Math.floorMod(at + step, parts.size())).key();
+        studio.settings.limbTool = tools(studio.settings.limbTool, x, w);
+        snaps(c, x, w, false);
         Limb limb = f.limb(studio.part);
         String id = "limb." + studio.part + ".";
         limb.rx = slider(c, id + "rx", t("limb.rx"), x, w, limb.rx, -180, 180, 0, null);
         limb.rz = slider(c, id + "rz", t("limb.rz"), x, w, limb.rz, -180, 180, 0, null);
         limb.ry = slider(c, id + "ry", t("limb.ry"), x, w, limb.ry, -180, 180, 0, null);
+        if (parts.stream().anyMatch(p -> p.folds() && p.key().equals(studio.part))) {
+            limb.bend = slider(c, id + "bend", t(Poses.isLeg(studio.part) ? "limb.knee" : "limb.elbow"), x, w, limb.bend, 0, Elbow.MOST, 0, null);
+            if (limb.bend > 0) limb.bendTo = slider(c, id + "bendTo", t("limb.bend.to"), x, w, limb.bendTo, -180, 180, 0, null);
+        }
         limb.scale = slider(c, id + "scale", t("scale"), x, w, limb.scale, .1f, 4, 1, "x" + number(limb.scale));
+        limb.sx = slider(c, id + "sx", t("limb.sx"), x, w, limb.sx, .1f, 4, 1, "x" + number(limb.sx));
+        limb.sy = slider(c, id + "sy", t("limb.sy"), x, w, limb.sy, .1f, 4, 1, "x" + number(limb.sy));
+        limb.sz = slider(c, id + "sz", t("limb.sz"), x, w, limb.sz, .1f, 4, 1, "x" + number(limb.sz));
         limb.px = slider(c, id + "px", t("limb.px"), x, w, limb.px, -24, 24, 0, number(limb.px));
         limb.py = slider(c, id + "py", t("limb.py"), x, w, limb.py, -24, 24, 0, number(limb.py));
         limb.pz = slider(c, id + "pz", t("limb.pz"), x, w, limb.pz, -24, 24, 0, number(limb.pz));

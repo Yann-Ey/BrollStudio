@@ -209,7 +209,7 @@ final class Stage implements Game {
     // Membres
 
     void remember(Figure f, Limbs limbs, PoseStack pose) {
-        if (!aside) spots.put(f.id, limbs.spots(pose));
+        if (!aside) spots.put(f.id, limbs.spots(f, pose));
     }
 
     /** @return une liste à remplir, ou {@code null} si ce dessin n'est pas celui de l'écran */
@@ -227,13 +227,14 @@ final class Stage implements Game {
     @Override
     public List<Part> parts(Figure f) {
         List<Part> all = new ArrayList<>();
-        boolean human = false;
+        // Seuls les modèles à forme humaine de Minecraft ont besoin d'un coude ajouté : ceux de Cobblemon ont déjà le leur.
+        boolean human = spots(f).stream().anyMatch(s -> s.key().equals(Poses.UPPER));
         for (Limbs.Spot s : spots(f)) {
-            human |= s.key().equals(Poses.UPPER);
-            all.add(new Part(s.key(), name(s.key())));
+            if (s.key().endsWith(Poses.LOW)) continue;
+            all.add(new Part(s.key(), name(s.key()), human && Poses.folds(s.key())));
         }
-        if (human && !f.gear[0].isBlank()) all.add(new Part(Poses.RIGHT_ITEM, text("photostudio.limb.right_item")));
-        if (human && !f.gear[1].isBlank()) all.add(new Part(Poses.LEFT_ITEM, text("photostudio.limb.left_item")));
+        if (human && !f.gear[0].isBlank()) all.add(new Part(Poses.RIGHT_ITEM, text("photostudio.limb.right_item"), false));
+        if (human && !f.gear[1].isBlank()) all.add(new Part(Poses.LEFT_ITEM, text("photostudio.limb.left_item"), false));
         return all;
     }
 

@@ -38,6 +38,14 @@ public final class PhotoSettings {
     public int clipRate = 60;
     public boolean clipTurn;
 
+    /** Les poignées à tirer, pour un personnage entier et pour un membre. */
+    public Gizmo.Tool tool = Gizmo.Tool.MOVE, limbTool = Gizmo.Tool.TURN;
+    /** Suivre les axes du personnage au lieu de ceux du monde. */
+    public boolean ownAxes;
+    /** Avancer par crans : en blocs, et en degrés. */
+    public boolean snap;
+    public float snapMove = .25f, snapTurn = 15;
+
     public int width() {
         return SIZES[Math.floorMod(size, SIZES.length)][0];
     }
@@ -58,6 +66,10 @@ public final class PhotoSettings {
             if (s.hours == null) s.hours = "";
             if (s.fovs == null) s.fovs = "";
             if (s.guide == null) s.guide = "";
+            if (s.tool == null) s.tool = Gizmo.Tool.MOVE;
+            if (s.limbTool == null) s.limbTool = Gizmo.Tool.TURN;
+            if (!(s.snapMove > 0)) s.snapMove = .25f;
+            if (!(s.snapTurn > 0)) s.snapTurn = 15;
             s.clip = s.clip >= .5f ? Math.min(20, s.clip) : 3;
             s.clipRate = s.clipRate == 30 ? 30 : 60;
             s.settle = Math.max(1, Math.min(400, s.settle));

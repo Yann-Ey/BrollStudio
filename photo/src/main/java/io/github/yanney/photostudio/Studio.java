@@ -101,6 +101,20 @@ public final class Studio {
         }
     }
 
+    /** Fait tourner les autres personnages choisis autour du principal : un groupe garde sa forme. */
+    public void orbit(float degrees) {
+        Figure main = figure();
+        if (main == null) return;
+        double r = Math.toRadians(degrees), cos = Math.cos(r), sin = Math.sin(r);
+        for (int id : also) {
+            Figure f = scene.find(id);
+            if (f == null) continue;
+            double dx = f.x - main.x, dz = f.z - main.z;
+            f.x = main.x + dx * cos - dz * sin;
+            f.z = main.z + dx * sin + dz * cos;
+        }
+    }
+
     /** La scène sans sa caméra : annuler ne doit pas déplacer la vue. */
     private String state() {
         PhotoScene.Shot camera = scene.camera;

@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.client;
 import com.cobblemon.mod.common.client.render.models.blockbench.PosableEntityModel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.yanney.photostudio.client.mixin.AgeableListModelInvoker;
+import io.github.yanney.photostudio.model.Elbow;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.Poses;
@@ -54,8 +55,11 @@ final class Limbs {
     private final Map<String, Vector3f> before = new LinkedHashMap<>();
     private Quaternionf bent = new Quaternionf();
     private ModelPart root;
+    /** Cobblemon descend son modèle de 24 pixels, juste avant de le dessiner. */
+    private final boolean lowered;
 
     Limbs(EntityModel<?> model) {
+        lowered = model instanceof PosableEntityModel<?>;
         human = model instanceof HumanoidModel<?> h ? h : null;
         if (human != null) {
             parts.put(Poses.HEAD, human.head);
@@ -83,6 +87,8 @@ final class Limbs {
 
     private void collect(ModelPart part, String path) {
         part.children.forEach((name, child) -> {
+            // Cobblemon met à part les volumes tournés sur eux-mêmes : ce ne sont pas des membres.
+            if (name.startsWith("%")) return;
             String key = path.isEmpty() ? name : path + "/" + name;
             // Une branche sans aucun volume (point d'accroche, bout d'os) n'a rien à montrer.
             if (solid(child)) parts.put(key, child);
@@ -120,7 +126,34 @@ final class Limbs {
             follow(p.leftPants, p.leftLeg);
             follow(p.rightPants, p.rightLeg);
             follow(p.jacket, p.body);
+            fold(f, Poses.LEFT_ARM, p.leftSleeve);
+            fold(f, Poses.RIGHT_ARM, p.rightSleeve);
+            fold(f, Poses.LEFT_LEG, p.leftPants);
+            fold(f, Poses.RIGHT_LEG, p.rightPants);
+        } else {
+            for (String part : List.of(Poses.LEFT_ARM, Poses.RIGHT_ARM, Poses.LEFT_LEG, Poses.RIGHT_LEG)) fold(f, part, null);
         }
+    }
+
+    /** La manche est dessinée avec le bras : pliée à part, un autre mod pourrait la redessiner toute droite. */
+    private void fold(Figure f, String key, ModelPart clothes) {
+        Limb l = f.limbs.get(key);
+        ModelPart part = parts.get(key);
+        if (l == null || l.bend == 0 || part.cubes.isEmpty()) return;
+        ((Folding) (Object) part).photostudio$fold(elbow(key, part, l), clothes);
+        if (clothes != null) clothes.visible = false;
+    }
+
+    private static Elbow elbow(String key, ModelPart part, Limb l) {
+        ModelPart.Cube c = part.cubes.getFirst();
+        return Elbow.of((c.minX + c.maxX) / 2, (c.minY + c.maxY) / 2, (c.minZ + c.maxZ) / 2, l.bend, l.bendTo, Poses.isLeg(key));
+    }
+
+    /** Amène un objet tenu au bout du bras plié. */
+    void elbow(String key, PoseStack pose) {
+        ModelPart part = parts.get(key);
+        Elbow e = part == null ? null : ((Folding) (Object) part).photostudio$elbow();
+        if (e != null) pose.mulPose(e.matrix());
     }
 
     private static void add(ModelPart part, Limb l) {
@@ -130,10 +163,14 @@ final class Limbs {
         part.x += l.px;
         part.y += l.py;
         part.z += l.pz;
-        part.xScale *= l.scale;
-        part.yScale *= l.scale;
-        part.zScale *= l.scale;
+        size(part, l);
         if (l.hidden) part.visible = false;
+    }
+
+    private static void size(ModelPart part, Limb l) {
+        part.xScale *= l.scale * l.sx;
+        part.yScale *= l.scale * l.sy;
+        part.zScale *= l.scale * l.sz;
     }
 
     private static void follow(ModelPart clothes, ModelPart part) {
@@ -146,13 +183,11 @@ final class Limbs {
         Quaternionf turn = new Quaternionf().rotationZYX((float) Math.toRadians(l.rz), (float) Math.toRadians(l.ry), (float) Math.toRadians(l.rx));
         bent = turn;
         for (ModelPart part : upperBody()) {
-            Vector3f at = turn.transform(new Vector3f(part.x, part.y - HIPS, part.z).mul(l.scale));
+            Vector3f at = turn.transform(new Vector3f(part.x, part.y - HIPS, part.z).mul(l.scale * l.sx, l.scale * l.sy, l.scale * l.sz));
             part.setPos(at.x + l.px, at.y + HIPS + l.py, at.z + l.pz);
             Vector3f angles = new Quaternionf(turn).mul(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot)).getEulerAnglesZYX(new Vector3f());
             part.setRotation(angles.x, angles.y, angles.z);
-            part.xScale *= l.scale;
-            part.yScale *= l.scale;
-            part.zScale *= l.scale;
+            size(part, l);
             if (l.hidden) part.visible = false;
         }
     }
@@ -162,14 +197,16 @@ final class Limbs {
     }
 
     void restore() {
+        parts.values().forEach(p -> ((Folding) (Object) p).photostudio$fold(null, null));
         saved.forEach(Saved::restore);
         saved.clear();
     }
 
     /** La place de chaque membre, relevée pendant le dessin. */
-    List<Spot> spots(PoseStack pose) {
+    List<Spot> spots(Figure f, PoseStack pose) {
         List<Spot> found = new ArrayList<>();
         Matrix4f base = new Matrix4f(pose.last().pose());
+        if (lowered) base.translate(0, 1.5f, 0);
         if (root != null) {
             Matrix4f in = place(base, root);
             walk(root, "", in, found);
@@ -180,6 +217,7 @@ final class Limbs {
             Matrix3f parent = new Matrix3f(base);
             if (upperBody().contains(part)) parent.rotate(bent);
             found.add(spot(key, part, base, parent));
+            if (Poses.folds(key) && !part.cubes.isEmpty()) found.add(low(key, part, f.limb(key), place(base, part)));
         });
         // Le buste s'attrape au cou et tourne autour des hanches.
         found.addFirst(new Spot(Poses.UPPER, new Matrix3f(base), bent.getEulerAnglesZYX(new Vector3f()), new Vector3f(),
@@ -204,6 +242,14 @@ final class Limbs {
         Vector3f middle = middle(part, new Matrix4f());
         return new Spot(key, parent, new Vector3f(before.get(key)), bases.getOrDefault(key, new Vector3f()),
                 at.getTranslation(new Vector3f()), at.transformPosition(middle));
+    }
+
+    /** La main ou le pied, qui tourne autour du coude ou du genou. */
+    private static Spot low(String key, ModelPart part, Limb l, Matrix4f at) {
+        Elbow e = elbow(key, part, l);
+        Vector3f end = e.lower(new Vector3f(e.x(), part.cubes.getFirst().maxY - 1.5f, e.z()));
+        return new Spot(key + Poses.LOW, new Matrix3f(at), new Vector3f(), new Vector3f(),
+                at.transformPosition(new Vector3f(e.x(), e.y(), e.z()).div(16)), at.transformPosition(end.div(16)));
     }
 
     /** Le centre du plus gros volume du membre : c'est là qu'on l'attrape. */
