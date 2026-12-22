@@ -97,6 +97,7 @@ final class Stage implements Game {
     private boolean oldHide, oldBob, oldPause;
     private double oldLight;
     final Monitor monitor;
+    private final Wardrobe wardrobe = new Wardrobe(this);
     /** La vue gardée qu'on dessine pour le moniteur, ou {@code null}. */
     private PhotoScene.Shot watched;
     /** Combien de blocs du monde le jeu montre fissurés pour nous. */
@@ -135,6 +136,8 @@ final class Stage implements Game {
         } else {
             studio.scene.camera = eye;
         }
+        // Des fichiers ont pu être ajoutés entre-temps.
+        known.clear();
         studio.history.reset("");
         studio.commit();
         studio.notice = "";
@@ -173,6 +176,7 @@ final class Stage implements Game {
         if (mc.level != null) sky(realTime, realRain, realThunder);
         cracks(List.of());
         monitor.close();
+        zoom();
         cast.clear();
         props.clear();
         screen = null;
@@ -188,12 +192,25 @@ final class Stage implements Game {
     /** Avant chaque image. */
     void frame() {
         if (mc.level == null || mc.player == null) return;
+        zoom();
         cast.sync(studio.scene);
         PhotoScene s = studio.scene;
         mc.options.gamma().set(s.light < 0 ? oldLight : (double) s.light);
         sky(s.time(realTime), s.weather < 0 ? realRain : s.weather > 0 ? 1 : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
         cracks(s.cracks);
         if (shooting != null) Shaders.freeze();
+    }
+
+    /** La taille du menu, le temps du studio. */
+    private void zoom() {
+        // Pendant une photo, la fenêtre a une autre taille : le jeu s'en occupe.
+        if (shooting != null) return;
+        var w = mc.getWindow();
+        int wanted = open && studio.settings.zoom > 0 ? studio.settings.zoom : mc.options.guiScale().get();
+        int scale = w.calculateScale(wanted, mc.isEnforceUnicode());
+        if (w.getGuiScale() == scale) return;
+        w.setGuiScale(scale);
+        if (open && mc.screen != null) mc.screen.resize(mc, w.getGuiScaledWidth(), w.getGuiScaledHeight());
     }
 
     PhotoScene.Shot eyes() {
@@ -245,7 +262,8 @@ final class Stage implements Game {
     Boolean shown(Entity e, Figure f) {
         if (f != null) return shooting != null ? shooting.shows(f) : !f.hidden;
         if (e == mc.player) return studio.settings.hideSelf ? false : null;
-        return studio.settings.hideMobs && (e instanceof LivingEntity && !(e instanceof ArmorStand) || e instanceof ItemEntity || e instanceof ExperienceOrb) ? false : null;
+        boolean hide = e instanceof ItemEntity ? studio.settings.hideItems : studio.settings.hideMobs && (e instanceof LivingEntity && !(e instanceof ArmorStand) || e instanceof ExperienceOrb);
+        return hide ? false : null;
     }
 
     // Membres
@@ -353,6 +371,7 @@ final class Stage implements Game {
                 for (Block b : BuiltInRegistries.BLOCK) if (!b.defaultBlockState().isAir() && (b.asItem() != Items.AIR || !b.defaultBlockState().getFluidState().isEmpty() || b instanceof BaseFireBlock)) all.add(shortId(BuiltInRegistries.BLOCK.getKey(b)));
             }
             case Figure.ITEM -> {
+                files(Trinkets.FOLDER).forEach(f -> all.add(Figure.TRINKETS + f));
                 for (Item i : BuiltInRegistries.ITEM) if (i != Items.AIR) all.add(shortId(BuiltInRegistries.ITEM.getKey(i)));
             }
             case Figure.PARTICLE -> {
@@ -377,6 +396,7 @@ final class Stage implements Game {
     @Override
     public String roleName(String role) {
         String what = role.substring(role.indexOf(':') + 1);
+        if (role.startsWith(Figure.ITEM + Figure.TRINKETS)) return what.substring(Figure.TRINKETS.length()).replaceFirst("(?i)\\.(png|bbmodel|geo\\.json)$", "").replace('_', ' ');
         ResourceLocation id = ResourceLocation.tryParse(what);
         if (id == null) return what;
         if (role.startsWith(Figure.POKEMON)) {
@@ -405,6 +425,7 @@ final class Stage implements Game {
             Species s = PokemonSpecies.getByName(what.split(" ")[0]);
             return s == null ? ItemStack.EMPTY : PokemonItem.from(s, what.endsWith(" shiny") ? Set.of("shiny") : Set.of(), 1, null);
         }
+        if (what.startsWith(Figure.TRINKETS)) return props.item(what);
         ResourceLocation id = ResourceLocation.tryParse(what);
         if (id == null) return ItemStack.EMPTY;
         if (role.startsWith(Figure.ITEM)) return new ItemStack(BuiltInRegistries.ITEM.get(id));
@@ -428,7 +449,7 @@ final class Stage implements Game {
     @Override
     public List<String> files(String folder) {
         Path root = studio.folder.resolve(folder);
-        String ends = folder.equals(Blueprint.FOLDER) ? ".*\\.(nbt|schem|litematic)" : folder.equals(Statue.FOLDER) ? Statue.FILES : ".*\\.(png|jpe?g)";
+        String ends = folder.equals(Blueprint.FOLDER) ? ".*\\.(nbt|schem|litematic)" : folder.equals(Statue.FOLDER) ? Statue.FILES : folder.equals(Trinkets.FOLDER) ? Trinkets.FILES : ".*\\.(png|jpe?g)";
         try (var files = Files.list(root)) {
             return files.map(f -> f.getFileName().toString()).filter(f -> f.toLowerCase(Locale.ROOT).matches(ends)).sorted(String.CASE_INSENSITIVE_ORDER).toList();
         } catch (IOException e) {
@@ -438,7 +459,8 @@ final class Stage implements Game {
 
     void bring(Path file) {
         String name = file.getFileName().toString(), low = name.toLowerCase(Locale.ROOT);
-        String folder = low.matches(Statue.FILES) ? Statue.FOLDER : low.matches(".*\\.(nbt|schem|litematic)") ? Blueprint.FOLDER : low.matches(".*\\.(png|jpe?g)") ? Props.IMAGES : null;
+        boolean trinket = screen != null && screen.addingItems() && low.matches(Trinkets.FILES);
+        String folder = trinket ? Trinkets.FOLDER : low.matches(Statue.FILES) ? Statue.FOLDER : low.matches(".*\\.(nbt|schem|litematic)") ? Blueprint.FOLDER : low.matches(".*\\.(png|jpe?g)") ? Props.IMAGES : null;
         if (folder == null) {
             studio.notice = text("photostudio.error.kind", name);
             return;
@@ -453,7 +475,8 @@ final class Stage implements Game {
             return;
         }
         props.forget(folder + "/" + name);
-        studio.add((folder.equals(Statue.FOLDER) ? Figure.MODEL : folder.equals(Blueprint.FOLDER) ? Figure.STRUCTURE : Figure.IMAGE) + name);
+        known.clear();
+        studio.add((trinket ? Figure.ITEM + Figure.TRINKETS : folder.equals(Statue.FOLDER) ? Figure.MODEL : folder.equals(Blueprint.FOLDER) ? Figure.STRUCTURE : Figure.IMAGE) + name);
     }
 
     // Blocs
@@ -592,6 +615,11 @@ final class Stage implements Game {
         String t = typed.trim().toLowerCase(Locale.ROOT);
         if (t.isEmpty()) return List.of();
         List<String> first = new ArrayList<>(), then = new ArrayList<>();
+        for (String file : files(Trinkets.FOLDER)) {
+            String name = Figure.TRINKETS + file, low = name.toLowerCase(Locale.ROOT);
+            if (low.equals(t)) return List.of();
+            if (low.contains(t)) first.add(name);
+        }
         for (ResourceLocation id : BuiltInRegistries.ITEM.keySet()) {
             String name = id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
             if (name.equals(t)) return List.of();
@@ -769,5 +797,32 @@ final class Stage implements Game {
         } catch (IOException e) {
             studio.notice = text("photostudio.error.write", folder.getFileName().toString());
         }
+    }
+
+    // Skins et règles du monde
+
+    @Override
+    public void fetchSkin(String typed, java.util.function.Consumer<String> done) {
+        wardrobe.fetch(typed, done);
+    }
+
+    @Override
+    public boolean fetching() {
+        return wardrobe.busy();
+    }
+
+    @Override
+    public List<Rule> rules() {
+        return Rules.list();
+    }
+
+    @Override
+    public void rule(String id, boolean on) {
+        Rules.set(id, on);
+    }
+
+    @Override
+    public String world() {
+        return Rules.world();
     }
 }

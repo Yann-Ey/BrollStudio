@@ -56,6 +56,9 @@ public final class Editor {
     private Shortcut listening;
     /** Le dossier ouvert dans les poses et dans les scènes, vide pour la racine. */
     private final Map<String, String> inside = new HashMap<>();
+    /** Le lien collé pour prendre un skin, et les couleurs en train d'être tapées. */
+    private String link = "";
+    private final String[] colors = new String[3];
 
     public Editor(Studio studio) {
         this.studio = studio;
@@ -68,7 +71,7 @@ public final class Editor {
     public boolean press(double x, double my, int button, int width) {
         down = true;
         if (tab != Tab.HELP) listening = null;
-        if (picker.open || panels && (x < LEFT + 6 || x >= width - RIGHT - 6)) {
+        if (picker.open || studio.asking() || panels && (x < LEFT + 6 || x >= width - RIGHT - 6)) {
             ui.click(x, my, button);
             return true;
         }
@@ -99,7 +102,7 @@ public final class Editor {
     }
 
     public boolean typing() {
-        return ui.editing() || picker.open;
+        return ui.editing() || picker.open || studio.asking();
     }
 
     public boolean type(String s) {
@@ -108,7 +111,17 @@ public final class Editor {
         return true;
     }
 
+    /** Ce qui vient du presse-papiers, sur une seule ligne. */
+    public boolean paste(String s) {
+        String line = s.lines().findFirst().orElse("").trim();
+        return type(line.substring(0, Math.min(300, line.length())));
+    }
+
     public boolean key(boolean backspace, boolean leave) {
+        if (studio.asking()) {
+            if (leave) studio.answered();
+            return true;
+        }
         if (picker.open && leave) {
             picker.close();
             return true;
@@ -200,6 +213,11 @@ public final class Editor {
         return picker.open;
     }
 
+    /** Vrai quand la fenêtre d'ajout montre les objets : un fichier lâché devient alors un objet. */
+    public boolean addingItems() {
+        return picker.open && picker.kind().equals(Figure.ITEM);
+    }
+
     public void add() {
         picker.show(Figure.POKEMON, 0);
     }
@@ -211,7 +229,13 @@ public final class Editor {
         frame++;
         if (!down) held = "";
         int w = c.width(), h = c.height();
+        Fair.CLOTH = 0xFF000000 | studio.settings.cloth;
         frame(c, w, h);
+        if (studio.asking()) {
+            ask(c, w, h);
+            ui.end();
+            return;
+        }
         if (picker.open) {
             picker.draw(c);
             ui.end();
@@ -234,6 +258,24 @@ public final class Editor {
         Fair.centered(c, Fair.fit(c, hint, room), x0 + room / 2, h - 12, Fair.CREAM);
         ui.end();
         if (!down && frame % 10 == 0) studio.commit();
+    }
+
+    /** La première fois dans un monde : faut-il y arrêter le temps et les apparitions ? */
+    private void ask(Canvas c, int w, int h) {
+        int bw = Math.min(270, w - 20), bh = 118, x = (w - bw) / 2, by = (h - bh) / 2;
+        Fair.shadow(c, x, by, bw, bh);
+        Fair.board(c, x, by, bw, bh, true);
+        Fair.centered(c, Fair.fit(c, t("rules.ask"), bw - 12), x + bw / 2, by + 9, Fair.YELLOW);
+        top = by;
+        bottom = by + bh;
+        y = by + 22;
+        label(c, t("rules.ask.why"), x + 8, bw - 12);
+        int half = (bw - 20) / 2;
+        if (ui.button(t("rules.ask.yes"), x + 8, by + bh - 25, half, 17, Ui.Look.CLOTH, false, true)) {
+            studio.prepareRules();
+            studio.answered();
+        }
+        if (ui.button(t("rules.ask.no"), x + 12 + half, by + bh - 25, half, 17, Ui.Look.WOOD, false, true)) studio.answered();
     }
 
     /** Ce qui sort de la photo est assombri. */
@@ -534,7 +576,7 @@ public final class Editor {
     }
 
     private void outfit(Canvas c, Figure f, int x, int w) {
-        if (!f.isPlayer() && action(t("replace"), x, w)) picker.show(f.kind(), f.id);
+        if (!f.isPlayer() && !f.kind().equals(Figure.SCREEN) && action(t("replace"), x, w)) picker.show(f.kind(), f.id);
         if (f.isPlayer()) {
             String subject = f.subject();
             int cut = subject.indexOf("skin=");
@@ -546,8 +588,23 @@ public final class Editor {
             int at = Math.max(0, skins.indexOf(skin));
             int step = step(c, t("skin"), skins.get(at).isEmpty() ? t("skin.pseudo") : skins.get(at), x, w);
             if (step != 0) skin = skins.get(Math.floorMod(at + step, skins.size()));
+            link = field("skin.link", link, t("skin.link"), x, w);
+            if (action(t(studio.game.fetching() ? "skin.wait" : "skin.fetch"), x, w) && !studio.game.fetching() && !link.isBlank()) {
+                String named = pseudo;
+                studio.game.fetchSkin(link, file -> {
+                    f.role = costume(named, file);
+                    link = "";
+                    studio.commit();
+                });
+            }
             if (action(t("skin.folder"), x, w)) studio.game.openFolder(Costume.folder(studio.folder));
-            f.role = Figure.PLAYER + pseudo + (skin.isEmpty() ? "" : (pseudo.isEmpty() ? "" : " ") + "skin=" + skin);
+            f.role = costume(pseudo, skin);
+        } else if (f.kind().equals(Figure.SCREEN)) {
+            title(c, t("kind.screen"), x, w);
+            int shots = studio.scene.shots.size(), now = f.watches();
+            label(c, t(shots == 0 ? "screen.none" : "screen.hint"), x, w);
+            int step = shots == 0 ? 0 : step(c, null, now < 1 || now > shots ? "?" : studio.shotName(now - 1), x, w);
+            if (step != 0) f.role = Figure.SCREEN + (Math.floorMod(now - 1 + step, shots) + 1);
         } else {
             String kind = f.kind();
             title(c, t("kind." + kind.substring(0, kind.length() - 1)), x, w);
@@ -560,6 +617,7 @@ public final class Editor {
                 if (!wanted && shiny) f.role = kind + String.join(" ", java.util.Arrays.stream(words).filter(s -> !s.equals("shiny")).toList());
             }
         }
+        if (f.kind().equals(Figure.ITEM) && action(t("items.folder"), x, w)) studio.game.openFolder(studio.folder.resolve("objets"));
         for (Game.Trait trait : studio.game.traits(f)) {
             int step = step(c, trait.name().replace('_', ' '), trait.value(), x, w);
             if (step != 0) f.role = studio.game.withTrait(f.role, trait.name(), trait.values().get(Math.floorMod(trait.values().indexOf(trait.value()) + step, trait.values().size())));
@@ -571,6 +629,10 @@ public final class Editor {
         title(c, t("cast.mine"), x, w);
         castName = field("cast", castName, t("name"), x, w);
         if (action(t("cast.save"), x, w)) studio.saveCast(castName);
+    }
+
+    private static String costume(String pseudo, String skin) {
+        return Figure.PLAYER + pseudo + (skin.isEmpty() ? "" : (pseudo.isEmpty() ? "" : " ") + "skin=" + skin);
     }
 
     private int cracks(Canvas c, String id, String title, int x, int w, int level) {
@@ -594,6 +656,7 @@ public final class Editor {
                 if (step != 0) f.gear[i] = studio.game.withGear(f.gear[i], trait.name(), trait.values().get(Math.floorMod(trait.values().indexOf(trait.value()) + step, trait.values().size())));
             }
         }
+        if (action(t("items.folder"), x, w)) studio.game.openFolder(studio.folder.resolve("objets"));
         if (f.isPokemon()) return;
         f.using = toggle(c, t(f.isPlayer() ? "using" : "attacking"), x, w, f.using);
         if (f.using && (f.gear[0].contains("bow") || f.gear[1].contains("bow"))) f.draw = percent(c, "draw", x, w, f.draw, 0, 1);
@@ -681,7 +744,7 @@ public final class Editor {
                 now.name = shot.name;
                 s.shots.set(i, now);
             }
-            if (ui.button(t("shot.remove"), x + 2 * third, ry, third, 15, Ui.Look.WOOD, false, true)) s.shots.remove(i--);
+            if (ui.button(t("shot.remove"), x + 2 * third, ry, third, 15, Ui.Look.WOOD, false, true)) studio.dropShot(i--);
         }
         PhotoSettings o = studio.settings;
         if (!s.shots.isEmpty()) {
@@ -689,6 +752,10 @@ public final class Editor {
             o.monitor = Math.min(o.monitor, s.shots.size());
             o.monitor = Math.floorMod(o.monitor + step(c, t("monitor"), o.monitor == 0 ? t("monitor.none") : studio.shotName(o.monitor - 1), x, w), s.shots.size() + 1);
             o.cameras = toggle(c, t("cameras"), x, w, o.cameras);
+            if (action(t("screen.add"), x, w)) {
+                studio.addScreen(Math.max(1, o.monitor));
+                tab = Tab.PLACE;
+            }
         }
         title(c, t("guide"), x, w);
         o.grid = toggle(c, t("grid"), x, w, o.grid);
@@ -701,7 +768,27 @@ public final class Editor {
         if (action(t("guide.folder"), x, w)) studio.game.openFolder(studio.folder.resolve("guides"));
     }
 
+    private int color(Canvas c, int i, String key, int color, int usual, int x, int w) {
+        int at = Dyes.index(color), step = step(c, t(key), color == usual ? t("color.usual") : at < 0 ? "#" + Dyes.hex(color) : studio.game.text(Dyes.key(at)), x, w);
+        if (step != 0) color = Dyes.color(at + step);
+        String id = "color" + i;
+        colors[i] = field(id, ui.focused(id) && colors[i] != null ? colors[i] : Dyes.hex(color), "FFFFFF", x, w);
+        return Dyes.parse(colors[i], color);
+    }
+
     private void help(Canvas c, int x, int w) {
+        PhotoSettings o = studio.settings;
+        title(c, t("interface"), x, w);
+        o.zoom = Math.floorMod(o.zoom + step(c, t("zoom"), o.zoom == 0 ? t("zoom.game") : "x" + o.zoom, x, w), PhotoSettings.MOST_ZOOM + 1);
+        o.cloth = color(c, 0, "color.cloth", o.cloth, PhotoSettings.CLOTH, x, w);
+        o.pick = color(c, 1, "color.pick", o.pick, PhotoSettings.PICK, x, w);
+        o.others = color(c, 2, "color.others", o.others, PhotoSettings.OTHERS, x, w);
+        if (action(t("interface.reset"), x, w)) {
+            o.zoom = 0;
+            o.cloth = PhotoSettings.CLOTH;
+            o.pick = PhotoSettings.PICK;
+            o.others = PhotoSettings.OTHERS;
+        }
         title(c, t("keys"), x, w);
         label(c, t("keys.hint"), x, w);
         for (Shortcut s : Shortcut.values()) {
@@ -755,6 +842,16 @@ public final class Editor {
         o.freeze = toggle(c, t("freeze"), x, w, o.freeze);
         o.hideSelf = toggle(c, t("hide.self"), x, w, o.hideSelf);
         o.hideMobs = toggle(c, t("hide.mobs"), x, w, o.hideMobs);
+        o.hideItems = toggle(c, t("hide.items"), x, w, o.hideItems);
+        rules(c, x, w);
+        title(c, t("dropped"), x, w);
+        o.itemsStill = toggle(c, t("dropped.still"), x, w, o.itemsStill);
+        o.itemsFixed = toggle(c, t("dropped.fixed"), x, w, o.itemsFixed);
+        if (!studio.game.world().isEmpty()) {
+            o.itemsKept = toggle(c, t("dropped.kept"), x, w, o.itemsKept);
+            o.itemsFloat = toggle(c, t("dropped.float"), x, w, o.itemsFloat);
+        }
+        label(c, t("dropped.hint"), x, w);
         title(c, t("cracks.title"), x, w);
         int[] at = studio.game.aimed();
         if (at == null) {
@@ -771,6 +868,22 @@ public final class Editor {
         blockName = field("blocks", blockName, t("name"), x, w);
         if (action(t("blocks.save"), x, w)) studio.game.copyBlocks(blockName);
         if (action(t("blocks.folder"), x, w)) studio.game.openFolder(studio.folder.resolve("constructions"));
+    }
+
+    private void rules(Canvas c, int x, int w) {
+        title(c, t("rules"), x, w);
+        List<Game.Rule> rules = studio.game.rules();
+        if (rules.isEmpty()) {
+            label(c, t("rules.elsewhere"), x, w);
+            return;
+        }
+        for (Game.Rule r : rules) {
+            boolean wanted = toggle(c, t("rule." + r.id()), x, w, r.on());
+            if (wanted != r.on()) studio.game.rule(r.id(), wanted);
+        }
+        if (action(t("rules.prepare"), x, w)) studio.prepareRules();
+        if (studio.prepared() && action(t("rules.restore"), x, w)) studio.restoreRules();
+        label(c, t("rules.hint"), x, w);
     }
 
     private String look(String pack) {

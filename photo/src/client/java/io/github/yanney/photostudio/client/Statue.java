@@ -36,8 +36,9 @@ final class Statue {
         this.sculpt = sculpt;
     }
 
-    static Statue load(Props props, Path folder, String name) throws IOException {
-        Path root = folder.resolve(FOLDER).normalize(), file = root.resolve(name).normalize();
+    /** @param studio le dossier du studio @param folder celui du modèle, dedans */
+    static Statue load(Props props, Path studio, String folder, String name) throws IOException {
+        Path root = studio.resolve(folder).normalize(), file = root.resolve(name).normalize();
         if (!file.startsWith(root) || !Files.isRegularFile(file)) throw new IOException("Fichier absent : " + name);
         Statue s;
         try {
@@ -49,13 +50,13 @@ final class Statue {
         for (int i = 0; i < s.sculpt.images.size(); i++) {
             Sculpt.Image image = s.sculpt.images.get(i);
             if (image.png() != null) {
-                s.pictures.add(props.register(FOLDER + "/" + name + "#" + i, () -> new ByteArrayInputStream(image.png())));
+                s.pictures.add(props.register(folder + "/" + name + "#" + i, () -> new ByteArrayInputStream(image.png())));
                 continue;
             }
             // Un modèle Bedrock a son image à côté de lui, avec le même nom.
             Props.Picture beside = null;
             for (String wanted : new String[]{image.name(), base + ".png"}) {
-                if (beside == null && wanted.toLowerCase(java.util.Locale.ROOT).endsWith(".png") && Files.isRegularFile(root.resolve(wanted).normalize())) beside = props.picture(FOLDER, wanted);
+                if (beside == null && wanted.toLowerCase(java.util.Locale.ROOT).endsWith(".png") && Files.isRegularFile(root.resolve(wanted).normalize())) beside = props.picture(folder, wanted);
             }
             s.pictures.add(beside);
         }
@@ -73,6 +74,24 @@ final class Statue {
 
     double height() {
         return Math.max(.2, sculpt.max.y / 16);
+    }
+
+    /** La taille et le milieu, en blocs. */
+    Vector3f size() {
+        return new Vector3f(sculpt.max).sub(sculpt.min).div(16);
+    }
+
+    Vector3f middle() {
+        return new Vector3f(sculpt.max).add(sculpt.min).div(32);
+    }
+
+    float bottom() {
+        return sculpt.min.y / 16;
+    }
+
+    /** Comment tenir le modèle, d'après Blockbench. @return {@code null} si ce n'est pas réglé */
+    float[] display(String how) {
+        return sculpt.display.get(how);
     }
 
     /** @param spots reçoit la place des os, ou {@code null} */

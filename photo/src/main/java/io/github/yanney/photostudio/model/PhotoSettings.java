@@ -10,11 +10,14 @@ import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 public final class PhotoSettings {
     public static final int[][] SIZES = {{3840, 2160}, {2560, 1440}, {1920, 1080}, {2160, 3840}, {2160, 2160}};
     /** Le rendu sans shader, dans la liste des rendus. */
     public static final String PLAIN = "";
+    public static final int CLOTH = 0x2F7F8C, PICK = 0xFFE27A, OTHERS = 0xFFF6E0;
+    public static final int MOST_ZOOM = 6;
 
     public int size;
     public boolean whole = true, empty = true, group = true, each = true, depth, skyless;
@@ -25,7 +28,7 @@ public final class PhotoSettings {
     /** Image posée sur la vue pour cadrer, dans le dossier « guides ». */
     public String guide = "";
     public float guideStrength = .5f;
-    public boolean smooth = true, hideSelf = true, hideMobs = true, grid = true;
+    public boolean smooth = true, hideSelf = true, hideMobs = true, hideItems = true, grid = true;
     /** Montrer la vue à la taille d'une miniature YouTube. */
     public boolean thumb;
     /** La vue gardée montrée dans un coin : 0 aucune, 1 la première. */
@@ -38,6 +41,16 @@ public final class PhotoSettings {
     public boolean freeze = true;
     /** Une série d'images par rendu : sans shader, puis chaque shader coché. */
     public Set<String> looks = new LinkedHashSet<>(Set.of(PLAIN));
+    /** Couleurs du menu : boutons, personnage choisi, autres personnages choisis. */
+    public int cloth = CLOTH, pick = PICK, others = OTHERS;
+    /** Taille de l'interface du studio, comme dans les options du jeu. 0 : la même que le jeu. */
+    public int zoom;
+    /** Objets lâchés au sol, dans le monde : sans flottement, sans rotation, impossibles à ramasser, sans gravité. */
+    public boolean itemsStill, itemsFixed, itemsKept, itemsFloat;
+    /** Mondes où l'on a déjà proposé de régler les règles du jeu. */
+    public Set<String> asked = new LinkedHashSet<>();
+    /** Pour chaque monde préparé, ses règles d'avant. */
+    public Map<String, Map<String, Boolean>> rulesBefore = new TreeMap<>();
     /** Images laissées au shader pour se stabiliser avant chaque photo. */
     public int settle = 40;
 
@@ -107,6 +120,10 @@ public final class PhotoSettings {
             s.clip = s.clip >= .5f ? Math.min(20, s.clip) : 3;
             s.clipRate = s.clipRate == 30 ? 30 : 60;
             s.benchRadius = Math.clamp(s.benchRadius, 0, 32);
+            s.zoom = Math.clamp(s.zoom, 0, MOST_ZOOM);
+            if (s.asked == null) s.asked = new LinkedHashSet<>();
+            if (s.rulesBefore == null) s.rulesBefore = new TreeMap<>();
+            s.rulesBefore.values().removeIf(java.util.Objects::isNull);
             s.settle = Math.max(1, Math.min(400, s.settle));
             return s;
         } catch (IOException | JsonSyntaxException e) {

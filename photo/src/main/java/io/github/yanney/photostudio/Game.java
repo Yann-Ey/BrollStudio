@@ -5,6 +5,7 @@ import io.github.yanney.photostudio.model.Shoot;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Ce que le studio demande à Minecraft. */
 public interface Game {
@@ -113,6 +114,27 @@ public interface Game {
     int[] shooting();
 
     void openFolder(Path folder);
+
+    /**
+     * Télécharge un skin dans le dossier des skins.
+     * @param typed un pseudo, un lien vers l'image, ou la page d'un site de skins
+     * @param done  reçoit le nom du fichier, seulement si tout s'est bien passé
+     */
+    void fetchSkin(String typed, Consumer<String> done);
+
+    /** Vrai pendant qu'un skin arrive. */
+    boolean fetching();
+
+    /** Une règle du jeu, comme {@code doDaylightCycle}. */
+    record Rule(String id, boolean on) {}
+
+    /** Les règles qu'on a le droit de changer : aucune sur le serveur de quelqu'un d'autre. */
+    List<Rule> rules();
+
+    void rule(String id, boolean on);
+
+    /** Le nom du dossier de ce monde, vide sur le serveur de quelqu'un d'autre. */
+    String world();
 
     /** Écrit la scène pour Blockbench puis l'ouvre. */
     void bench(Path file, String name);

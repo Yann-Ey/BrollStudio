@@ -45,9 +45,13 @@ final class Picker {
         search = "";
         scroll = 0;
         // Le joueur a pu déposer des fichiers depuis la dernière fois.
-        for (String k : List.of(Figure.STRUCTURE, Figure.IMAGE, Figure.MODEL, MINE)) lists.remove(k);
+        for (String k : List.of(Figure.ITEM, Figure.STRUCTURE, Figure.IMAGE, Figure.MODEL, MINE)) lists.remove(k);
         foundFor = null;
         ui.focus("search", "");
+    }
+
+    String kind() {
+        return kind;
     }
 
     void close() {
@@ -103,9 +107,17 @@ final class Picker {
         }
         ry += (KINDS.length + COLUMNS - 1) / COLUMNS * LINE + 2;
         boolean pokemon = kind.equals(Figure.POKEMON);
-        int fw = inside - (pokemon ? 62 : 2) - 22;
+        String own = switch (kind) {
+            case Figure.ITEM -> "objets";
+            case Figure.STRUCTURE -> "constructions";
+            case Figure.IMAGE -> "images";
+            case Figure.MODEL -> "modeles";
+            default -> null;
+        };
+        int fw = inside - (pokemon || own != null ? 62 : 2) - 22;
         search = ui.field("search", search, t(pokemon ? "search.pokemon" : kind.equals(Figure.MOB) ? "search.mob" : "search"), left, ry, fw, false);
         if (pokemon && ui.button(t("shiny"), left + fw + 2, ry, 58, 16, Ui.Look.PAPER, shiny, true)) shiny = !shiny;
+        if (own != null && ui.button(t("folder.open"), left + fw + 2, ry, 58, 16, Ui.Look.WOOD, false, true)) studio.game.openFolder(studio.folder.resolve(own));
         if (ui.button("x", left + inside - 20, ry, 18, 16, Ui.Look.WOOD, false, true)) close();
         ry += 20;
         refresh();

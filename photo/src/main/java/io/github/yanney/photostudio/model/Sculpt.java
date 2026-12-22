@@ -67,6 +67,10 @@ public final class Sculpt {
 
     public final List<Bone> roots = new ArrayList<>();
     public final List<Image> images = new ArrayList<>();
+    /** Comment tenir l'objet, réglé dans Blockbench : {@code thirdperson_righthand}, {@code head}… → rotation en degrés, déplacement, taille. */
+    public final Map<String, float[]> display = new HashMap<>();
+    /** Vrai pour un bloc ou un objet Java, fait pour entrer dans un seul bloc. */
+    public boolean javaItem;
     public final Vector3f min = new Vector3f(Float.MAX_VALUE), max = new Vector3f(-Float.MAX_VALUE);
     private final Map<String, Integer> names = new HashMap<>();
 
@@ -123,8 +127,15 @@ public final class Sculpt {
             float w = number(t, "uv_width", 0), h = number(t, "uv_height", 0);
             sizes.add(format.equals("free") && w > 0 && h > 0 ? new float[]{w, h} : size);
         }
+        javaItem = format.equals("java_block");
+        if (javaItem && o.has("display") && o.get("display").isJsonObject()) o.getAsJsonObject("display").entrySet().forEach(e -> {
+            if (!e.getValue().isJsonObject()) return;
+            JsonObject d = e.getValue().getAsJsonObject();
+            Vector3f turn = vector(d, "rotation"), move = vector(d, "translation"), scale = d.has("scale") ? vector(d, "scale") : new Vector3f(1);
+            display.put(e.getKey(), new float[]{turn.x, turn.y, turn.z, move.x, move.y, move.z, scale.x, scale.y, scale.z});
+        });
         // Les blocs et objets Java sont posés entre 0 et 16, les autres formats autour de zéro.
-        Vector3f shift = format.equals("java_block") ? new Vector3f(-8, 0, -8) : new Vector3f();
+        Vector3f shift = javaItem ? new Vector3f(-8, 0, -8) : new Vector3f();
         Map<String, JsonObject> elements = new LinkedHashMap<>(), groups = new HashMap<>();
         int n = 0;
         for (JsonElement e : array(o, "elements")) elements.put(text(e.getAsJsonObject(), "uuid", "#" + n++), e.getAsJsonObject());
