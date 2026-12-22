@@ -18,15 +18,17 @@ public final class Journal {
     /** Un moment. {@code from} et {@code to} : passage choisi par le joueur, ou -1. */
     public record Moment(Kind kind, String name, int tick, int from, int to) {}
 
-    /** Un plan prêt à être ajouté à Flashback. */
-    public record Shot(String name, int start, int end, int fov, int fovEnd, double speed, List<OutsideShot.Key> keys) {}
+    /** Un plan prêt à être ajouté à Flashback. {@code hour} : heure du jour, ou -1 pour celle du replay. */
+    public record Shot(String name, int start, int end, int fov, int fovEnd, double speed, int hour, List<OutsideShot.Key> keys) {}
 
-    private record Line(OutsideShot.Sample s, Moment m, UUID who, Boolean added) {}
+    private record Line(OutsideShot.Sample s, Moment m, UUID who, Boolean added, BattleShot.Beat b, Referee.Blow h) {}
 
     private static final int SECOND = 20;
 
     public final List<OutsideShot.Sample> samples = new ArrayList<>();
     public final List<Moment> moments = new ArrayList<>();
+    final List<BattleShot.Beat> beats = new ArrayList<>();
+    final List<Referee.Blow> blows = new ArrayList<>();
     /** Le joueur qui enregistre : son pseudo est caché sur les plans. */
     UUID who;
     /** Les plans ont déjà été ajoutés : ceux qu'on efface dans Flashback ne reviennent pas. */
@@ -51,6 +53,8 @@ public final class Journal {
                 if (l == null) continue;
                 if (l.s != null && l.s.free() != null && l.s.free().length == OutsideShot.ANGLES * OutsideShot.SLOPES.length) j.samples.add(l.s);
                 if (l.m != null && l.m.kind != null) j.moments.add(l.m);
+                if (l.b != null && l.b.bodies() != null) j.beats.add(l.b);
+                if (l.h != null) j.blows.add(l.h);
                 if (l.who != null) j.who = l.who;
                 j.added |= l.added != null;
             }
@@ -62,24 +66,34 @@ public final class Journal {
 
     void owner(UUID player) {
         who = player;
-        write(new Line(null, null, player, null));
+        write(new Line(null, null, player, null, null, null));
     }
 
     void sample(OutsideShot.Sample s) {
         samples.add(s);
-        write(new Line(s, null, null, null));
+        write(new Line(s, null, null, null, null, null));
         if (samples.size() % 10 == 0) save();
+    }
+
+    void beat(BattleShot.Beat b) {
+        beats.add(b);
+        write(new Line(null, null, null, null, b, null));
+    }
+
+    void blow(Referee.Blow b) {
+        blows.add(b);
+        write(new Line(null, null, null, null, null, b));
     }
 
     void moment(Moment m) {
         moments.add(m);
-        write(new Line(null, m, null, null));
+        write(new Line(null, m, null, null, null, null));
         save();
     }
 
     void added() {
         added = true;
-        write(new Line(null, null, null, true));
+        write(new Line(null, null, null, true, null, null));
         save();
     }
 
@@ -143,6 +157,7 @@ public final class Journal {
     public Shot shot(String name, int from, int to, Plan plan) {
         List<OutsideShot.Sample> run = samples.stream().filter(s -> s.tick() >= from - SECOND / 2 && s.tick() <= to + SECOND / 2).toList();
         if (run.size() < 2) return null;
-        return new Shot(name, run.getFirst().tick(), run.getLast().tick(), plan.fov, plan.fovEnd, plan.speed, OutsideShot.path(run, plan));
+        List<OutsideShot.Key> keys = plan.move == Plan.Move.BATTLE ? BattleShot.path(run, beats, blows, plan) : OutsideShot.path(run, plan);
+        return new Shot(name, run.getFirst().tick(), run.getLast().tick(), plan.fov, plan.fovEnd, plan.speed, plan.hour, keys);
     }
 }

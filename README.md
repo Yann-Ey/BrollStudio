@@ -34,7 +34,7 @@ Les vidéos vont dans `brollstudio/videos`.
 
 ## Les repères
 
-Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, capture, mort, dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
+Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, capture, combat important et chaque K.O. de ce combat, mort, dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
 
 Le même repère, avec le même nom, est posé à deux endroits :
 
@@ -51,7 +51,13 @@ Le même repère, avec le même nom, est posé à deux endroits :
 
 Pour chaque grand moment, le mod note pendant la partie la place libre autour du joueur. À l'ouverture du replay, chaque plan est déjà là : une scène Flashback par moment, avec ses points de caméra à déplacer, supprimer ou exporter. La caméra montre le joueur et ce qu'il regarde, sans traverser les murs. Un plan effacé ne revient pas.
 
-L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi, orbite, approche, recul, épaule, visage, profil, plongée, tour de l'île, timelapse. Chacun se règle (trajet, distance, hauteur, angle de vue, durée avant et après, vitesse, calme) et se copie sous un autre nom. Dans un replay, **Refaire** ajoute les plans avec les réglages actuels, sans toucher aux anciens.
+L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi, orbite, approche, recul, épaule, visage, profil, plongée, tour de l'île, timelapse, combat. Chacun se règle (trajet, distance, hauteur, angle de vue, durée avant et après, vitesse, calme) et se copie sous un autre nom. Dans un replay, **Refaire** ajoute les plans avec les réglages actuels, sans toucher aux anciens.
+
+- **Combat** : la caméra se place derrière l'épaule pendant le choix de l'attaque, se rapproche sur les gros coups et sur les K.O., et reste toujours du même côté des deux Pokémon. Un combat compte s'il oppose un dresseur ou un Pokémon rare, ou si un Pokémon du joueur tombe K.O.
+- **Heure** : chaque plan peut avoir la sienne, par exemple un coucher de soleil, sans toucher au reste du replay.
+- **Tout exporter** : dans un replay, tous ses plans sortent à la suite, en 4K à 60 images par seconde, dans un même dossier.
+
+Flashback ne connaît pas les Pokémon : dans un export, ils restaient invisibles à leur sortie de Ball, tournaient parfois le dos ou apparaissaient en double après un retour en arrière. Le mod corrige les trois. La direction n'est juste que dans les replays enregistrés avec la version 0.4.0 ou plus.
 
 Flashback enregistre tout seul de l'entrée dans un monde jusqu'à la sortie. Cela se coupe dans **Réglages**.
 
@@ -105,3 +111,5 @@ cd cobblemon && ./gradlew build   # Java 21
 cd recent && ./gradlew build      # Java 25
 cd photo && ./gradlew build       # Java 21
 ```
+
+GitHub fait ces trois compilations et leurs tests à chaque envoi. Rien n'est fusionné tant que le contrôle `build` est rouge ou absent. Un passage qui échoue en moins de 30 secondes vient presque toujours du workflow lui-même : le réparer avant d'envoyer autre chose.

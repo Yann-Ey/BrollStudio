@@ -4,8 +4,10 @@ import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -69,6 +71,38 @@ final class Flashback {
         }
     }
 
+    /** Un replay est ouvert à l'écran. */
+    boolean inReplay() {
+        return is("isInReplay");
+    }
+
+    /** Où en est le replay ouvert, ou -1 s'il n'y en a pas. */
+    int replayTick() {
+        if (main == null) return -1;
+        try {
+            Object server = main.getMethod("getReplayServer").invoke(null);
+            return server == null ? -1 : (int) server.getClass().getMethod("getReplayTick").invoke(server);
+        } catch (ReflectiveOperationException e) {
+            off(e);
+            return -1;
+        }
+    }
+
+    /** Un export vidéo est en train de dessiner ses images. */
+    boolean exporting() {
+        return is("isExporting");
+    }
+
+    private boolean is(String state) {
+        if (main == null) return false;
+        try {
+            return (boolean) main.getMethod(state).invoke(null);
+        } catch (ReflectiveOperationException e) {
+            off(e);
+            return false;
+        }
+    }
+
     /** L'enregistrement en cours, ou {@code null}. */
     Recording recording() {
         if (main == null) return null;
@@ -108,16 +142,6 @@ final class Flashback {
         }
     }
 
-    boolean inReplay() {
-        if (main == null) return false;
-        try {
-            return (boolean) main.getMethod("isInReplay").invoke(null);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            off(e);
-            return false;
-        }
-    }
-
     /** Le replay qui vient de s'ouvrir, une seule fois, ou {@code null}. */
     UUID opened() {
         if (main == null) return null;
@@ -131,6 +155,23 @@ final class Flashback {
             off(e);
             return null;
         }
+    }
+
+    /** Les noms des scènes du replay ouvert. */
+    Set<String> names() {
+        Set<String> names = new HashSet<>();
+        try {
+            Object state = prepared.getClass().getMethod("getEditorState").invoke(prepared);
+            long stamp = (long) state.getClass().getMethod("acquireRead").invoke(state);
+            try {
+                for (Object scene : (Collection<?>) state.getClass().getMethod("getScenes", long.class).invoke(state, stamp)) names.add((String) scene.getClass().getField("name").get(scene));
+            } finally {
+                state.getClass().getMethod("release", long.class).invoke(state, stamp);
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            off(e);
+        }
+        return names;
     }
 
     /**
@@ -173,6 +214,13 @@ final class Flashback {
                         ((Map<Integer, Object>) trackType.getField("keyframesByTick").get(pace)).put(shot.start(),
                                 Class.forName(ROOT + "keyframe.impl.TickrateKeyframe").getConstructor(float.class).newInstance((float) (20 * shot.speed())));
                         ((Collection<Object>) sceneType.getField("keyframeTracks").get(scene)).add(pace);
+                    }
+                    if (shot.hour() >= 0) {
+                        // Une piste de cette scène seulement : les autres gardent l'heure du replay.
+                        Object sky = newTrack.newInstance(Class.forName(ROOT + "keyframe.types.TimeOfDayKeyframeType").getField("INSTANCE").get(null));
+                        ((Map<Integer, Object>) trackType.getField("keyframesByTick").get(sky)).put(shot.start(),
+                                Class.forName(ROOT + "keyframe.impl.TimeOfDayKeyframe").getConstructor(int.class).newInstance(shot.hour()));
+                        ((Collection<Object>) sceneType.getField("keyframeTracks").get(scene)).add(sky);
                     }
                     var tracks = (Collection<Object>) sceneType.getField("keyframeTracks").get(scene);
                     tracks.add(track);

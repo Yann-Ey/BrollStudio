@@ -25,6 +25,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -46,8 +48,10 @@ final class Tools {
             effaçant et recréant, puis exporte : d'abord « apercu », et « finale » (4K, long) seulement pour les plans validés.
             20 ticks = 1 seconde. Un plan est une scène Flashback, que le joueur peut aussi retoucher à la main.""";
     private static final int WIDTH = 640, SECOND = 20;
+    private static final DateTimeFormatter FOLDER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss");
 
-    private record Export(int scene, String name, Path file, boolean full) {}
+    /** @param all demandé avec tous les autres depuis le menu */
+    private record Export(int scene, String name, Path file, boolean full, boolean all) {}
 
     private final Studio studio;
     private final Map<String, Tool> tools = new LinkedHashMap<>();
@@ -68,7 +72,7 @@ final class Tools {
                  "fin": {"type": "integer", "description": "Dernier tick"},
                  "prereglage": {"type": "string", "description": "Identifiant d'un préréglage, follow si absent"},
                  "nom": {"type": "string"},
-                 "mouvement": {"type": "string", "enum": ["FREE", "BEHIND", "FRONT", "SIDE", "ORBIT", "FIXED"]},
+                 "mouvement": {"type": "string", "enum": ["FREE", "BEHIND", "FRONT", "SIDE", "ORBIT", "FIXED", "BATTLE"], "description": "BATTLE : change de place selon le combat, pour un moment de type battle"},
                  "distance": {"type": "number", "description": "1 = cadrage normal, 0.7 = serré, 2 = large"},
                  "distance_fin": {"type": "number"},
                  "hauteur": {"type": "integer", "description": "Degrés au-dessus du joueur, -1 pour laisser choisir"},
@@ -76,6 +80,7 @@ final class Tools {
                  "avant": {"type": "integer", "description": "Secondes avant le moment"},
                  "apres": {"type": "integer", "description": "Secondes après le moment"},
                  "vitesse": {"type": "number", "description": "1 = temps réel, 10 = timelapse, 0.5 = ralenti"},
+                 "heure": {"type": "integer", "description": "Heure du jour pendant ce plan, en ticks : 1000 matin, 6000 midi, 12200 coucher du soleil, 18000 nuit, -1 celle du replay"},
                  "calme": {"type": "integer", "description": "0 suit chaque pas, 1 normal, 2 calme"},
                  "camera": {"type": "array", "description": "Ses propres points : position des yeux de la caméra, angles de Minecraft", "items": {"type": "object",
                    "properties": {"tick": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"},
@@ -183,7 +188,7 @@ final class Tools {
                 }
                 o.add("moments", moments);
                 if (j == null) throw new Refused("Le replay finit de s'ouvrir. Réessayer dans quelques secondes.");
-        if (j.samples.isEmpty()) o.addProperty("note", "Partie enregistrée sans ce mod : pas de préréglage possible, seulement ses propres points de caméra.");
+                if (j.samples.isEmpty()) o.addProperty("note", "Partie enregistrée sans ce mod : pas de préréglage possible, seulement ses propres points de caméra.");
                 o.add("plans", plans());
                 o.add("prereglages", Json.COMPACT.toJsonTree(studio.settings.plans));
             }
@@ -297,6 +302,7 @@ final class Tools {
             if (a.has("avant")) p.before = a.get("avant").getAsInt();
             if (a.has("apres")) p.after = a.get("apres").getAsInt();
             if (a.has("calme")) p.calm = a.get("calme").getAsInt();
+            if (a.has("heure")) p.hour = a.get("heure").getAsInt();
             if (a.has("vitesse")) p.speed = a.get("vitesse").getAsDouble();
         } catch (IllegalArgumentException | UnsupportedOperationException e) {
             throw new Refused("Valeur illisible : " + e.getMessage());
@@ -316,7 +322,7 @@ final class Tools {
         }
         if (keys.size() < 2) throw new Refused("Il faut au moins deux points de caméra à des ticks différents.");
         Plan p = adjust(Plan.original("follow"), a);
-        return new Journal.Shot(text(a, "nom", "Plan " + time(keys.firstKey())), keys.firstKey(), keys.lastKey(), p.fov, p.fovEnd, p.speed, List.copyOf(keys.values()));
+        return new Journal.Shot(text(a, "nom", "Plan " + time(keys.firstKey())), keys.firstKey(), keys.lastKey(), p.fov, p.fovEnd, p.speed, p.hour, List.copyOf(keys.values()));
     }
 
     private Replays.Scene scene(int n) throws Exception {
@@ -424,13 +430,49 @@ final class Tools {
             for (int n : numbers) {
                 String name = scene(n).name();
                 Path file = file(folder, name + (full ? "" : " (aperçu)"), asked.stream().map(Export::file).toList());
-                asked.add(new Export(n, name, file, full));
+                asked.add(new Export(n, name, file, full, false));
             }
             synchronized (waiting) {
                 waiting.addAll(asked);
             }
             return List.of(asked.size() + " export(s) en file :\n" + String.join("\n", asked.stream().map(e -> e.file.toString()).toList()));
         });
+    }
+
+    /** Durée de tous les plans du replay ouvert, en secondes de replay. Sans plan, 0. */
+    int[] everything() {
+        try {
+            int count = 0, ticks = 0;
+            for (Replays.Scene s : Replays.scenes()) {
+                if (!s.ready()) continue;
+                count++;
+                ticks += s.end() - s.start();
+            }
+            return new int[] {count, ticks / SECOND};
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Plans illisibles", e);
+            return new int[] {0, 0};
+        }
+    }
+
+    /** Met tous les plans du replay ouvert en file, en 4K, dans un dossier à part. */
+    void exportAll() {
+        try {
+            Path folder = Files.createDirectories(studio.game.folder().resolve("videos").resolve(LocalDateTime.now().format(FOLDER)).toAbsolutePath());
+            List<Replays.Scene> scenes = Replays.scenes();
+            List<Export> asked = new ArrayList<>();
+            for (int i = 0; i < scenes.size(); i++) {
+                if (!scenes.get(i).ready()) continue;
+                String name = scenes.get(i).name();
+                // Le numéro garde l'ordre du replay dans le dossier.
+                asked.add(new Export(i, name, file(folder, "%02d ".formatted(asked.size() + 1) + name, List.of()), true, true));
+            }
+            synchronized (waiting) {
+                waiting.addAll(asked);
+            }
+        } catch (ReflectiveOperationException | IOException | RuntimeException e) {
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
+        }
     }
 
     /** Un nom que tous les systèmes et logiciels acceptent, jamais celui d'une vidéo qui existe. */
@@ -456,6 +498,7 @@ final class Tools {
                     done.add(next);
                 }
                 current = null;
+                if (next.all) follow(next);
                 return;
             }
             synchronized (waiting) {
@@ -471,6 +514,16 @@ final class Tools {
         } catch (ReflectiveOperationException | RuntimeException e) {
             System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
         }
+    }
+
+    /** Annuler un export dans Flashback annule aussi ceux qui le suivent. */
+    private void follow(Export last) {
+        boolean made = Files.exists(last.file), over;
+        synchronized (waiting) {
+            if (!made) waiting.removeIf(Export::all);
+            over = waiting.stream().noneMatch(Export::all);
+        }
+        if (over) studio.game.toast(made ? "brollstudio.export.done" : "brollstudio.export.stopped");
     }
 
     private List<Object> shader(JsonObject a) throws Exception {

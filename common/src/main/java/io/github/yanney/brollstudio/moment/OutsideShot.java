@@ -63,8 +63,14 @@ public final class OutsideShot {
      * @param other ce que le joueur regarde, ou {@code null}
      * @param free  place libre depuis les yeux dans chaque direction, en décimètres
      * @param blind un bit par direction d'où l'on ne verrait pas l'autre
+     * @param own   taille de celui qu'on filme, ou 0 pour le joueur
      */
-    public record Sample(int tick, String dimension, Vec eye, double yaw, Vec other, double size, int[] free, long blind) {
+    public record Sample(int tick, String dimension, Vec eye, double yaw, Vec other, double size, int[] free, long blind, double own) {
+        /** Le même instant, plus tard. */
+        Sample at(int later) {
+            return new Sample(later, dimension, eye, yaw, other, size, free, blind, own);
+        }
+
         double apart() {
             return other == null ? 0 : other.sub(eye).length();
         }
@@ -82,6 +88,15 @@ public final class OutsideShot {
 
     /** @param other ce que le joueur regarde, ou {@code null} */
     static Sample look(int tick, String dimension, Subject self, Subject other, Sight sight) {
+        return look(tick, dimension, self, other, sight, 0);
+    }
+
+    /** Un Pokémon peut faire trente centimètres ou neuf mètres : la distance suit sa taille. */
+    static Sample fighter(int tick, String dimension, Subject self, Subject other, Sight sight) {
+        return look(tick, dimension, self, other, sight, Math.max(self.height(), self.width()));
+    }
+
+    private static Sample look(int tick, String dimension, Subject self, Subject other, Sight sight, double own) {
         Vec eye = self.feet().add(0, self.height() * .85, 0);
         Vec seen = other == null ? null : other.feet().add(0, other.height() * .6, 0);
         int[] free = new int[ANGLES * SLOPES.length];
@@ -94,7 +109,7 @@ public final class OutsideShot {
             free[i] = (int) Math.max(0, (clear >= REACH ? REACH : clear - .35) * 10);
             if (seen != null && sight.clear(eye.add(way.scale(Math.min(free[i] / 10., 5))), seen) < .97) blind |= 1L << i;
         }
-        return new Sample(tick, dimension, round(eye), Math.rint(self.yaw()), seen == null ? null : round(seen), size, free, blind);
+        return new Sample(tick, dimension, round(eye), Math.rint(self.yaw()), seen == null ? null : round(seen), size, free, blind, Math.rint(own * 100) / 100);
     }
 
     /** Un journal d'une heure tient en un ou deux mégaoctets. */
@@ -114,10 +129,15 @@ public final class OutsideShot {
         for (int i = 1; i <= samples.size(); i++) {
             if (i < samples.size() && follows(samples.get(i - 1), samples.get(i))) continue;
             if (plan.move == Plan.Move.FIXED) still(samples.subList(from, i), plan, i < samples.size(), keys);
-            else segment(samples, from, i, plan, keys);
+            else segment(samples, from, i, plan, Double.NaN, keys);
             from = i;
         }
         return keys;
+    }
+
+    /** Filme tout le passage d'une seule place : à cet angle du regard de celui qu'on suit. @return ce que coûtent les obstacles */
+    static double from(List<Sample> run, Plan plan, double lean, List<Key> out) {
+        return segment(run, 0, run.size(), plan, lean, out);
     }
 
     private static boolean follows(Sample a, Sample b) {
@@ -126,11 +146,12 @@ public final class OutsideShot {
 
     /** Distance qui montre le joueur en entier, et l'autre s'il n'est pas trop loin, avec cet angle de vue. */
     private static double normal(Sample s, double fov) {
-        double wide = 3.4 + (Math.min(s.apart(), 9) * .3 + Math.min(s.size, 8) * .5) * s.together();
+        double wide = (s.own == 0 ? 3.4 : 1.6 + s.own) + (Math.min(s.apart(), 9) * .3 + Math.min(s.size, 8) * .5) * s.together();
         return wide * Math.tan(Math.toRadians(35)) / Math.tan(Math.toRadians(fov / 2));
     }
 
-    private static void segment(List<Sample> all, int from, int to, Plan plan, List<Key> out) {
+    /** @param lean angle imposé par rapport au regard, ou NaN pour celui du préréglage */
+    private static double segment(List<Sample> all, int from, int to, Plan plan, double lean, List<Key> out) {
         List<Sample> run = all.subList(from, to);
         int n = run.size(), first = all.getFirst().tick, length = Math.max(1, all.getLast().tick - first);
         double[] wanted = new double[n];
@@ -139,7 +160,7 @@ public final class OutsideShot {
             wanted[i] = normal(run.get(i), Ease.lerp(plan.fov, plan.fovEnd, t)) * Ease.lerp(plan.distance, plan.distanceEnd, t);
         }
         // Une orbite peut partir de n'importe où et un profil a deux côtés : on garde le départ le mieux dégagé.
-        double[] starts = switch (plan.move) {
+        double[] starts = !Double.isNaN(lean) ? new double[] {lean} : switch (plan.move) {
             case ORBIT -> new double[] {0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330};
             case SIDE -> new double[] {90, -90};
             default -> new double[] {0};
@@ -148,7 +169,7 @@ public final class OutsideShot {
         int[] choice = null;
         double[] angle = null;
         for (double start : starts) {
-            double[] a = angles(run, plan.move, TURN[plan.calm], start);
+            double[] a = angles(run, plan.move, TURN[plan.calm], start, !Double.isNaN(lean));
             int[] c = new int[n];
             double cost = choose(run, wanted, a, plan.height, c);
             if (cost < best) {
@@ -158,6 +179,7 @@ public final class OutsideShot {
             }
         }
         place(run, plan, wanted, angle, choice, to < all.size(), out);
+        return best;
     }
 
     /** Une seule place pour tout le passage : là où l'on voit le mieux l'endroit où le joueur est resté. */
@@ -204,8 +226,8 @@ public final class OutsideShot {
     }
 
     /** L'angle voulu à chaque instant, ou {@code null} si tout convient. */
-    private static double[] angles(List<Sample> run, Plan.Move move, double turn, double start) {
-        if (move == Plan.Move.FREE) return null;
+    private static double[] angles(List<Sample> run, Plan.Move move, double turn, double start, boolean lean) {
+        if (!lean && (move == Plan.Move.FREE || move == Plan.Move.BATTLE)) return null;
         double[] a = new double[run.size()];
         for (int i = 0; i < a.length; i++) {
             Sample s = run.get(i);
@@ -219,6 +241,10 @@ public final class OutsideShot {
                 Sample o = run.get(j);
                 Vec at = o.other == null ? Vec.heading(o.yaw) : new Vec(o.other.x() - o.eye.x(), 0, o.other.z() - o.eye.z());
                 facing = facing.add(at.length() < .1 ? Vec.heading(o.yaw) : at.scale(1 / at.length()));
+            }
+            if (lean) {
+                a[i] = facing.yaw() + start;
+                continue;
             }
             a[i] = facing.yaw() + (move == Plan.Move.BEHIND ? 180 : move == Plan.Move.SIDE ? start : 0);
             // Pile derrière, le joueur cache ce qu'il regarde ; pile devant, c'est l'autre qui le cache.

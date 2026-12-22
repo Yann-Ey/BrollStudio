@@ -6,6 +6,7 @@ import io.github.yanney.brollstudio.actor.Role;
 import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Encoder;
 import io.github.yanney.brollstudio.math.Vec;
+import io.github.yanney.brollstudio.moment.Fight;
 import io.github.yanney.brollstudio.scene.Scene;
 
 import java.awt.image.BufferedImage;
@@ -35,6 +36,9 @@ public interface Platform {
 
     /** Ceux qui, autour du joueur, sont assez grands pour boucher l'image. */
     List<Subject> crowd();
+
+    /** Le combat Pokémon du joueur, ou {@code null}. */
+    Fight fight();
 
     /** Y a-t-il un bloc quelque part dans cette colonne ? */
     boolean solid(int x, int z);
@@ -82,6 +86,8 @@ public interface Platform {
     boolean ready();
 
     double aspect();
+
+    void closeMenu();
 
     /** Message au-dessus de la barre d'objets. */
     void toast(String key, Object... args);

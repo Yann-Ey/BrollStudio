@@ -5,7 +5,8 @@ import java.util.Locale;
 
 /** Ce qui mérite un repère. La couleur est celle du repère dans Flashback. */
 public enum Kind {
-    SHINY(0xAF8BB1, "follow", "orbit"), LEGENDARY(0xAF8BB1, "follow", "reveal"), CAPTURE(0x718637, "follow", "push"), DEATH(0xE96F24, "follow", "high"),
+    SHINY(0xAF8BB1, "follow", "orbit"), LEGENDARY(0xAF8BB1, "follow", "reveal"), CAPTURE(0x718637, "follow", "push"), BATTLE(0xD22C36, "battle"), KO(0xD22C36),
+    DEATH(0xE96F24, "follow", "high"),
     PLATFORM(0x428DFC, "island", "timelapse"), DIMENSION(0x428DFC, "follow", "reveal"), ADVANCEMENT(0x19F4D6), CRAFT(0x19F4D6),
     /** Les trois touches du joueur. */
     MOMENT(0xD0A12B, "follow"), KEEP(0xD0A12B, "follow"), CUT(0xD22C36);
@@ -29,6 +30,6 @@ public enum Kind {
     }
 
     public boolean cobblemon() {
-        return this == SHINY || this == LEGENDARY || this == CAPTURE;
+        return this == SHINY || this == LEGENDARY || this == CAPTURE || this == BATTLE || this == KO;
     }
 }

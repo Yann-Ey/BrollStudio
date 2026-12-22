@@ -14,10 +14,14 @@ public final class Plan {
         /** Tourne autour. */
         ORBIT,
         /** Posée une fois pour toutes, comme sur un trépied. */
-        FIXED
+        FIXED,
+        /** Change de place selon le combat. Hors d'un combat, comme FREE. */
+        BATTLE
     }
 
     public static final String NONE = "";
+    /** Le soleil est bas et la lumière dorée. */
+    static final int SUNSET = 12200;
 
     /** Nom interne d'un préréglage d'origine, ou nom donné par le joueur. */
     public String id = "";
@@ -31,6 +35,10 @@ public final class Plan {
     public int before = 4, after = 6;
     /** 1 : temps réel. Au-delà, un timelapse ; en dessous, un ralenti. */
     public double speed = 1;
+    /** L'heure du jour pendant ce plan, en ticks, ou -1 pour celle du replay. */
+    public int hour = UNKNOWN;
+    /** Des réglages gardés avant la version 0.4.0 n'ont pas d'heure : ils prennent celle d'origine. */
+    private static final int UNKNOWN = -2;
     /** 0 : la caméra suit chaque pas. 2 : elle ne bouge que si le joueur s'éloigne vraiment, et sans à-coups. */
     public int calm = 2;
 
@@ -47,12 +55,18 @@ public final class Plan {
         this.before = before;
         this.after = after;
         this.speed = speed;
+        hour = -1;
+    }
+
+    private Plan at(int hour) {
+        this.hour = hour;
+        return this;
     }
 
     public static List<Plan> originals() {
         return new ArrayList<>(List.of(
                 new Plan("follow", Move.FREE, 1, 1, -1, 70, 70, 30, 30, 1),
-                new Plan("orbit", Move.ORBIT, .9, .9, 12, 60, 60, 4, 8, 1),
+                new Plan("orbit", Move.ORBIT, .9, .9, 12, 60, 60, 4, 8, 1).at(SUNSET),
                 new Plan("push", Move.SIDE, 1.6, .7, 12, 60, 50, 4, 5, 1),
                 new Plan("reveal", Move.BEHIND, .7, 2.6, 18, 70, 70, 3, 7, 1),
                 new Plan("shoulder", Move.BEHIND, .75, .75, 12, 70, 70, 10, 15, 1),
@@ -60,6 +74,7 @@ public final class Plan {
                 new Plan("profile", Move.SIDE, 1, 1, 6, 55, 55, 8, 12, 1),
                 new Plan("high", Move.FREE, 1.4, 2.2, 65, 60, 60, 3, 6, 1),
                 new Plan("island", Move.ORBIT, 3, 3, 42, 70, 70, 4, 10, 1),
+                new Plan("battle", Move.BATTLE, 1, 1, -1, 55, 55, 10, 15, 1),
                 new Plan("timelapse", Move.FIXED, 2, 2, 30, 70, 70, 120, 5, 10)));
     }
 
@@ -70,6 +85,7 @@ public final class Plan {
     public Plan copy(String name) {
         Plan p = new Plan(name, move, distance, distanceEnd, height, fov, fovEnd, before, after, speed);
         p.calm = calm;
+        p.hour = hour;
         return p;
     }
 
@@ -84,6 +100,11 @@ public final class Plan {
         before = Math.clamp(before, 0, 1200);
         after = Math.clamp(after, 1, 1200);
         calm = Math.clamp(calm, 0, 2);
+        if (hour == UNKNOWN) {
+            Plan original = original(id);
+            hour = original == null ? -1 : original.hour;
+        }
+        hour = Math.clamp(hour, -1, 23999);
         speed = clamp(speed, .1, 60);
         return this;
     }
