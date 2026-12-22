@@ -80,6 +80,7 @@ public final class BrollStudioClient implements ClientModInitializer {
     }
 
     private void endTick(Minecraft mc) {
+        studio.link.always();
         if (mc.level == null || mc.player == null) return;
         while (MENU.consumeClick()) {
             if (studio.director.busy()) studio.director.stop();

@@ -25,7 +25,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -48,7 +50,7 @@ final class Tools {
             effaçant et recréant, puis exporte : d'abord « apercu », et « finale » (4K, long) seulement pour les plans validés.
             20 ticks = 1 seconde. Un plan est une scène Flashback, que le joueur peut aussi retoucher à la main.""";
     private static final int WIDTH = 640, SECOND = 20;
-    private static final DateTimeFormatter FOLDER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss");
+    private static final DateTimeFormatter FOLDER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss"), HOUR = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     /** @param all demandé avec tous les autres depuis le menu */
     private record Export(int scene, String name, Path file, boolean full, boolean all) {}
@@ -58,6 +60,8 @@ final class Tools {
     private final Deque<Export> waiting = new ArrayDeque<>();
     private final List<Export> done = new ArrayList<>();
     private volatile Export current;
+    /** Le dernier export de tous les plans a été annulé. */
+    private boolean stopped;
 
     Tools(Studio studio) {
         this.studio = studio;
@@ -180,6 +184,7 @@ final class Tools {
                     x.addProperty("nom", m.name());
                     x.addProperty("tick", m.tick());
                     x.addProperty("temps", time(m.tick()));
+                    if (j.time(m.tick()) >= 0) x.addProperty("heure_reelle", hour(j, m.tick()));
                     if (m.from() >= 0) {
                         x.addProperty("debut", m.from());
                         x.addProperty("fin", m.to());
@@ -457,8 +462,14 @@ final class Tools {
 
     /** Met tous les plans du replay ouvert en file, en 4K, dans un dossier à part. */
     void exportAll() {
+        exportAll(LocalDateTime.now().format(FOLDER));
+    }
+
+    /** @param into le nom du dossier, dans « videos ». @return le nombre de plans mis en file */
+    int exportAll(String into) {
+        stopped = false;
         try {
-            Path folder = Files.createDirectories(studio.game.folder().resolve("videos").resolve(LocalDateTime.now().format(FOLDER)).toAbsolutePath());
+            Path folder = Files.createDirectories(studio.game.folder().resolve("videos").resolve(into).toAbsolutePath());
             List<Replays.Scene> scenes = Replays.scenes();
             List<Export> asked = new ArrayList<>();
             for (int i = 0; i < scenes.size(); i++) {
@@ -467,12 +478,41 @@ final class Tools {
                 // Le numéro garde l'ordre du replay dans le dossier.
                 asked.add(new Export(i, name, file(folder, "%02d ".formatted(asked.size() + 1) + name, List.of()), true, true));
             }
+            Journal j = studio.moments.journal();
+            if (j != null && !asked.isEmpty()) Files.writeString(folder.resolve("plans.txt"), list(j, asked, scenes));
             synchronized (waiting) {
                 waiting.addAll(asked);
             }
+            return asked.size();
         } catch (ReflectiveOperationException | IOException | RuntimeException e) {
             System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
+            return 0;
         }
+    }
+
+    /** De quoi poser chaque plan en face du rush : la vidéo d'OBS a son heure de début dans son propre fichier de repères. */
+    private static String list(Journal j, List<Export> asked, List<Replays.Scene> scenes) {
+        StringBuilder out = new StringBuilder("PLANS EXTÉRIEURS DE CETTE PARTIE\n\nHeure réelle du début et de la fin de l'action filmée | fichier\n\n");
+        for (Export e : asked) {
+            Replays.Scene s = scenes.get(e.scene);
+            out.append(hour(j, s.start())).append(" à ").append(hour(j, s.end())).append(" | ").append(e.file.getFileName()).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static String hour(Journal j, int tick) {
+        long time = j.time(tick);
+        return time < 0 ? "heure inconnue" : HOUR.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()));
+    }
+
+    boolean busy() {
+        synchronized (waiting) {
+            return current != null || !waiting.isEmpty();
+        }
+    }
+
+    boolean stopped() {
+        return stopped;
     }
 
     /** Un nom que tous les systèmes et logiciels acceptent, jamais celui d'une vidéo qui existe. */
@@ -521,6 +561,7 @@ final class Tools {
         boolean made = Files.exists(last.file), over;
         synchronized (waiting) {
             if (!made) waiting.removeIf(Export::all);
+            stopped |= !made;
             over = waiting.stream().noneMatch(Export::all);
         }
         if (over) studio.game.toast(made ? "brollstudio.export.done" : "brollstudio.export.stopped");

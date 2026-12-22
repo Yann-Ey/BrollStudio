@@ -1,11 +1,14 @@
 package io.github.yanney.brollstudio.link;
 
+import com.google.gson.JsonParser;
 import io.github.yanney.brollstudio.math.Vec;
 
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.RecordComponent;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -13,8 +16,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
+import java.util.zip.ZipFile;
 
 /** Conduit Flashback : ouvrir un replay, s'y déplacer, exporter. Par la réflexion, comme les repères, et jamais sans qu'on le demande. */
 final class Replays {
@@ -68,6 +73,19 @@ final class Replays {
         if (!Files.isDirectory(folder)) return List.of();
         try (Stream<Path> files = Files.list(folder)) {
             return files.filter(f -> f.toString().endsWith(".zip")).sorted(Comparator.comparingLong((Path f) -> f.toFile().lastModified()).reversed()).toList();
+        }
+    }
+
+    /** L'identifiant écrit dans le replay, ou {@code null} s'il est illisible. */
+    static UUID id(Path replay) {
+        try (ZipFile zip = new ZipFile(replay.toFile())) {
+            var meta = zip.getEntry("metadata.json");
+            if (meta == null) return null;
+            try (var in = new InputStreamReader(zip.getInputStream(meta), StandardCharsets.UTF_8)) {
+                return UUID.fromString(JsonParser.parseReader(in).getAsJsonObject().get("uuid").getAsString());
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
         }
     }
 

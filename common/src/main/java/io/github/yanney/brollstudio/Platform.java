@@ -102,6 +102,15 @@ public interface Platform {
 
     String version();
 
+    /** Le nom du monde ou du serveur. */
+    String worldName();
+
+    /** L'âge du monde en ticks, nuits passées comprises ou non. */
+    long worldAge();
+
+    /** Où en sont la souris et l'écran, hors d'une partie : tant que ça ne change pas, personne n'est là. {@code null} ailleurs. */
+    String stillness();
+
     /** L'écran de chargement est-il encore là ? */
     boolean loading();
 

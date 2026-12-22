@@ -38,6 +38,8 @@ public final class Settings {
     public Map<Kind, List<String>> shots = new EnumMap<>(Kind.class);
     /** Flashback enregistre chaque partie du début à la fin, sans qu'on y pense. */
     public boolean autoRecord = true;
+    /** Au menu principal, quand personne n'est là, exporter les plans des parties qui viennent d'être jouées. */
+    public boolean autoExport = true;
     /** Garder le son du jeu dans les plans exportés par Claude. */
     public boolean replaySound = false;
     /** Laisser Claude conduire Flashback depuis cet ordinateur. */

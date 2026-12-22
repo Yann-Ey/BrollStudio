@@ -21,7 +21,18 @@ public final class Journal {
     /** Un plan prêt à être ajouté à Flashback. {@code hour} : heure du jour, ou -1 pour celle du replay. */
     public record Shot(String name, int start, int end, int fov, int fovEnd, double speed, int hour, List<OutsideShot.Key> keys) {}
 
-    private record Line(OutsideShot.Sample s, Moment m, UUID who, Boolean added, BattleShot.Beat b, Referee.Blow h) {}
+    private record Line(OutsideShot.Sample s, Moment m, UUID who, Boolean added, BattleShot.Beat b, Referee.Blow h, Clock t, Boolean exported) {
+        static Line of(Clock t) {
+            return new Line(null, null, null, null, null, null, t, null);
+        }
+    }
+
+    /** L'heure de l'ordinateur à ce tick. Le jeu ralentit et se met en pause : une seule heure de départ ne suffit pas. */
+    record Clock(int tick, long time) {
+        long at(int other) {
+            return time + (other - tick) * 1000L / SECOND;
+        }
+    }
 
     private static final int SECOND = 20;
 
@@ -29,10 +40,13 @@ public final class Journal {
     public final List<Moment> moments = new ArrayList<>();
     final List<BattleShot.Beat> beats = new ArrayList<>();
     final List<Referee.Blow> blows = new ArrayList<>();
+    final List<Clock> clocks = new ArrayList<>();
     /** Le joueur qui enregistre : son pseudo est caché sur les plans. */
     UUID who;
     /** Les plans ont déjà été ajoutés : ceux qu'on efface dans Flashback ne reviennent pas. */
     boolean added;
+    /** L'export automatique a déjà fait ce replay. */
+    boolean exported;
     private final Path file;
     private final StringBuilder unsaved = new StringBuilder();
 
@@ -56,7 +70,9 @@ public final class Journal {
                 if (l.b != null && l.b.bodies() != null) j.beats.add(l.b);
                 if (l.h != null) j.blows.add(l.h);
                 if (l.who != null) j.who = l.who;
+                if (l.t != null) j.clocks.add(l.t);
                 j.added |= l.added != null;
+                j.exported |= l.exported != null;
             }
         } catch (IOException ignored) {
             // Pas de journal pour ce replay.
@@ -66,34 +82,55 @@ public final class Journal {
 
     void owner(UUID player) {
         who = player;
-        write(new Line(null, null, player, null, null, null));
+        write(new Line(null, null, player, null, null, null, null, null));
     }
 
     void sample(OutsideShot.Sample s) {
         samples.add(s);
-        write(new Line(s, null, null, null, null, null));
+        write(new Line(s, null, null, null, null, null, null, null));
         if (samples.size() % 10 == 0) save();
     }
 
     void beat(BattleShot.Beat b) {
         beats.add(b);
-        write(new Line(null, null, null, null, b, null));
+        write(new Line(null, null, null, null, b, null, null, null));
     }
 
     void blow(Referee.Blow b) {
         blows.add(b);
-        write(new Line(null, null, null, null, null, b));
+        write(new Line(null, null, null, null, null, b, null, null));
     }
 
     void moment(Moment m) {
         moments.add(m);
-        write(new Line(null, m, null, null, null, null));
+        write(new Line(null, m, null, null, null, null, null, null));
+        save();
+    }
+
+    /** Ne garde une heure que si la précédente ne la donne plus à une demi-seconde près. */
+    void clock(int tick, long time) {
+        if (!clocks.isEmpty() && Math.abs(clocks.getLast().at(tick) - time) < 500) return;
+        Clock now = new Clock(tick, time);
+        clocks.add(now);
+        write(Line.of(now));
+    }
+
+    /** L'heure réelle de ce tick, en millisecondes depuis 1970, ou -1 si la partie a été enregistrée avant la version 0.5. */
+    public long time(int tick) {
+        Clock before = null;
+        for (Clock c : clocks) if (before == null || c.tick <= tick) before = c;
+        return before == null ? -1 : before.at(tick);
+    }
+
+    public void exported() {
+        exported = true;
+        write(new Line(null, null, null, null, null, null, null, true));
         save();
     }
 
     void added() {
         added = true;
-        write(new Line(null, null, null, true, null, null));
+        write(new Line(null, null, null, true, null, null, null, null));
         save();
     }
 

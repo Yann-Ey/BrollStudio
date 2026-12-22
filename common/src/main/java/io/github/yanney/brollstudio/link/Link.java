@@ -29,6 +29,7 @@ public final class Link {
     private final Studio studio;
     private final Path folder;
     private final Tools tools;
+    private final AutoExport auto;
     private HttpServer server;
     private ExecutorService worker;
     private byte[] key;
@@ -38,6 +39,12 @@ public final class Link {
         this.studio = studio;
         this.folder = folder;
         tools = new Tools(studio);
+        auto = new AutoExport(studio, tools);
+    }
+
+    /** À chaque tick, même dans les menus. */
+    public void always() {
+        auto.tick(System.currentTimeMillis());
     }
 
     /** À chaque tick, dans un monde ou un replay : suit le réglage et fait avancer les exports. */

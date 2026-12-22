@@ -487,6 +487,23 @@ final class GamePlatform implements Platform {
     }
 
     @Override
+    public String worldName() {
+        if (mc.getSingleplayerServer() != null) return mc.getSingleplayerServer().getWorldData().getLevelName();
+        return mc.getCurrentServer() == null ? "" : mc.getCurrentServer().name;
+    }
+
+    @Override
+    public long worldAge() {
+        return mc.level.getGameTime();
+    }
+
+    @Override
+    public String stillness() {
+        if (mc.level != null || mc.getSingleplayerServer() != null || mc.getConnection() != null || loading() || mc.gui.screen() == null) return null;
+        return mc.mouseHandler.xpos() + " " + mc.mouseHandler.ypos() + " " + System.identityHashCode(mc.gui.screen());
+    }
+
+    @Override
     public boolean playing() {
         return mc.level != null;
     }

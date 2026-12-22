@@ -168,5 +168,15 @@
   "brollstudio.menu.plan.count": "Plans : %s (%s:%s)",
   "brollstudio.menu.plan.nothing": "Aucun plan",
   "brollstudio.export.done": "Tous les plans sont dans brollstudio/videos",
-  "brollstudio.export.stopped": "Export arrêté"
+  "brollstudio.export.stopped": "Export arrêté",
+  "brollstudio.menu.mark.fall": "Mes chutes",
+  "brollstudio.menu.mark.miss": "Balls ratées",
+  "brollstudio.menu.mark.try": "Nouveaux essais",
+  "brollstudio.moment.fall": "Chute",
+  "brollstudio.moment.miss": "Ball ratée%s",
+  "brollstudio.moment.try": "Nouvel essai : %s",
+  "brollstudio.menu.plan.for.fall": "Chute",
+  "brollstudio.menu.plan.for.miss": "Ball ratée",
+  "brollstudio.menu.plan.for.try": "Essai",
+  "brollstudio.menu.auto_export": "Exporter les plans tout seul, au menu, après 3 min sans personne"
 }

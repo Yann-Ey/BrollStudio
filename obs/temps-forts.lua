@@ -116,6 +116,7 @@ end
 function M.text(v, marks)
   local lines = {
     "REPÈRES DE LA VIDÉO " .. v.name .. " (durée " .. M.clock(v.total, v) .. ")",
+    v.started and "Début de l'enregistrement : " .. v.started or "",
     "",
     "Comment lire cette liste :",
     "- La vidéo est entière, rien n'a été coupé. Les heures sont comptées depuis son début.",
@@ -191,7 +192,7 @@ local function begin()
     end
   end)
   rec = { path = path, fps_num = video.fps_num, fps_den = video.fps_den, width = video.output_width, height = video.output_height,
-    tracks = math.max(1, tracks), marks = {}, open = {}, count = {}, total = 0 }
+    tracks = math.max(1, tracks), marks = {}, open = {}, count = {}, total = 0, started = os.date("%Y-%m-%d %H:%M:%S") }
 end
 
 local function save()
@@ -205,7 +206,7 @@ local function save()
   if settings.remuxed and ext:lower() == "mkv" then ext = "mp4" end
   local name = base .. "." .. ext
   local v = { path = folder .. name, name = name, base = base, fps_num = rec.fps_num, fps_den = rec.fps_den,
-    width = rec.width, height = rec.height, tracks = rec.tracks, total = math.max(1, rec.total) }
+    width = rec.width, height = rec.height, tracks = rec.tracks, total = math.max(1, rec.total), started = rec.started }
   local target = folder .. base .. " - repères"
   if write(target .. ".xml", M.build(v, rec.marks)) and write(target .. ".txt", M.text(v, rec.marks)) then
     last = string.format("%d repère(s) dans : %s.xml et .txt", #rec.marks, target)

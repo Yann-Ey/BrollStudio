@@ -3,6 +3,8 @@ package io.github.yanney.brollstudio.client;
 import com.cobblemon.mod.common.api.Priority;
 import com.cobblemon.mod.common.api.events.CobblemonEvents;
 import com.cobblemon.mod.common.api.events.pokemon.PokemonCapturedEvent;
+import com.cobblemon.mod.common.api.events.pokeball.ThrownPokeballHitEvent;
+import com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -42,6 +44,7 @@ public final class BrollStudioClient implements ClientModInitializer {
     private static final Set<Item> crafted = new HashSet<>();
     /** Pokémon qui viennent d'apparaître : leurs données arrivent un peu après eux. */
     private final List<PokemonEntity> arrivals = new ArrayList<>();
+    private final Balls balls = new Balls();
     /** Shiny et légendaires chargés autour du joueur, pas encore vus. */
     private final List<PokemonEntity> rares = new ArrayList<>();
     private final Set<UUID> seen = new HashSet<>();
@@ -86,7 +89,14 @@ public final class BrollStudioClient implements ClientModInitializer {
                 if (mc.player != null && mc.player.getUUID().equals(who)) studio.moments.happened(Kind.CAPTURE, name);
             });
         });
+        // Le nom du Pokémon visé ne vient que du serveur, donc seulement en solo ou chez l'hôte.
+        CobblemonEvents.THROWN_POKEBALL_HIT.subscribe(Priority.LOWEST, (Consumer<ThrownPokeballHitEvent>) e -> {
+            var ball = e.getPokeBall().getUUID();
+            String name = name(e.getPokemon().getPokemon());
+            Minecraft.getInstance().execute(() -> balls.named(ball, name));
+        });
         ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+            if (entity instanceof EmptyPokeBallEntity ball) balls.thrown(ball);
             if (entity instanceof PokemonEntity p && p.getId() > 0) arrivals.add(p);
         });
     }
@@ -98,6 +108,7 @@ public final class BrollStudioClient implements ClientModInitializer {
         crafted.clear();
         game.star = null;
         arrivals.clear();
+        balls.clear();
         rares.clear();
         seen.clear();
     }
@@ -118,6 +129,7 @@ public final class BrollStudioClient implements ClientModInitializer {
     }
 
     private void endTick(Minecraft mc) {
+        studio.link.always();
         if (mc.level == null || mc.player == null) return;
         while (MENU.consumeClick()) {
             if (studio.director.busy()) studio.director.stop();
@@ -152,6 +164,7 @@ public final class BrollStudioClient implements ClientModInitializer {
                 if (seen.add(p.getUUID())) studio.moments.happened(p.getPokemon().getShiny() ? Kind.SHINY : Kind.LEGENDARY, name(p.getPokemon()));
             }
         }
+        balls.tick();
         boolean now = mc.player.isDeadOrDying();
         if (now && !dead) studio.moments.happened(Kind.DEATH);
         dead = now;
