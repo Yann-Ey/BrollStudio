@@ -68,7 +68,7 @@ final class Picker {
             List<Entry> all = new ArrayList<>();
             for (String role : k.equals(MINE) ? studio.list("personnages").stream().map(MINE::concat).toList() : studio.game.catalog(k)) {
                 String name = k.equals(MINE) ? role.substring(MINE.length()) : studio.game.roleName(role);
-                all.add(new Entry(role, name, plain(name + " " + role.substring(role.indexOf(':') + 1))));
+                all.add(new Entry(role, name, plain(name + " " + role.substring(role.indexOf(':') + 1) + " " + studio.game.keywords(role))));
             }
             return all;
         });
@@ -104,7 +104,7 @@ final class Picker {
         ry += (KINDS.length + COLUMNS - 1) / COLUMNS * LINE + 2;
         boolean pokemon = kind.equals(Figure.POKEMON);
         int fw = inside - (pokemon ? 62 : 2) - 22;
-        search = ui.field("search", search, t("search"), left, ry, fw, false);
+        search = ui.field("search", search, t(pokemon ? "search.pokemon" : kind.equals(Figure.MOB) ? "search.mob" : "search"), left, ry, fw, false);
         if (pokemon && ui.button(t("shiny"), left + fw + 2, ry, 58, 16, Ui.Look.PAPER, shiny, true)) shiny = !shiny;
         if (ui.button("x", left + inside - 20, ry, 18, 16, Ui.Look.WOOD, false, true)) close();
         ry += 20;

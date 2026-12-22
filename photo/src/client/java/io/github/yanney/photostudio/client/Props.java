@@ -375,13 +375,24 @@ final class Props {
                 renderer.renderLiquid(p, world, to, s, s.getFluidState());
             }
         }
+        // Par-dessus tous les blocs : les fissures les assombrissent.
+        if (f.cracks > 0) for (BlockPos p : list) {
+            pose.pushPose();
+            pose.translate(p.getX(), p.getY(), p.getZ());
+            renderer.renderBreakingTexture(world.getBlockState(p), p, world, pose, Cracks.on(buffers, f.cracks, pose));
+            pose.popPose();
+        }
     }
 
     private <E extends BlockEntity> void entity(E e, Figure f, PoseStack pose, MultiBufferSource buffers, int light) {
         BlockEntityRenderer<E> renderer = mc.getBlockEntityRenderDispatcher().getRenderer(e);
         if (renderer == null) return;
         float ticks = f.moment * 20;
-        renderer.render(e, f.alive ? 0 : ticks - (int) ticks, pose, buffers, light, FULL);
+        float partial = f.alive ? 0 : ticks - (int) ticks;
+        renderer.render(e, partial, pose, buffers, light, FULL);
+        if (f.cracks == 0) return;
+        VertexConsumer cracks = Cracks.on(buffers, f.cracks, pose);
+        renderer.render(e, partial, pose, type -> cracks, light, FULL);
     }
 
     /** Un nuage de petites images qui regardent la caméra. Les places sont toujours les mêmes pour un même accessoire. */

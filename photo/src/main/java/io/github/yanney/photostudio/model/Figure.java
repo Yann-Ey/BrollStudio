@@ -22,6 +22,8 @@ public final class Figure {
     /** La tête, par rapport au corps. */
     public float headYaw, headPitch;
     public float leanForward, leanSide;
+    /** Fissures d'un bloc ou d'une construction, de 0 (intact) à 10 (presque cassé). */
+    public int cracks;
     public Map<String, Limb> limbs = new TreeMap<>();
     /** Main droite, main gauche, bottes, jambières, plastron, casque. */
     public String[] gear = {"", "", "", "", "", ""};
@@ -176,6 +178,7 @@ public final class Figure {
         if (after.glow != before.glow) glow = after.glow;
         if (after.tint != before.tint) tint = after.tint;
         if (after.count != before.count) count = after.count;
+        if (after.cracks != before.cracks) cracks = after.cracks;
         if (after.spread != before.spread) spread = after.spread;
         if (after.open != before.open) open = after.open;
         if (after.opacity != before.opacity) opacity = after.opacity;

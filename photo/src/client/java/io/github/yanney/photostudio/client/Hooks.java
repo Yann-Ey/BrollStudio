@@ -8,6 +8,7 @@ import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Poses;
 import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.model.ElytraModel;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -36,8 +37,13 @@ public final class Hooks {
         if (stage() != null && stage().open()) stage().frame();
     }
 
+    /** Juste avant que le monde soit dessiné pour l'écran. */
+    public static void before(DeltaTracker delta) {
+        if (stage() != null && stage().open()) stage().before(delta);
+    }
+
     public static PhotoScene.Shot camera() {
-        return stage() != null && stage().open() ? stage().studio.scene.camera : null;
+        return stage() != null && stage().open() ? stage().eyes() : null;
     }
 
     public static double fov() {
