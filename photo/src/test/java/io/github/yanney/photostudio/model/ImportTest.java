@@ -54,6 +54,9 @@ class ImportTest {
         assertEquals(0xFF000000 | 4 << 8 | 20, made.getRGB(23, 52));
         // L'avant du bras droit devient celui du gauche.
         assertEquals(0xFF000000 | 44 << 8 | 20, made.getRGB(39, 52));
+        // Un vieux skin sans chapeau a un fond plein à cet endroit : il cacherait la tête.
+        assertEquals(0, made.getRGB(40, 8));
+        assertEquals(0xFF000000 | 40 << 8 | 20, made.getRGB(40, 20));
         assertThrows(IOException.class, () -> SkinLink.ready(png(128, 128)));
         assertThrows(IOException.class, () -> SkinLink.ready("<html></html>            ".getBytes()));
     }

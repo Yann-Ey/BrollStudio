@@ -185,6 +185,13 @@ public final class Hooks {
         return f == null ? null : f.burning;
     }
 
+    /** Cobblemon choisit la pose selon le lieu et le combat : une pose choisie à la main passe avant. {@code null} pour le laisser faire. */
+    public static Boolean poseFits(Entity e, String pose) {
+        Figure f = figure(e);
+        var wanted = f == null ? null : Cast.pose(e, f);
+        return wanted == null ? null : wanted.getPoseName().equals(pose);
+    }
+
     public static boolean shadeless(Entity e) {
         Figure f = figure(e);
         return f != null && f.shadeless;

@@ -614,6 +614,14 @@ final class StudioScreen extends Screen implements Canvas {
         if (stage.shooting() == null) files.forEach(stage::bring);
     }
 
+    boolean dressing() {
+        return editor.dressing();
+    }
+
+    void wear(String skin) {
+        editor.wear(skin);
+    }
+
     boolean addingItems() {
         return editor.addingItems();
     }

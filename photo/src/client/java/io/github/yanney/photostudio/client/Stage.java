@@ -18,6 +18,7 @@ import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Shoot;
+import io.github.yanney.photostudio.model.Stance;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.Util;
 import net.minecraft.client.CameraType;
@@ -303,11 +304,16 @@ final class Stage implements Game {
         String known = textOrNull("photostudio.limb." + key);
         if (known != null) return known;
         StringBuilder out = new StringBuilder();
-        for (String word : key.substring(key.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT).split("[_ ]+|(?<=[a-z])(?=[0-9])")) {
+        for (String word : key.substring(key.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT).split("[_ -]+|(?<=[a-z])(?=[0-9])")) {
             String translated = textOrNull("photostudio.word." + word);
             out.append(out.isEmpty() ? "" : " ").append(translated == null ? word : translated);
         }
         return out.isEmpty() ? key : Character.toUpperCase(out.charAt(0)) + out.substring(1);
+    }
+
+    @Override
+    public String poseName(String pose) {
+        return name(pose);
     }
 
     @Override
@@ -316,6 +322,11 @@ final class Stage implements Game {
         if (!f.isPokemon()) return List.of();
         List<String> all = new ArrayList<>(List.of(""));
         for (PoseType t : PoseType.values()) if (t != PoseType.STAND && !MENU_POSES.contains(t.name())) all.add(t.name());
+        // Chaque modèle a aussi ses propres poses : en combat, dans l'eau, posé sur du sable…
+        if (cast.entity(f) instanceof PokemonEntity p && p.getDelegate() instanceof PokemonClientDelegate state && state.getCurrentModel() != null)
+            state.getCurrentModel().getPoses().keySet().stream().filter(Stance::useful).sorted().map(Stance::named).forEach(all::add);
+        // Le modèle n'est chargé qu'à sa première image.
+        if (!all.contains(f.stance)) all.add(f.stance);
         return all;
     }
 
@@ -459,6 +470,12 @@ final class Stage implements Game {
 
     void bring(Path file) {
         String name = file.getFileName().toString(), low = name.toLowerCase(Locale.ROOT);
+        // Sur les réglages d'un joueur, une image de la taille d'un skin l'habille ; une autre devient un panneau.
+        String skin = screen != null && screen.dressing() && low.endsWith(".png") ? wardrobe.dropped(file) : null;
+        if (skin != null) {
+            screen.wear(skin);
+            return;
+        }
         boolean trinket = screen != null && screen.addingItems() && low.matches(Trinkets.FILES);
         String folder = trinket ? Trinkets.FOLDER : low.matches(Statue.FILES) ? Statue.FOLDER : low.matches(".*\\.(nbt|schem|litematic)") ? Blueprint.FOLDER : low.matches(".*\\.(png|jpe?g)") ? Props.IMAGES : null;
         if (folder == null) {

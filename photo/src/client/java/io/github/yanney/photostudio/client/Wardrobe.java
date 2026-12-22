@@ -4,8 +4,8 @@ import com.mojang.authlib.GameProfile;
 import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.model.SkinLink;
 import net.minecraft.client.Minecraft;
-import net.minecraft.world.level.block.entity.SkullBlockEntity;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -48,7 +48,7 @@ final class Wardrobe {
         }
         busy = true;
         Path folder = Costume.folder(stage.studio.folder);
-        CompletableFuture<Optional<GameProfile>> who = pseudo ? SkullBlockEntity.fetchGameProfile(typed.trim()) : CompletableFuture.completedFuture(Optional.empty());
+        CompletableFuture<Optional<GameProfile>> who = pseudo ? Mojang.player(typed.trim()) : CompletableFuture.completedFuture(Optional.empty());
         who.orTimeout(PATIENCE.toSeconds(), TimeUnit.SECONDS).thenApplyAsync(profile -> {
             try {
                 return save(folder, SkinLink.name(typed), SkinLink.ready(image(pseudo ? worn(profile) : address, true)));
@@ -59,12 +59,25 @@ final class Wardrobe {
             busy = false;
             if (wrong != null) {
                 System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Skin non téléchargé", wrong);
-                stage.studio.notice = stage.text("photostudio.error.skin.fetch");
+                stage.studio.notice = stage.text("photostudio.error.skin." + (refused(wrong) ? "refused" : pseudo ? "player" : "fetch"));
                 return;
             }
             stage.studio.notice = stage.text("photostudio.skin.done", file);
             done.accept(file);
         }, Minecraft.getInstance());
+    }
+
+    /** Range un skin lâché sur la fenêtre. @return son nom, ou {@code null} si cette image n'en est pas un */
+    String dropped(Path file) {
+        try {
+            if (Files.size(file) > SkinLink.HEAVIEST) return null;
+            String name = file.getFileName().toString();
+            String kept = save(Costume.folder(stage.studio.folder), SkinLink.name(name), SkinLink.ready(Files.readAllBytes(file)));
+            stage.studio.notice = stage.text("photostudio.skin.done", kept);
+            return kept;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /** L'adresse du skin que porte ce joueur. */
@@ -83,11 +96,25 @@ final class Wardrobe {
         return image(inside, false);
     }
 
-    private static byte[] read(String address) throws IOException {
+    /** Certains sites de skins ne laissent passer que les navigateurs. */
+    private static boolean refused(Throwable wrong) {
+        for (Throwable t = wrong; t != null; t = t.getCause()) if (t instanceof Refused) return true;
+        return false;
+    }
+
+    private static final class Refused extends IOException {
+        Refused(String site) {
+            super("Refusé par " + site);
+        }
+    }
+
+    static byte[] read(String address) throws IOException {
         try (HttpClient web = HttpClient.newBuilder().connectTimeout(PATIENCE).followRedirects(HttpClient.Redirect.NORMAL).build()) {
             HttpRequest ask = HttpRequest.newBuilder(URI.create(address)).timeout(PATIENCE).header("User-Agent", "photostudio").GET().build();
             HttpResponse<InputStream> answer = web.send(ask, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream in = answer.body()) {
+                if (answer.statusCode() == 404) throw new FileNotFoundException(address);
+                if (answer.statusCode() == 403) throw new Refused(ask.uri().getHost());
                 if (answer.statusCode() != 200) throw new IOException("Réponse " + answer.statusCode());
                 byte[] data = in.readNBytes(SkinLink.HEAVIEST + 1);
                 if (data.length > SkinLink.HEAVIEST) throw new IOException("Fichier trop lourd pour un skin");
