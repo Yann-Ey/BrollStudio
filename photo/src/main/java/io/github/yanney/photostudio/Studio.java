@@ -1,0 +1,344 @@
+package io.github.yanney.photostudio;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonSyntaxException;
+import com.google.gson.reflect.TypeToken;
+import io.github.yanney.photostudio.model.Crowd;
+import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.History;
+import io.github.yanney.photostudio.model.Limb;
+import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Shoot;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+
+/** L'état du studio : la scène montée, ce qui est choisi, et les fichiers. Sans Minecraft. */
+public final class Studio {
+    /** La dernière scène, gardée quand on ferme le studio. */
+    private static final String LAST = "dernier";
+
+    public final Game game;
+    public final Path folder;
+    public final PhotoSettings settings;
+    public final History history = new History();
+    public PhotoScene scene = new PhotoScene();
+    /** Le personnage dont on voit les réglages. */
+    public int selected;
+    /** Les autres personnages choisis : ils suivent ses changements. */
+    public final Set<Integer> also = new LinkedHashSet<>();
+    public String part = "";
+    /** Message en bas de l'écran. */
+    public String notice = "";
+
+    public Studio(Game game, Path folder) {
+        this.game = game;
+        this.folder = folder;
+        this.settings = PhotoSettings.load(folder.resolve("reglages.json"));
+        history.reset(state());
+    }
+
+    public Figure figure() {
+        return scene.find(selected);
+    }
+
+    public void select(int id) {
+        if (id != selected) part = "";
+        selected = id;
+        also.clear();
+    }
+
+    /** Ajoute à la sélection, ou en retire. */
+    public void toggle(int id) {
+        if (selected == 0) {
+            select(id);
+        } else if (id == selected) {
+            int next = also.isEmpty() ? 0 : also.iterator().next();
+            List<Integer> rest = List.copyOf(also);
+            select(next);
+            also.addAll(rest);
+            also.remove(next);
+        } else if (!also.remove(id)) {
+            also.add(id);
+        }
+    }
+
+    public void selectAll() {
+        if (figure() == null && !scene.figures.isEmpty()) selected = scene.figures.getFirst().id;
+        for (Figure f : scene.figures) if (f.id != selected) also.add(f.id);
+    }
+
+    public boolean chosen(int id) {
+        return id == selected || also.contains(id);
+    }
+
+    /** Tous les personnages choisis, le principal en premier. */
+    public List<Figure> chosen() {
+        List<Figure> all = new ArrayList<>();
+        if (figure() != null) all.add(figure());
+        for (int id : also) if (scene.find(id) != null) all.add(scene.find(id));
+        return all;
+    }
+
+    /** Refait sur les autres personnages choisis ce qui vient de changer sur le principal. */
+    public void follow(Figure before) {
+        Figure after = figure();
+        if (after == null || also.isEmpty() || before.id != after.id) return;
+        for (int id : also) {
+            Figure f = scene.find(id);
+            if (f != null) f.follow(before, after);
+        }
+    }
+
+    /** La scène sans sa caméra : annuler ne doit pas déplacer la vue. */
+    private String state() {
+        PhotoScene.Shot camera = scene.camera;
+        scene.camera = null;
+        String json = scene.toJson();
+        scene.camera = camera;
+        return json;
+    }
+
+    public void commit() {
+        history.commit(state());
+    }
+
+    public void undo(boolean back) {
+        commit();
+        String json = back ? history.undo() : history.redo();
+        if (json == null) return;
+        PhotoScene.Shot camera = scene.camera;
+        scene = PhotoScene.fromJson(json);
+        scene.camera = camera;
+        if (figure() == null) select(0);
+        also.removeIf(id -> scene.find(id) == null);
+    }
+
+    public Figure add(String role) {
+        Figure f = new Figure();
+        f.role = role;
+        game.bringInFront(f);
+        scene.add(f);
+        select(f.id);
+        return f;
+    }
+
+    public void duplicate() {
+        List<Integer> copies = chosen().stream().map(f -> scene.copy(f).id).toList();
+        if (copies.isEmpty()) return;
+        select(copies.getFirst());
+        also.addAll(copies.subList(1, copies.size()));
+    }
+
+    public void delete() {
+        scene.figures.removeAll(chosen());
+        select(0);
+    }
+
+    /** Recopie le personnage choisi en foule, et choisit tout le groupe. */
+    public void crowd(Crowd crowd) {
+        Figure from = figure();
+        if (from == null) return;
+        commit();
+        int before = from.id;
+        List<Integer> made = new ArrayList<>();
+        for (Figure f : crowd.make(from)) {
+            if (scene.figures.size() >= Figure.MOST) {
+                notice = game.text("photostudio.crowd.full", Figure.MOST);
+                break;
+            }
+            game.toGround(f);
+            made.add(scene.add(f).id);
+        }
+        select(before);
+        also.addAll(made);
+    }
+
+    // Fichiers
+
+    private Path file(String kind, String name) {
+        return folder.resolve(kind).resolve(clean(name) + ".json");
+    }
+
+    /** Le nom vient d'un champ libre : il ne doit pas pouvoir sortir du dossier. */
+    public static String clean(String name) {
+        return name.replaceAll("[\\\\/:*?\"<>|.\\p{Cntrl}]", "").trim();
+    }
+
+    public List<String> list(String kind) {
+        try (Stream<Path> files = Files.list(folder.resolve(kind))) {
+            return files.map(f -> f.getFileName().toString()).filter(f -> f.endsWith(".json")).map(f -> f.substring(0, f.length() - 5))
+                    .filter(f -> !f.equals(LAST)).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    private boolean write(Path file, String json) {
+        try {
+            Files.createDirectories(file.getParent());
+            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(temp, json);
+            Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (IOException e) {
+            System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Écriture impossible : " + file, e);
+            return false;
+        }
+    }
+
+    public void saveScene(String name) {
+        if (clean(name).isEmpty()) return;
+        notice = game.text(write(file("scenes", name), scene.toJson()) ? "photostudio.saved" : "photostudio.error.write", clean(name));
+    }
+
+    /** @param here monter la scène devant la caméra actuelle, au lieu de l'endroit où elle a été faite */
+    public void loadScene(String name, boolean here) {
+        PhotoScene loaded = read(file("scenes", name));
+        if (loaded == null) {
+            notice = game.text("photostudio.error.read", name);
+            return;
+        }
+        commit();
+        PhotoScene.Shot at = scene.camera;
+        if (here) {
+            loaded.moveTo(at);
+            at.pitch = loaded.camera.pitch;
+            at.roll = loaded.camera.roll;
+            at.fov = loaded.camera.fov;
+            loaded.camera = at;
+        }
+        scene = loaded;
+        select(0);
+        commit();
+    }
+
+    private static PhotoScene read(Path file) {
+        try {
+            return PhotoScene.fromJson(Files.readString(file));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    public void saveLast() {
+        write(file("scenes", LAST), scene.toJson());
+        settings.save(folder.resolve("reglages.json"));
+    }
+
+    public PhotoScene last() {
+        return read(file("scenes", LAST));
+    }
+
+    public void savePose(String name) {
+        Figure f = figure();
+        if (f != null && !clean(name).isEmpty()) write(file("poses", name), new Gson().toJson(f.limbs));
+    }
+
+    public void loadPose(String name) {
+        Figure f = figure();
+        if (f == null) return;
+        try {
+            Map<String, Limb> limbs = new Gson().fromJson(Files.readString(file("poses", name)), new TypeToken<TreeMap<String, Limb>>() {}.getType());
+            if (limbs == null) return;
+            limbs.values().removeIf(java.util.Objects::isNull);
+            f.limbs = limbs;
+        } catch (IOException | JsonSyntaxException e) {
+            notice = game.text("photostudio.error.read", name);
+        }
+    }
+
+    /** Garde les personnages choisis, avec leur pose et leur tenue, pour les remettre dans une autre scène. */
+    public void saveCast(String name) {
+        if (clean(name).isEmpty() || figure() == null) return;
+        PhotoScene kept = new PhotoScene();
+        for (Figure f : chosen()) kept.figures.add(f.snapshot());
+        notice = game.text(write(file("personnages", name), kept.toJson()) ? "photostudio.saved" : "photostudio.error.write", clean(name));
+    }
+
+    /** Remet devant la caméra des personnages gardés, avec leurs écarts. */
+    public void addCast(String name) {
+        PhotoScene kept = read(file("personnages", name));
+        if (kept == null || kept.figures.isEmpty()) {
+            notice = game.text("photostudio.error.read", name);
+            return;
+        }
+        Figure first = kept.figures.getFirst(), at = first.snapshot();
+        double x = first.x, y = first.y, z = first.z;
+        game.bringInFront(at);
+        double turn = Math.toRadians(at.yaw - first.yaw), cos = Math.cos(turn), sin = Math.sin(turn);
+        List<Integer> made = new ArrayList<>();
+        for (Figure f : kept.figures) {
+            double dx = f.x - x, dz = f.z - z;
+            f.x = at.x + dx * cos - dz * sin;
+            f.y = at.y + f.y - y;
+            f.z = at.z + dx * sin + dz * cos;
+            f.yaw += (float) Math.toDegrees(turn);
+            made.add(scene.add(f).id);
+        }
+        select(made.getFirst());
+        also.addAll(made.subList(1, made.size()));
+    }
+
+    /** Se place sur une vue gardée. */
+    public void view(int n) {
+        if (n >= 0 && n < scene.shots.size()) scene.camera = scene.shots.get(n).copy();
+    }
+
+    public void trash(String kind, String name) {
+        Path file = file(kind, name);
+        try {
+            // Dans une corbeille : un clic de travers ne doit pas perdre une scène.
+            Path bin = folder.resolve("corbeille").resolve(kind + "-" + file.getFileName());
+            Files.createDirectories(bin.getParent());
+            Files.move(file, bin, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            notice = game.text("photostudio.error.write", name);
+        }
+    }
+
+    /** Le nom dans la langue du jeu ; un pseudo ou un fichier reste tel quel. */
+    public String name(Figure f) {
+        if (f.title().isEmpty()) return f.isPlayer() ? game.text("photostudio.me") : "?";
+        if (f.isPlayer() || f.isModel() || f.kind().equals(Figure.STRUCTURE) || f.kind().equals(Figure.IMAGE)) return f.title();
+        return game.roleName(f.kind() + f.subject().trim().replaceFirst("[ \\[{].*", ""));
+    }
+
+    // Photo
+
+    /** Les rendus cochés qui existent encore : un shader peut avoir été supprimé. */
+    public List<String> looks() {
+        List<String> packs = game.shaders();
+        List<String> kept = settings.looks.stream().filter(l -> l.equals(PhotoSettings.PLAIN) || packs.contains(l)).toList();
+        return kept.isEmpty() ? List.of(PhotoSettings.PLAIN) : kept;
+    }
+
+    public List<Shoot> plan() {
+        return Shoot.plan(settings, scene, looks(), this::name);
+    }
+
+    public Path photos() {
+        return folder.resolve("photos");
+    }
+
+    public void shoot() {
+        List<Shoot> plan = plan();
+        if (plan.isEmpty() || game.shooting() != null) return;
+        Path to = photos().resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")));
+        settings.save(folder.resolve("reglages.json"));
+        // La scène à côté des images : on peut refaire la photo plus tard, au pixel près.
+        write(to.resolve("scene.json"), scene.toJson());
+        game.shoot(plan, to);
+    }
+}

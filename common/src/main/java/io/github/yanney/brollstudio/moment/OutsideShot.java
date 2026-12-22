@@ -25,6 +25,36 @@ public final class OutsideShot {
     /** Part du trajet libre entre deux points, de 0 à 1. */
     public interface Sight {
         double clear(Vec from, Vec to);
+
+        /** La même vue, arrêtée aussi par ceux qui se trouvent sur le trajet. Celui qu'on regarde ne se cache pas lui-même. */
+        default Sight past(List<Subject> crowd) {
+            return (from, to) -> {
+                double clear = clear(from, to);
+                for (Subject s : crowd) clear = Math.min(clear, reach(s, from, to));
+                return clear;
+            };
+        }
+    }
+
+    /** Ailes et queues dépassent du volume que donne le jeu, en blocs. */
+    private static final double WINGS = .5;
+
+    /** Part du trajet avant d'entrer dans ce personnage, ou 1 si le trajet l'évite, en part ou s'y termine. */
+    private static double reach(Subject s, Vec from, Vec to) {
+        double r = s.width() / 2 + WINGS, in = 0, out = 1;
+        double[] a = {from.x(), from.y(), from.z()}, b = {to.x(), to.y(), to.z()};
+        double[] low = {s.feet().x() - r, s.feet().y(), s.feet().z() - r}, high = {s.feet().x() + r, s.feet().y() + s.height() + WINGS, s.feet().z() + r};
+        for (int i = 0; i < 3; i++) {
+            double d = b[i] - a[i];
+            if (Math.abs(d) < 1e-9) {
+                if (a[i] < low[i] || a[i] > high[i]) return 1;
+                continue;
+            }
+            double t0 = (low[i] - a[i]) / d, t1 = (high[i] - a[i]) / d;
+            in = Math.max(in, Math.min(t0, t1));
+            out = Math.min(out, Math.max(t0, t1));
+        }
+        return in <= 0 || in >= out || out >= 1 ? 1 : in;
     }
 
     /**

@@ -128,6 +128,12 @@ final class Ui {
         return focus.equals(id);
     }
 
+    /** Met le curseur dans un champ sans attendre un clic. */
+    void focus(String id, String value) {
+        focus = id;
+        typed = value;
+    }
+
     void set(String value) {
         typed = value;
         typing = true;

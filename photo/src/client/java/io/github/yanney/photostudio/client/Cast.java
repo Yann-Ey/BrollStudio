@@ -1,0 +1,256 @@
+package io.github.yanney.photostudio.client;
+
+import com.cobblemon.mod.common.CobblemonEntities;
+import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
+import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
+import com.cobblemon.mod.common.api.pokemon.aspect.AspectProvider;
+import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
+import com.cobblemon.mod.common.entity.PoseType;
+import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.yanney.photostudio.actor.Costume;
+import io.github.yanney.photostudio.client.mixin.WalkAnimationAccessor;
+import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.PhotoScene;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.TagParser;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Marker;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/** Fait exister dans le monde les personnages de la scène, sur cet ordinateur seulement. */
+final class Cast {
+    private static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
+    /** Laisse finir de taper un pseudo ou une espèce avant de changer de personnage. */
+    private static final long PATIENCE = 400;
+    /** Loin des numéros du mod B-roll, qui commencent plus haut. */
+    private static int nextId = -7_000_000;
+
+    private static final class Puppet {
+        String role = "", wanted = "";
+        long since;
+        Entity entity;
+        /** Animation de Cobblemon en cours, avec son instant. */
+        String played = "";
+        final String[] gear = {"", "", "", "", "", ""};
+    }
+
+    private final Stage stage;
+    private final Map<Integer, Puppet> puppets = new HashMap<>();
+    private final Map<Entity, Integer> owners = new HashMap<>();
+    private ClientLevel level;
+
+    Cast(Stage stage) {
+        this.stage = stage;
+    }
+
+    Figure figure(Entity e) {
+        Integer id = owners.get(e);
+        return id == null ? null : stage.studio.scene.find(id);
+    }
+
+    Entity entity(Figure f) {
+        Puppet p = puppets.get(f.id);
+        return p == null ? null : p.entity;
+    }
+
+    void clear() {
+        puppets.values().forEach(this::remove);
+        puppets.clear();
+        owners.clear();
+    }
+
+    private void remove(Puppet p) {
+        if (p.entity == null) return;
+        owners.remove(p.entity);
+        if (level != null) level.removeEntity(p.entity.getId(), Entity.RemovalReason.DISCARDED);
+    }
+
+    void sync(PhotoScene scene) {
+        ClientLevel now = Minecraft.getInstance().level;
+        if (now != level) {
+            clear();
+            level = now;
+        }
+        puppets.entrySet().removeIf(e -> {
+            if (scene.find(e.getKey()) != null) return false;
+            remove(e.getValue());
+            return true;
+        });
+        stage.props.keep(puppets.keySet());
+        for (Figure f : scene.figures) {
+            Puppet p = puppets.computeIfAbsent(f.id, k -> new Puppet());
+            if (!p.wanted.equals(f.role)) {
+                p.wanted = f.role;
+                p.since = p.role.isEmpty() ? 0 : System.currentTimeMillis();
+            }
+            if (!p.role.equals(p.wanted) && System.currentTimeMillis() - p.since > PATIENCE) {
+                p.role = p.wanted;
+                Entity made = create(f);
+                // Un nom pas encore complet ne fait pas disparaître le personnage précédent.
+                if (made != null) replace(p, made, f.id);
+            }
+            if (p.entity != null) dress(p, f);
+        }
+    }
+
+    private void replace(Puppet p, Entity made, int id) {
+        remove(p);
+        p.entity = made;
+        java.util.Arrays.fill(p.gear, "");
+        made.setId(nextId--);
+        made.noCulling = true;
+        made.setSilent(true);
+        owners.put(made, id);
+        level.addEntity(made);
+    }
+
+    private Entity create(Figure f) {
+        try {
+            if (f.isPlayer()) return new FigurePlayer(level, Costume.parse(f.subject(), stage.studio.folder));
+            if (f.isPokemon()) return pokemon(f.subject());
+            if (f.isProp()) return stage.props.make(f, level) ? new Marker(EntityType.MARKER, level) : null;
+            Entity made = summon(f.subject());
+            // Une créature a des membres et un équipement, une flèche ou un bateau n'en ont pas.
+            return made instanceof LivingEntity == f.isMob() ? made : null;
+        } catch (RuntimeException e) {
+            // Un autre mod peut refuser de créer une créature hors du serveur.
+            System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Personnage impossible : " + f.role, e);
+            return null;
+        }
+    }
+
+    /** {@code creeper}, ou {@code sheep{Color:5}} avec des données comme dans /summon. */
+    private Entity summon(String text) {
+        int cut = text.indexOf('{');
+        ResourceLocation id = ResourceLocation.tryParse((cut < 0 ? text : text.substring(0, cut)).trim().toLowerCase(Locale.ROOT));
+        EntityType<?> type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+        if (type == null || type == EntityType.PLAYER ) return null;
+        Entity made = type.create(level);
+        if (made == null) return null;
+        if (cut >= 0) {
+            try {
+                CompoundTag data = made.saveWithoutId(new CompoundTag());
+                made.load(data.merge(TagParser.parseTag(text.substring(cut))));
+            } catch (CommandSyntaxException e) {
+                return null;
+            }
+        }
+        return made;
+    }
+
+    private Entity pokemon(String properties) {
+        PokemonProperties wanted = PokemonProperties.Companion.parse(properties);
+        if (wanted.getSpecies() == null || PokemonSpecies.getByIdentifier(species(wanted.getSpecies())) == null) return null;
+        var pokemon = wanted.create();
+        PokemonEntity entity = new PokemonEntity(level, pokemon, CobblemonEntities.POKEMON);
+        // Le serveur calcule d'habitude ces données : sans elles, un shiny garde ses couleurs normales.
+        Set<String> aspects = new HashSet<>(wanted.getAspects());
+        for (AspectProvider provider : AspectProvider.Companion.getProviders()) aspects.addAll(provider.provide(pokemon));
+        if (pokemon.getShiny()) aspects.add("shiny");
+        entity.getEntityData().set(PokemonEntity.getSPECIES(), pokemon.getSpecies().getResourceIdentifier().toString());
+        entity.getEntityData().set(PokemonEntity.getASPECTS(), aspects);
+        // À son apparition, Cobblemon tourne un Pokémon dans une direction au hasard pendant une seconde.
+        entity.setTicksLived(20);
+        return entity;
+    }
+
+    private static ResourceLocation species(String name) {
+        return name.contains(":") ? ResourceLocation.parse(name) : ResourceLocation.fromNamespaceAndPath("cobblemon", name);
+    }
+
+    /** Accessoires, bateaux, flèches… : pas de tête ni de membres. */
+    private void still(Entity e, Figure f) {
+        e.setPos(f.x, f.y, f.z);
+        e.xo = e.xOld = f.x;
+        e.yo = e.yOld = f.y;
+        e.zo = e.zOld = f.z;
+        e.setDeltaMovement(Vec3.ZERO);
+        e.setYRot(f.yaw);
+        e.yRotO = f.yaw;
+        if (!f.alive) e.tickCount = (int) (f.moment * 20);
+        if (f.isProp()) e.setBoundingBox(stage.props.box(f));
+    }
+
+    /** Lance un cri ou une attaque et l'arrête à l'instant voulu. */
+    private static void play(Puppet p, PokemonEntity pokemon, Figure f) {
+        if (!(pokemon.getDelegate() instanceof PokemonClientDelegate state) || state.getCurrentModel() == null) return;
+        String wanted = f.action.isEmpty() ? "" : f.alive ? f.action : f.action + "@" + f.moment;
+        boolean over = f.alive && !wanted.isEmpty() && state.getPrimaryAnimation() == null && state.getActiveAnimations().isEmpty();
+        if (wanted.equals(p.played) && !over) return;
+        p.played = wanted;
+        state.setPrimaryAnimation(null);
+        state.getActiveAnimations().clear();
+        if (wanted.isEmpty()) return;
+        if (!f.alive) {
+            // Cobblemon compte depuis zéro un Pokémon arrêté : l'animation doit partir de là.
+            state.updateAge(0);
+            state.updatePartialTicks(0);
+        }
+        state.addFirstAnimation(Set.of(f.action));
+    }
+
+    /** Recopie la scène sur l'entité, à chaque image : rien de ce que le jeu change de lui-même ne reste. */
+    private void dress(Puppet p, Figure f) {
+        if (!(p.entity instanceof LivingEntity e)) {
+            still(p.entity, f);
+            return;
+        }
+        e.setPos(f.x, f.y, f.z);
+        e.xo = e.xOld = f.x;
+        e.yo = e.yOld = f.y;
+        e.zo = e.zOld = f.z;
+        e.setDeltaMovement(Vec3.ZERO);
+        e.setYRot(f.yaw);
+        e.yRotO = e.yBodyRot = e.yBodyRotO = f.yaw;
+        e.yHeadRot = e.yHeadRotO = f.yaw + f.headYaw;
+        e.setXRot(f.headPitch);
+        e.xRotO = f.headPitch;
+        e.setOnGround(true);
+        var scale = e.getAttribute(Attributes.SCALE);
+        if (scale != null && scale.getBaseValue() != f.scale) scale.setBaseValue(f.scale);
+        if (!f.alive) e.tickCount = (int) (f.moment * 20);
+        WalkAnimationAccessor walk = (WalkAnimationAccessor) e.walkAnimation;
+        walk.photostudio$speed(f.stride);
+        walk.photostudio$speedOld(f.stride);
+        walk.photostudio$position(f.alive ? e.tickCount * f.stride : f.moment * 20);
+        if (e instanceof Mob m && m.isBaby() != f.baby) m.setBaby(f.baby);
+        for (int i = 0; i < SLOTS.length; i++) equip(p, f, i);
+        if (e instanceof PokemonEntity pokemon) {
+            PoseType pose = PoseType.STAND;
+            for (PoseType t : PoseType.values()) if (t.name().equals(f.stance)) pose = t;
+            pokemon.getEntityData().set(PokemonEntity.getPOSE_TYPE(), pose);
+            pokemon.getEntityData().set(PokemonEntity.getFREEZE_FRAME(), f.alive ? -1f : f.moment);
+            play(p, pokemon, f);
+            pokemon.getEntityData().set(PokemonEntity.getHIDE_LABEL(), !f.named);
+            return;
+        }
+        e.setPose("CROUCHING".equals(f.stance) ? Pose.CROUCHING : Pose.STANDING);
+        if (e instanceof FigurePlayer player) player.using(f.using && !(player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()));
+    }
+
+    private void equip(Puppet p, Figure f, int slot) {
+        if (p.gear[slot].equals(f.gear[slot])) return;
+        p.gear[slot] = f.gear[slot];
+        ItemStack stack = stage.props.item(f.gear[slot]);
+        if (p.entity instanceof PokemonEntity pokemon) pokemon.getEntityData().set(PokemonEntity.getSHOWN_HELD_ITEM(), stack);
+        else if (p.entity instanceof LivingEntity e) e.setItemSlot(SLOTS[slot], stack);
+    }
+}

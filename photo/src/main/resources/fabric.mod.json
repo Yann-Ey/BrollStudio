@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "photostudio",
+  "version": "${version}",
+  "name": "Studio photo",
+  "description": "Monter une scène de miniature dans Minecraft et Cobblemon : joueurs, Pokémon et mobs posés membre par membre, puis photos 4K détourées.",
+  "authors": ["Yann-Ey"],
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": { "client": ["io.github.yanney.photostudio.client.PhotoStudioClient"] },
+  "mixins": [{ "config": "photostudio.client.mixins.json", "environment": "client" }],
+  "depends": { "fabricloader": ">=0.16.0", "minecraft": "~1.21.1", "java": ">=21", "fabric-api": "*", "cobblemon": ">=1.7.3" }
+}

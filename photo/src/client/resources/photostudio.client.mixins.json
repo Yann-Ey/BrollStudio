@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "io.github.yanney.photostudio.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["AgeableListModelInvoker", "CameraMixin", "ClientLevelMixin", "EntityMixin", "EntityRenderDispatcherMixin", "FogRendererMixin", "GameRendererMixin", "ItemInHandLayerMixin", "LevelRendererMixin", "LivingEntityRendererMixin", "MinecraftMixin", "ModelPartMixin", "WalkAnimationAccessor"],
+  "injectors": { "defaultRequire": 1 }
+}

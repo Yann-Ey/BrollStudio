@@ -1,0 +1,98 @@
+package io.github.yanney.photostudio.model;
+
+import java.nio.ByteBuffer;
+
+/** Passe de l'image lue sur la carte graphique (RGBA, bas en premier) à celle du fichier PNG (haut en premier). */
+public final class Pixels {
+    private Pixels() {}
+
+    /**
+     * @param factor nombre de pixels lus par pixel du fichier, dans chaque sens : 2 lisse les bords
+     * @param keyed  faux : image pleine ; vrai : fond transparent, couleurs lues multipliées par leur opacité
+     * @return les pixels en ARGB
+     */
+    public static int[] convert(ByteBuffer in, int width, int height, int factor, boolean keyed) {
+        int w = width / factor, h = height / factor, n = factor * factor;
+        int[] out = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            int row = (h - 1 - y) * factor;
+            for (int x = 0; x < w; x++) {
+                int r = 0, g = 0, b = 0, a = 0;
+                for (int sy = 0; sy < factor; sy++) for (int sx = 0; sx < factor; sx++) {
+                    int i = ((row + sy) * width + x * factor + sx) * 4;
+                    r += in.get(i) & 255;
+                    g += in.get(i + 1) & 255;
+                    b += in.get(i + 2) & 255;
+                    a += keyed ? in.get(i + 3) & 255 : 255;
+                }
+                if (a == 0) continue;
+                // Sans cette division, un bord à moitié transparent serait trop sombre dans Photoshop.
+                out[y * w + x] = Math.round((float) a / n) << 24 | back(r, a) << 16 | back(g, a) << 8 | back(b, a);
+            }
+        }
+        return out;
+    }
+
+    /** Vide les pixels où la carte graphique n'a rien dessiné devant le ciel. @return le même tampon, couleurs multipliées par l'opacité */
+    public static ByteBuffer skyless(ByteBuffer rgba, java.nio.FloatBuffer depth) {
+        for (int i = 0, n = depth.capacity(); i < n; i++) {
+            if (depth.get(i) >= 1) rgba.putInt(i * 4, 0);
+            else rgba.put(i * 4 + 3, (byte) 255);
+        }
+        return rgba;
+    }
+
+    /**
+     * Découpe une image pleine avec l'opacité d'une autre. Au bord, la couleur vient de l'intérieur du sujet :
+     * sinon un liseré de décor resterait autour.
+     */
+    public static int[] cut(int[] full, int[] mask, int w, int h) {
+        int[] out = new int[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = y * w + x, a = mask[i] >>> 24;
+            if (a == 0) continue;
+            int color = full[i];
+            if (edge(mask, x, y, w, h)) {
+                int r = 0, g = 0, b = 0, n = 0;
+                for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) {
+                    int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h || mask[ny * w + nx] >>> 24 < 255 || edge(mask, nx, ny, w, h)) continue;
+                    int c = full[ny * w + nx];
+                    r += c >> 16 & 255;
+                    g += c >> 8 & 255;
+                    b += c & 255;
+                    n++;
+                }
+                if (n > 0) color = r / n << 16 | g / n << 8 | b / n;
+            }
+            out[i] = a << 24 | color & 0xFFFFFF;
+        }
+        return out;
+    }
+
+    /** Vrai si le pixel touche le vide : le lissage du shader y a déjà mélangé le décor. */
+    private static boolean edge(int[] mask, int x, int y, int w, int h) {
+        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+            int nx = x + dx, ny = y + dy;
+            if (nx >= 0 && ny >= 0 && nx < w && ny < h && mask[ny * w + nx] >>> 24 < 255) return true;
+        }
+        return false;
+    }
+
+    private static int back(int color, int alpha) {
+        return Math.min(255, Math.round(color * 255f / alpha));
+    }
+
+    /** Carte de profondeur : blanc devant la caméra, noir à {@code far} blocs. @param depth valeurs brutes de la carte graphique */
+    public static short[] depth(java.nio.FloatBuffer depth, int width, int height, int factor, float zNear, float zFar, float near, float far) {
+        int w = width / factor, h = height / factor;
+        short[] out = new short[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            float z = depth.get((h - 1 - y) * factor * width + x * factor) * 2 - 1;
+            float blocks = 2 * zNear * zFar / (zFar + zNear - z * (zFar - zNear));
+            float t = Math.max(0, Math.min(1, (blocks - near) / Math.max(.01f, far - near)));
+            out[y * w + x] = (short) Math.round((1 - t) * 65535);
+        }
+        return out;
+    }
+}

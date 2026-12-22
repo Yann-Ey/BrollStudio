@@ -1,0 +1,89 @@
+package io.github.yanney.photostudio;
+
+import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Shoot;
+
+import java.nio.file.Path;
+import java.util.List;
+
+/** Ce que le studio demande à Minecraft. */
+public interface Game {
+    /** Un membre du personnage choisi. @param key son chemin dans le modèle, gardé dans la scène */
+    record Part(String key, String name) {}
+
+    String text(String key, Object... args);
+
+    /** La traduction, ou {@code null} s'il n'y en a pas. */
+    String textOrNull(String key);
+
+    List<Part> parts(Figure f);
+
+    /** Les poses propres au jeu : celles de Cobblemon pour un Pokémon, accroupi pour un joueur. */
+    List<String> stances(Figure f);
+
+    /** Animations de Cobblemon qu'on peut arrêter : cri, attaque… */
+    List<String> actions(Figure f);
+
+    /** Tout ce qu'on peut ajouter d'un type, comme {@code mob:} : la liste des rôles. */
+    List<String> catalog(String kind);
+
+    /** Le nom affiché par le jeu, dans la langue du joueur. */
+    String roleName(String role);
+
+    /** Dessine une petite image de 16 pixels de ce rôle. */
+    void icon(String role, int x, int y);
+
+    /** Dessine une image du dossier {@code guides}, étirée. @param strength opacité de 0 à 1 */
+    void guide(String name, int x, int y, int w, int h, float strength);
+
+    /** Les images et constructions déposées par le joueur. */
+    List<String> files(String folder);
+
+    /** Un réglage propre à un bloc, comme {@code facing} ou {@code lit}. */
+    record Trait(String name, String value, List<String> values) {}
+
+    List<Trait> traits(Figure f);
+
+    /** Le même bloc avec un autre réglage. */
+    String withTrait(String role, String name, String value);
+
+    /** Vrai pour ce qui a un couvercle ou un faisceau à ouvrir. */
+    boolean opens(Figure f);
+
+    /** Recopie dans un fichier les blocs entre deux coins. */
+    void copyBlocks(String name);
+
+    /** Le bloc visé au milieu de la vue devient un coin de la zone à recopier. */
+    void aimCorner(boolean first);
+
+    /** Les coordonnées de ce coin, ou un tiret. */
+    String corner(boolean first);
+
+    List<String> suggestRole(String typed);
+
+    List<String> suggestItem(String typed);
+
+    /** Les shaders installés, vide sans Iris. */
+    List<String> shaders();
+
+    /** Le shader en cours, vide s'il n'y en a pas. */
+    String shader();
+
+    void shader(String pack);
+
+    /** Pose un nouveau personnage là où la caméra regarde. */
+    void bringInFront(Figure f);
+
+    void toGround(Figure f);
+
+    void lookAtCamera(Figure f, boolean headOnly);
+
+    int worldHour();
+
+    void shoot(List<Shoot> list, Path folder);
+
+    /** Images déjà prises et total, ou {@code null} si aucune photo n'est en cours. */
+    int[] shooting();
+
+    void openFolder(Path folder);
+}

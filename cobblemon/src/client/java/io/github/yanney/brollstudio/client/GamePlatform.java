@@ -144,6 +144,13 @@ final class GamePlatform implements Platform {
         return watched == null ? null : GameActor.subject(watched, 1);
     }
 
+    @Override
+    public List<Subject> crowd() {
+        LocalPlayer p = mc.player;
+        return mc.level.getEntities(p, p.getBoundingBox().inflate(16), e -> e instanceof LivingEntity && !e.isInvisible() && !e.isSpectator() && e != p.getVehicle()
+                && e.getBbWidth() * e.getBbHeight() >= 1).stream().map(e -> GameActor.subject(e, 1)).toList();
+    }
+
     /** Le joueur a-t-il ce Pokémon sous les yeux ? */
     boolean sees(Entity e) {
         LocalPlayer p = mc.player;

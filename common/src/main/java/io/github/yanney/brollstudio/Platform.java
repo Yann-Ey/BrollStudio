@@ -33,6 +33,9 @@ public interface Platform {
     /** Ce qui compte autour du joueur (un shiny, son adversaire, ce qu'il regarde), ou {@code null}. */
     Subject watched();
 
+    /** Ceux qui, autour du joueur, sont assez grands pour boucher l'image. */
+    List<Subject> crowd();
+
     /** Y a-t-il un bloc quelque part dans cette colonne ? */
     boolean solid(int x, int z);
 

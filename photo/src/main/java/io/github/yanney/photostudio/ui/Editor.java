@@ -1,0 +1,717 @@
+package io.github.yanney.photostudio.ui;
+
+import io.github.yanney.photostudio.Game;
+import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.actor.Costume;
+import io.github.yanney.photostudio.model.Crowd;
+import io.github.yanney.photostudio.model.Dyes;
+import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Framing;
+import io.github.yanney.photostudio.model.Limb;
+import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Poses;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+
+/** Le menu du studio : la troupe à gauche, les réglages à droite, la photo au milieu. */
+public final class Editor {
+    private enum Tab { PLACE, POSE, OUTFIT, CROWD, CAMERA, WORLD, PHOTO, SCENES, HELP }
+
+    private static final int HELP = 6;
+    /** Temps laissé pour lire un message, en millisecondes. */
+    private static final long NOTICE = 7000;
+    private static final int LEFT = 104, RIGHT = 158, ROW = 17;
+    private static final String SHINE = "[enchantment_glint_override=true]";
+    private static final String[] GEAR = {"main", "off", "feet", "legs", "chest", "head"};
+
+    private final Studio studio;
+    private final Ui ui = new Ui();
+    private Tab tab = Tab.PLACE;
+    private boolean panels = true;
+    private final int[] scroll = new int[Tab.values().length];
+    private int castScroll;
+    private int y, top, bottom, content;
+    /** Le curseur tenu à la souris. */
+    private String held = "";
+    private int heldX;
+    private float heldValue;
+    private boolean down, fine;
+    private int frame;
+    private String sceneName = "", poseName = "", castName = "", blockName = "", tint;
+    private String told = "";
+    private long toldAt;
+    private final Crowd crowd = new Crowd();
+    private final Picker picker;
+
+    public Editor(Studio studio) {
+        this.studio = studio;
+        this.picker = new Picker(studio, ui);
+    }
+
+    // Souris et clavier
+
+    /** @return vrai si le clic est pour le menu, faux s'il est pour la photo */
+    public boolean press(double x, double my, int button, int width) {
+        down = true;
+        if (picker.open || panels && (x < LEFT + 6 || x >= width - RIGHT - 6)) {
+            ui.click(x, my, button);
+            return true;
+        }
+        ui.blur();
+        return false;
+    }
+
+    public void release() {
+        down = false;
+        held = "";
+        studio.commit();
+    }
+
+    public void fine(boolean shift) {
+        fine = shift;
+    }
+
+    public boolean scroll(double x, double amount, int width) {
+        if (picker.open) {
+            picker.scroll(amount);
+            return true;
+        }
+        if (!panels) return false;
+        if (x < LEFT + 6) castScroll = Math.max(0, castScroll - (int) Math.signum(amount));
+        else if (x >= width - RIGHT - 6) scroll[tab.ordinal()] = Math.max(0, scroll[tab.ordinal()] - (int) (amount * ROW));
+        else return false;
+        return true;
+    }
+
+    public boolean typing() {
+        return ui.editing() || picker.open;
+    }
+
+    public boolean type(String s) {
+        if (!ui.editing()) return false;
+        ui.type(s);
+        return true;
+    }
+
+    public boolean key(boolean backspace, boolean leave) {
+        if (picker.open && leave) {
+            picker.close();
+            return true;
+        }
+        if (!ui.editing()) return picker.open;
+        if (backspace) ui.backspace();
+        else if (leave) ui.blur();
+        return true;
+    }
+
+    public void togglePanels() {
+        panels = !panels;
+        ui.blur();
+    }
+
+    public boolean takeSound() {
+        return ui.takeSound();
+    }
+
+    public boolean posing() {
+        return tab == Tab.POSE && panels;
+    }
+
+    /** Ouvre l'onglet des membres, par exemple après un double clic sur un personnage. */
+    public void pose() {
+        tab = Tab.POSE;
+    }
+
+    /** Vrai pendant que la fenêtre d'ajout cache la photo. */
+    public boolean adding() {
+        return picker.open;
+    }
+
+    public void add() {
+        picker.show(Figure.POKEMON, 0);
+    }
+
+    // Dessin
+
+    public void draw(Canvas c, int mx, int my) {
+        ui.begin(c, mx, my);
+        frame++;
+        if (!down) held = "";
+        int w = c.width(), h = c.height();
+        frame(c, w, h);
+        if (picker.open) {
+            picker.draw(c);
+            ui.end();
+            return;
+        }
+        if (panels) {
+            cast(c, h);
+            Figure before = studio.also.isEmpty() || studio.figure() == null ? null : studio.figure().snapshot();
+            settings(c, w, h);
+            if (before != null) studio.follow(before);
+        }
+        if (!studio.notice.equals(told)) {
+            told = studio.notice;
+            toldAt = System.currentTimeMillis();
+        } else if (!told.isEmpty() && System.currentTimeMillis() - toldAt > NOTICE) {
+            studio.notice = "";
+        }
+        String hint = studio.notice.isEmpty() ? t(panels ? "hint" : "hint.hidden") : studio.notice;
+        int room = panels ? w - LEFT - RIGHT - 24 : w - 20, x0 = panels ? LEFT + 12 : 10;
+        Fair.centered(c, Fair.fit(c, hint, room), x0 + room / 2, h - 12, Fair.CREAM);
+        ui.end();
+        if (!down && frame % 10 == 0) studio.commit();
+    }
+
+    /** Ce qui sort de la photo est assombri. */
+    private void frame(Canvas c, int w, int h) {
+        int[] f = Framing.frame(w, h, studio.settings.aspect());
+        int shade = 0x99180F0A, line = 0x55FFF6E0;
+        if (f[0] > 0) {
+            c.fill(0, 0, f[0], h, shade);
+            c.fill(f[0] + f[2], 0, w, h, shade);
+        }
+        if (f[1] > 0) {
+            c.fill(0, 0, w, f[1], shade);
+            c.fill(0, f[1] + f[3], w, h, shade);
+        }
+        if (!studio.settings.guide.isEmpty()) studio.game.guide(studio.settings.guide, f[0], f[1], f[2], f[3], studio.settings.guideStrength);
+        if (!studio.settings.grid) return;
+        for (int i = 1; i < 3; i++) {
+            c.fill(f[0] + f[2] * i / 3, f[1], f[0] + f[2] * i / 3 + 1, f[1] + f[3], line);
+            c.fill(f[0], f[1] + f[3] * i / 3, f[0] + f[2], f[1] + f[3] * i / 3 + 1, line);
+        }
+    }
+
+    private void cast(Canvas c, int h) {
+        Fair.shadow(c, 4, 4, LEFT, h - 8);
+        Fair.board(c, 4, 4, LEFT, h - 8, true);
+        Fair.centered(c, t("cast"), 4 + LEFT / 2, 10, Fair.YELLOW);
+        int x = 9, w = LEFT - 10, buttons = h - 8 - 4 * 18;
+        int visible = Math.max(1, (buttons - 24) / 18), count = studio.scene.figures.size();
+        castScroll = Math.max(0, Math.min(castScroll, count - visible));
+        for (int i = 0; i < visible && i + castScroll < count; i++) {
+            Figure f = studio.scene.figures.get(i + castScroll);
+            int ry = 22 + i * 18;
+            if (ui.button(f.hidden ? "-" : "o", x, ry, 14, 16, Ui.Look.PAPER, !f.hidden, true)) f.hidden = !f.hidden;
+            String name = studio.name(f);
+            if (ui.button(name, x + 16, ry, w - 16, 16, Ui.Look.PAPER, studio.chosen(f.id), true)) {
+                if (fine) studio.toggle(f.id);
+                else studio.select(f.id == studio.selected && studio.also.isEmpty() ? 0 : f.id);
+            }
+        }
+        int half = (w - 2) / 2;
+        boolean any = studio.figure() != null;
+        if (ui.button(t("add"), x, buttons, w, 17, Ui.Look.CLOTH, false, true)) add();
+        if (ui.button(t("add.player"), x, buttons + 18, half, 16, Ui.Look.WOOD, false, true)) {
+            studio.add(Figure.PLAYER);
+            // La première chose à faire est de dire qui c'est.
+            tab = Tab.OUTFIT;
+        }
+        if (ui.button(t("copy"), x + half + 2, buttons + 18, half, 16, Ui.Look.WOOD, false, any)) studio.duplicate();
+        if (ui.button(t("undo"), x, buttons + 36, half, 16, Ui.Look.WOOD, false, studio.history.canUndo())) studio.undo(true);
+        if (ui.button(t("redo"), x + half + 2, buttons + 36, half, 16, Ui.Look.WOOD, false, studio.history.canRedo())) studio.undo(false);
+        if (ui.button(t("delete"), x, buttons + 54, w, 16, Ui.Look.WOOD, false, any)) studio.delete();
+    }
+
+    private void settings(Canvas c, int w, int h) {
+        int x = w - RIGHT - 4;
+        Fair.shadow(c, x, 4, RIGHT, h - 8);
+        Fair.board(c, x, 4, RIGHT, h - 8, true);
+        Tab[] tabs = Tab.values();
+        int tw = (RIGHT - 10) / 3;
+        for (int i = 0; i < tabs.length; i++) {
+            if (ui.button(t("tab." + tabs[i].name().toLowerCase(Locale.ROOT)), x + 5 + i % 3 * tw, 8 + i / 3 * 17, tw - 1, 16, Ui.Look.TAB, tab == tabs[i], true)) tab = tabs[i];
+        }
+        top = 62;
+        bottom = h - 7;
+        int s = scroll[tab.ordinal()] = Math.max(0, Math.min(scroll[tab.ordinal()], content - (bottom - top)));
+        y = top - s;
+        int from = y, rx = x + 5, rw = RIGHT - 10;
+        Figure f = studio.figure();
+        if (f == null && (tab == Tab.PLACE || tab == Tab.POSE || tab == Tab.OUTFIT || tab == Tab.CROWD)) {
+            label(c, t("choose"), rx, rw);
+        } else switch (tab) {
+            case PLACE -> place(c, f, rx, rw);
+            case POSE -> pose(c, f, rx, rw);
+            case OUTFIT -> outfit(c, f, rx, rw);
+            case CROWD -> crowd(c, rx, rw);
+            case CAMERA -> camera(c, rx, rw);
+            case WORLD -> world(c, rx, rw);
+            case PHOTO -> photo(c, rx, rw);
+            case SCENES -> scenes(c, rx, rw);
+            case HELP -> help(c, rx, rw);
+        }
+        content = y - from;
+        if (content > bottom - top) {
+            int track = bottom - top, bar = Math.max(12, track * track / content);
+            int by = top + (track - bar) * s / Math.max(1, content - track);
+            c.fill(x + RIGHT - 3, by, x + RIGHT - 1, by + bar, Fair.YELLOW);
+        }
+    }
+
+    // Onglets
+
+    private void place(Canvas c, Figure f, int x, int w) {
+        if (action(t("face"), x, w)) studio.game.lookAtCamera(f, false);
+        if (f.isBody() && action(t("face.head"), x, w)) studio.game.lookAtCamera(f, true);
+        if (action(t("ground"), x, w)) studio.game.toGround(f);
+        // La taille se règle en doublant, pas en ajoutant : la moitié et le double sont à la même distance.
+        double doubling = Math.log(f.scale) / Math.log(2);
+        doubling = slider(c, "scale", t("scale"), x, w, (float) doubling, -3.3f, 4, 0, "x" + number(f.scale));
+        f.scale = (float) Math.pow(2, doubling);
+        f.yaw = slider(c, "yaw", t("yaw"), x, w, wrap(f.yaw), -180, 180, 0, null);
+        if (f.isBody()) f.headYaw = slider(c, "headYaw", t("head.yaw"), x, w, f.headYaw, -90, 90, 0, null);
+        if (f.isBody()) f.headPitch = slider(c, "headPitch", t("head.pitch"), x, w, f.headPitch, -90, 90, 0, null);
+        f.leanForward = slider(c, "leanF", t("lean.forward"), x, w, f.leanForward, -180, 180, 0, null);
+        f.leanSide = slider(c, "leanS", t("lean.side"), x, w, f.leanSide, -180, 180, 0, null);
+        f.x = nudge(c, "x", x, w, f.x);
+        f.y = nudge(c, "y", x, w, f.y);
+        f.z = nudge(c, "z", x, w, f.z);
+        f.bright = toggle(c, t("bright"), x, w, f.bright);
+        boolean tinted = f.isModel() || f.kind().equals(Figure.IMAGE) || f.kind().equals(Figure.PARTICLE);
+        if (f.kind().equals(Figure.IMAGE)) f.facing = toggle(c, t("facing"), x, w, f.facing);
+        if (f.kind().equals(Figure.PARTICLE)) {
+            f.count = Math.round(slider(c, "count", t("count"), x, w, f.count, 1, Figure.MOST, 1, null));
+            f.spread = slider(c, "spread", t("spread"), x, w, f.spread, 0, 8, 1, number(f.spread));
+        }
+        if (tinted) {
+            int at = Dyes.index(f.tint), step = step(c, t("tint"), at < 0 ? "#" + Dyes.hex(f.tint) : studio.game.text(Dyes.key(at)), x, w);
+            if (step != 0) f.tint = Dyes.color(at + step);
+            tint = field("tint", ui.focused("tint") && tint != null ? tint : Dyes.hex(f.tint), "FFFFFF", x, w);
+            f.tint = Dyes.parse(tint, f.tint);
+        }
+        if (studio.game.opens(f)) f.open = slider(c, "open", t("open"), x, w, f.open, 0, 1, 0, Math.round(f.open * 100) + " %");
+        int glow = step(c, t("glow"), f.glow == 0 ? t("glow.none") : studio.game.text(Dyes.key(f.glow - 1)), x, w);
+        if (glow != 0) f.glow = Math.floorMod(f.glow + glow, Dyes.COUNT + 1);
+        if (!f.isProp()) {
+            f.shadeless = !toggle(c, t("shadow"), x, w, !f.shadeless);
+            f.burning = toggle(c, t("burning"), x, w, f.burning);
+        }
+        if (f.isBody()) f.named = toggle(c, t("named"), x, w, f.named);
+        if (f.isMob()) f.baby = toggle(c, t("baby"), x, w, f.baby);
+    }
+
+    private double nudge(Canvas c, String axis, int x, int w, double value) {
+        if (!room()) return value;
+        int ry = y - ROW;
+        Fair.paper(c, x, ry, w - 4, 15, Fair.PAPER);
+        c.text(axis.toUpperCase(Locale.ROOT), x + 4, ry + 3, Fair.PAPER_INK);
+        String v = String.format(Locale.ROOT, "%.2f", value);
+        c.text(v, x + w - 8 - c.textWidth(v), ry + 3, Fair.PAPER_VALUE);
+        c.text("< >", x + w / 2 - 10, ry + 3, Fair.PAPER_OFF);
+        if (ui.hit(x, ry, w - 4, 15)) grab(axis, 0);
+        if (!held.equals(axis)) return value;
+        double moved = (ui.mouseX - heldX) * (fine ? .005 : .05);
+        heldX = ui.mouseX;
+        return value + moved;
+    }
+
+    private void pose(Canvas c, Figure f, int x, int w) {
+        if (!f.bends()) {
+            label(c, t("no.pose"), x, w);
+            return;
+        }
+        if (!f.isModel()) moment(c, f, x, w);
+        List<Game.Part> parts = studio.game.parts(f);
+        if (!f.isPokemon() && parts.stream().anyMatch(p -> p.key().equals(Poses.UPPER))) {
+            title(c, t("presets"), x, w);
+            grid(Poses.ids(), id -> t("pose." + id), x, w, id -> Poses.apply(f, id), null);
+        }
+        if (parts.isEmpty()) return;
+        limbs(c, f, parts, x, w);
+    }
+
+    /** L'attitude, l'attaque et l'instant où tout s'arrête. */
+    private void moment(Canvas c, Figure f, int x, int w) {
+        List<String> stances = studio.game.stances(f);
+        if (!stances.isEmpty()) {
+            int at = Math.max(0, stances.indexOf(f.stance));
+            int step = step(c, t("stance"), stance(stances.get(at)), x, w);
+            if (step != 0) f.stance = stances.get(Math.floorMod(at + step, stances.size()));
+        }
+        List<String> actions = studio.game.actions(f);
+        if (!actions.isEmpty()) {
+            int at = Math.max(0, actions.indexOf(f.action));
+            int step = step(c, t("action"), action(actions.get(at)), x, w);
+            if (step != 0) f.action = actions.get(Math.floorMod(at + step, actions.size()));
+        }
+        f.alive = toggle(c, t("alive"), x, w, f.alive);
+        if (!f.alive) f.moment = slider(c, "moment", t("moment"), x, w, f.moment, 0, 10, 0, number(f.moment) + " s");
+        if (!f.isPokemon()) f.stride = slider(c, "stride", t("stride"), x, w, f.stride, 0, 1, 0, Math.round(f.stride * 100) + " %");
+    }
+
+    private void limbs(Canvas c, Figure f, List<Game.Part> parts, int x, int w) {
+        title(c, t("limbs"), x, w);
+        int at = 0;
+        for (int i = 0; i < parts.size(); i++) if (parts.get(i).key().equals(studio.part)) at = i;
+        studio.part = parts.get(at).key();
+        int step = step(c, null, parts.get(at).name(), x, w);
+        if (step != 0) studio.part = parts.get(Math.floorMod(at + step, parts.size())).key();
+        Limb limb = f.limb(studio.part);
+        String id = "limb." + studio.part + ".";
+        limb.rx = slider(c, id + "rx", t("limb.rx"), x, w, limb.rx, -180, 180, 0, null);
+        limb.rz = slider(c, id + "rz", t("limb.rz"), x, w, limb.rz, -180, 180, 0, null);
+        limb.ry = slider(c, id + "ry", t("limb.ry"), x, w, limb.ry, -180, 180, 0, null);
+        limb.scale = slider(c, id + "scale", t("scale"), x, w, limb.scale, .1f, 4, 1, "x" + number(limb.scale));
+        limb.px = slider(c, id + "px", t("limb.px"), x, w, limb.px, -24, 24, 0, number(limb.px));
+        limb.py = slider(c, id + "py", t("limb.py"), x, w, limb.py, -24, 24, 0, number(limb.py));
+        limb.pz = slider(c, id + "pz", t("limb.pz"), x, w, limb.pz, -24, 24, 0, number(limb.pz));
+        limb.hidden = toggle(c, t("limb.hidden"), x, w, limb.hidden);
+        f.limb(studio.part, limb);
+        if (action(t("limb.reset"), x, w)) f.limb(studio.part, new Limb());
+        if (action(t("limb.reset.all"), x, w)) f.limbs.clear();
+        if (action(t("mirror"), x, w)) f.mirror();
+        title(c, t("poses.mine"), x, w);
+        poseName = field("pose", poseName, t("name"), x, w);
+        if (action(t("pose.save"), x, w)) studio.savePose(poseName);
+        grid(studio.list("poses"), id2 -> id2, x, w, studio::loadPose, name -> studio.trash("poses", name));
+    }
+
+    private String action(String id) {
+        String known = studio.game.textOrNull("photostudio.action." + (id.isEmpty() ? "none" : id));
+        return known != null ? known : id.replace('_', ' ');
+    }
+
+    private String stance(String id) {
+        return t("stance." + (id.isEmpty() ? "none" : id.toLowerCase(Locale.ROOT)));
+    }
+
+    private void outfit(Canvas c, Figure f, int x, int w) {
+        if (!f.isPlayer() && action(t("replace"), x, w)) picker.show(f.kind(), f.id);
+        if (f.isPlayer()) {
+            String subject = f.subject();
+            int cut = subject.indexOf("skin=");
+            String pseudo = (cut < 0 ? subject : subject.substring(0, cut)).trim(), skin = cut < 0 ? "" : subject.substring(cut + 5).trim();
+            title(c, t("pseudo"), x, w);
+            pseudo = field("pseudo", pseudo, t("pseudo.hint"), x, w);
+            List<String> skins = new java.util.ArrayList<>(Costume.available(studio.folder));
+            skins.addFirst("");
+            int at = Math.max(0, skins.indexOf(skin));
+            int step = step(c, t("skin"), skins.get(at).isEmpty() ? t("skin.pseudo") : skins.get(at), x, w);
+            if (step != 0) skin = skins.get(Math.floorMod(at + step, skins.size()));
+            if (action(t("skin.folder"), x, w)) studio.game.openFolder(Costume.folder(studio.folder));
+            f.role = Figure.PLAYER + pseudo + (skin.isEmpty() ? "" : (pseudo.isEmpty() ? "" : " ") + "skin=" + skin);
+        } else {
+            String kind = f.kind();
+            title(c, t("kind." + kind.substring(0, kind.length() - 1)), x, w);
+            f.role = kind + field("role", f.subject(), t(f.isPokemon() ? "species.hint" : "mob.hint"), x, w);
+            if (ui.focused("role")) suggestions(studio.game.suggestRole(f.role), x, w, s -> f.role = kind + s, s -> s);
+            if (f.isPokemon()) {
+                String[] words = f.subject().trim().split(" +");
+                boolean shiny = List.of(words).contains("shiny"), wanted = toggle(c, t("shiny"), x, w, shiny);
+                if (wanted && !shiny) f.role = f.role.trim() + " shiny";
+                if (!wanted && shiny) f.role = kind + String.join(" ", java.util.Arrays.stream(words).filter(s -> !s.equals("shiny")).toList());
+            }
+        }
+        for (Game.Trait trait : studio.game.traits(f)) {
+            int step = step(c, trait.name().replace('_', ' '), trait.value(), x, w);
+            if (step != 0) f.role = studio.game.withTrait(f.role, trait.name(), trait.values().get(Math.floorMod(trait.values().indexOf(trait.value()) + step, trait.values().size())));
+        }
+        if (f.isBody()) gear(c, f, x, w);
+        title(c, t("cast.mine"), x, w);
+        castName = field("cast", castName, t("name"), x, w);
+        if (action(t("cast.save"), x, w)) studio.saveCast(castName);
+    }
+
+    private void gear(Canvas c, Figure f, int x, int w) {
+        title(c, t("gear"), x, w);
+        for (int i = 0; i < Figure.GEAR; i++) {
+            int slot = i;
+            if (f.isPokemon() && i > 0) break;
+            f.gear[i] = field("gear" + i, f.gear[i], t("gear." + GEAR[i]), x, w);
+            if (ui.focused("gear" + i)) suggestions(studio.game.suggestItem(f.gear[i]), x, w, s -> f.gear[slot] = s, s -> s);
+            if (f.gear[i].isBlank() || f.isPokemon()) continue;
+            boolean shine = f.gear[i].endsWith(SHINE), wanted = toggle(c, t("enchanted"), x + 8, w - 8, shine);
+            // Un objet qui a déjà ses propres données garde les siennes.
+            if (wanted && !shine && !f.gear[i].contains("[")) f.gear[i] = f.gear[i].trim() + SHINE;
+            if (!wanted && shine) f.gear[i] = f.gear[i].substring(0, f.gear[i].length() - SHINE.length());
+        }
+        if (f.isPlayer()) f.using = toggle(c, t("using"), x, w, f.using);
+    }
+
+    private void suggestions(List<String> found, int x, int w, Consumer<String> use, java.util.function.UnaryOperator<String> name) {
+        for (String s : found) {
+            if (room() && ui.button(name.apply(s), x + 8, y - ROW, w - 12, 15, Ui.Look.WOOD, false, true)) use.accept(s);
+        }
+    }
+
+    private void crowd(Canvas c, int x, int w) {
+        label(c, t("crowd.hint"), x, w);
+        Crowd.Shape[] shapes = Crowd.Shape.values();
+        int step = step(c, t("crowd.shape"), t("crowd." + crowd.shape.name().toLowerCase(Locale.ROOT)), x, w);
+        if (step != 0) crowd.shape = shapes[Math.floorMod(crowd.shape.ordinal() + step, shapes.length)];
+        crowd.count = Math.round(slider(c, "crowd.count", t("count"), x, w, crowd.count, 2, Crowd.MOST, 5, null));
+        crowd.gap = slider(c, "crowd.gap", t("crowd.gap"), x, w, crowd.gap, .4f, 8, 1.5f, number(crowd.gap));
+        crowd.mess = slider(c, "crowd.mess", t("crowd.mess"), x, w, crowd.mess, 0, 1, 0, Math.round(crowd.mess * 100) + " %");
+        crowd.turn = slider(c, "crowd.turn", t("crowd.turn"), x, w, crowd.turn, 0, 180, 0, null);
+        crowd.sizes = slider(c, "crowd.sizes", t("crowd.sizes"), x, w, crowd.sizes, 0, 1, 0, Math.round(crowd.sizes * 100) + " %");
+        if (crowd.shape == Crowd.Shape.CIRCLE) crowd.inward = toggle(c, t("crowd.inward"), x, w, crowd.inward);
+        step = step(c, t("crowd.seed"), String.valueOf(crowd.seed), x, w);
+        crowd.seed = Math.max(1, crowd.seed + step);
+        if (action(t("crowd.make", crowd.count - 1), x, w)) studio.crowd(crowd);
+        label(c, t("crowd.undo"), x, w);
+    }
+
+    private void camera(Canvas c, int x, int w) {
+        PhotoScene s = studio.scene;
+        s.camera.fov = slider(c, "fov", t("fov"), x, w, s.camera.fov, 5, 110, 50, null);
+        s.camera.roll = slider(c, "roll", t("roll"), x, w, s.camera.roll, -90, 90, 0, null);
+        title(c, t("shots"), x, w);
+        if (action(t("shot.save"), x, w)) {
+            PhotoScene.Shot kept = s.camera.copy();
+            kept.name = "";
+            s.shots.add(kept);
+        }
+        for (int i = 0; i < s.shots.size(); i++) {
+            PhotoScene.Shot shot = s.shots.get(i);
+            shot.name = field("shot" + i, shot.name, t("shot", i + 1), x, w);
+            if (!room()) continue;
+            int ry = y - ROW, third = (w - 4) / 3;
+            if (ui.button(t("shot.go"), x, ry, third - 1, 15, Ui.Look.PAPER, false, true)) studio.view(i);
+            if (ui.button(t("shot.update"), x + third, ry, third - 1, 15, Ui.Look.PAPER, false, true)) {
+                PhotoScene.Shot now = s.camera.copy();
+                now.name = shot.name;
+                s.shots.set(i, now);
+            }
+            if (ui.button(t("shot.remove"), x + 2 * third, ry, third, 15, Ui.Look.WOOD, false, true)) s.shots.remove(i--);
+        }
+        title(c, t("guide"), x, w);
+        PhotoSettings o = studio.settings;
+        o.grid = toggle(c, t("grid"), x, w, o.grid);
+        List<String> guides = new java.util.ArrayList<>(studio.game.files("guides"));
+        guides.addFirst("");
+        int at = Math.max(0, guides.indexOf(o.guide)), step = step(c, t("guide.image"), guides.get(at).isEmpty() ? t("guide.none") : guides.get(at), x, w);
+        if (step != 0) o.guide = guides.get(Math.floorMod(at + step, guides.size()));
+        if (!o.guide.isEmpty()) o.guideStrength = slider(c, "guide", t("guide.strength"), x, w, o.guideStrength, 0, 1, .5f, Math.round(o.guideStrength * 100) + " %");
+        if (action(t("guide.folder"), x, w)) studio.game.openFolder(studio.folder.resolve("guides"));
+    }
+
+    private void help(Canvas c, int x, int w) {
+        for (int i = 1; i <= HELP; i++) {
+            title(c, t("help." + i + ".title"), x, w);
+            label(c, t("help." + i), x, w);
+        }
+    }
+
+    private void world(Canvas c, int x, int w) {
+        PhotoScene s = studio.scene;
+        title(c, t("sky"), x, w);
+        boolean own = toggle(c, t("hour.own"), x, w, s.hour >= 0);
+        if (own != s.hour >= 0) s.hour = own ? studio.game.worldHour() : -1;
+        if (own) s.hour = Math.round(slider(c, "hour", t("hour"), x, w, s.hour, 0, 23999, 6000, String.format("%02d:%02d", (s.hour / 1000 + 6) % 24, s.hour % 1000 * 60 / 1000)));
+        int step = step(c, t("weather"), t("weather." + s.weather), x, w);
+        if (step != 0) s.weather = Math.floorMod(s.weather + 1 + step, 4) - 1;
+        List<String> packs = studio.game.shaders();
+        if (!packs.isEmpty()) {
+            List<String> all = new java.util.ArrayList<>(packs);
+            all.addFirst(PhotoSettings.PLAIN);
+            int at = Math.max(0, all.indexOf(studio.game.shader()));
+            step = step(c, t("shader"), look(all.get(at)), x, w);
+            if (step != 0) studio.game.shader(all.get(Math.floorMod(at + step, all.size())));
+        }
+        title(c, t("view"), x, w);
+        PhotoSettings o = studio.settings;
+        o.freeze = toggle(c, t("freeze"), x, w, o.freeze);
+        o.hideSelf = toggle(c, t("hide.self"), x, w, o.hideSelf);
+        o.hideMobs = toggle(c, t("hide.mobs"), x, w, o.hideMobs);
+        title(c, t("blocks"), x, w);
+        label(c, t("blocks.hint"), x, w);
+        if (action(t("blocks.first", studio.game.corner(true)), x, w)) studio.game.aimCorner(true);
+        if (action(t("blocks.second", studio.game.corner(false)), x, w)) studio.game.aimCorner(false);
+        blockName = field("blocks", blockName, t("name"), x, w);
+        if (action(t("blocks.save"), x, w)) studio.game.copyBlocks(blockName);
+        if (action(t("blocks.folder"), x, w)) studio.game.openFolder(studio.folder.resolve("constructions"));
+    }
+
+    private String look(String pack) {
+        return pack.equals(PhotoSettings.PLAIN) ? t("look.plain") : pack.replaceFirst("(?i)\\.zip$", "");
+    }
+
+    private void photo(Canvas c, int x, int w) {
+        PhotoSettings o = studio.settings;
+        int[] done = studio.game.shooting();
+        int count = studio.plan().size();
+        if (room() && ui.button(done != null ? t("shooting", done[0], done[1]) : t("shoot", count), x, y - ROW, w - 4, 16, Ui.Look.CLOTH, false, done == null && count > 0)) studio.shoot();
+        if (action(t("photos.folder"), x, w)) studio.game.openFolder(studio.photos());
+        int step = step(c, t("size"), o.width() + " x " + o.height(), x, w);
+        if (step != 0) o.size = Math.floorMod(o.size + step, PhotoSettings.SIZES.length);
+        title(c, t("images"), x, w);
+        o.whole = toggle(c, t("image.whole"), x, w, o.whole);
+        o.empty = toggle(c, t("image.empty"), x, w, o.empty);
+        o.group = toggle(c, t("image.group"), x, w, o.group);
+        o.each = toggle(c, t("image.each"), x, w, o.each);
+        o.skyless = toggle(c, t("image.skyless"), x, w, o.skyless);
+        o.depth = toggle(c, t("image.depth"), x, w, o.depth);
+        title(c, t("batch"), x, w);
+        o.views = toggle(c, t("batch.views", studio.scene.shots.size()), x, w, o.views);
+        o.hours = field("hours", o.hours, t("batch.hours"), x, w);
+        o.fovs = field("fovs", o.fovs, t("batch.fovs"), x, w);
+        title(c, t("looks"), x, w);
+        look(c, PhotoSettings.PLAIN, x, w);
+        for (String pack : studio.game.shaders()) look(c, pack, x, w);
+        title(c, t("quality"), x, w);
+        o.smooth = toggle(c, t("smooth"), x, w, o.smooth);
+        o.settle = Math.round(slider(c, "settle", t("settle"), x, w, o.settle, 1, 200, 40, null));
+    }
+
+    private void look(Canvas c, String pack, int x, int w) {
+        boolean on = studio.settings.looks.contains(pack), wanted = toggle(c, look(pack), x, w, on);
+        if (wanted && !on) studio.settings.looks.add(pack);
+        if (!wanted && on) studio.settings.looks.remove(pack);
+    }
+
+    private void scenes(Canvas c, int x, int w) {
+        sceneName = field("scene", sceneName, t("name"), x, w);
+        if (action(t("scene.save"), x, w)) studio.saveScene(sceneName);
+        if (action(t("scene.new"), x, w)) {
+            studio.scene.figures.clear();
+            studio.select(0);
+        }
+        title(c, t("scene.list"), x, w);
+        for (String name : studio.list("scenes")) {
+            if (!room()) continue;
+            int ry = y - ROW;
+            if (ui.button(name, x, ry, w - 64, 15, Ui.Look.PAPER, false, true)) {
+                sceneName = name;
+                studio.loadScene(name, false);
+            }
+            if (ui.button(t("scene.here"), x + w - 62, ry, 38, 15, Ui.Look.WOOD, false, true)) {
+                sceneName = name;
+                studio.loadScene(name, true);
+            }
+            if (ui.button("x", x + w - 22, ry, 18, 15, Ui.Look.WOOD, false, true)) studio.trash("scenes", name);
+        }
+        label(c, t("scene.hint"), x, w);
+    }
+
+    // Lignes
+
+    /** Réserve une ligne. @return faux si elle est hors du panneau */
+    private boolean room() {
+        y += ROW;
+        return y - ROW >= top && y - 1 <= bottom;
+    }
+
+    private void title(Canvas c, String s, int x, int w) {
+        if (room()) Fair.centered(c, Fair.fit(c, s, w), x + w / 2 - 2, y - ROW + 5, Fair.YELLOW);
+    }
+
+    private void label(Canvas c, String s, int x, int w) {
+        StringBuilder line = new StringBuilder();
+        for (String word : (s + " \n").split(" ")) {
+            if (word.equals("\n") || c.textWidth(line + word) > w - 8) {
+                if (room()) Fair.outlined(c, line.toString().trim(), x + 2, y - ROW + 4, Fair.CREAM);
+                y -= 6;
+                line.setLength(0);
+            }
+            line.append(word).append(' ');
+        }
+        y += 6;
+    }
+
+    private boolean action(String s, int x, int w) {
+        return room() && ui.button(s, x, y - ROW, w - 4, 15, Ui.Look.WOOD, false, true);
+    }
+
+    private String field(String id, String value, String hint, int x, int w) {
+        return room() ? ui.field(id, value, hint, x, y - ROW, w - 4, false) : value;
+    }
+
+    private boolean toggle(Canvas c, String s, int x, int w, boolean on) {
+        if (!room()) return on;
+        int ry = y - ROW;
+        Fair.paper(c, x, ry, w - 4, 15, ui.over(x, ry, w - 4, 15) ? 0xFFF6EACB : Fair.PAPER);
+        c.fill(x + 4, ry + 3, x + 12, ry + 11, Fair.INK);
+        c.fill(x + 5, ry + 4, x + 11, ry + 10, on ? Fair.PAPER_DONE : Fair.PAPER_DARK);
+        c.text(Fair.fit(c, s, w - 24), x + 16, ry + 3, on ? Fair.PAPER_INK : Fair.PAPER_OFF);
+        return ui.hit(x, ry, w - 4, 15) != on;
+    }
+
+    private int step(Canvas c, String title, String value, int x, int w) {
+        if (title == null) {
+            if (!room()) return 0;
+            int ry = y - ROW;
+            Fair.paper(c, x, ry, w - 4, 15, 0xFFFFE9A8);
+            String v = Fair.fit(c, value, w - 34);
+            c.text(v, x + (w - 4 - c.textWidth(v)) / 2, ry + 3, Fair.PAPER_VALUE);
+            c.text("<", x + 5, ry + 3, Fair.PAPER_INK);
+            c.text(">", x + w - 13, ry + 3, Fair.PAPER_INK);
+            if (ui.hit(x, ry, (w - 4) / 2, 15)) return -1;
+            return ui.hit(x + (w - 4) / 2, ry, (w - 4) / 2, 15) ? 1 : 0;
+        }
+        y += 2 * ROW + 1;
+        int ry = y - 2 * ROW;
+        return ry >= top && y - 1 <= bottom ? ui.stepper(title, value, x, ry, w - 4) : 0;
+    }
+
+    private void grid(Iterable<String> ids, java.util.function.UnaryOperator<String> name, int x, int w, Consumer<String> use, Consumer<String> remove) {
+        int i = 0, half = (w - 6) / 2;
+        boolean shown = false;
+        for (String id : toList(ids)) {
+            if (i % 2 == 0) shown = room();
+            if (shown && ui.button(name.apply(id), x + i % 2 * (half + 2), y - ROW, half, 15, Ui.Look.PAPER, false, true)) {
+                if (ui.rightClick && remove != null) remove.accept(id);
+                else use.accept(id);
+            }
+            i++;
+        }
+    }
+
+    private static List<String> toList(Iterable<String> ids) {
+        List<String> all = new java.util.ArrayList<>();
+        ids.forEach(all::add);
+        return all;
+    }
+
+    private void grab(String id, float value) {
+        held = id;
+        heldX = ui.mouseX;
+        heldValue = value;
+    }
+
+    /** Glisser pour régler, clic droit pour revenir à la valeur de départ, Maj pour régler finement. */
+    private float slider(Canvas c, String id, String title, int x, int w, float value, float min, float max, float start, String shown) {
+        if (!room()) return value;
+        int ry = y - ROW, sw = w - 4;
+        boolean mine = held.equals(id);
+        Fair.paper(c, x, ry, sw, 15, mine || ui.over(x, ry, sw, 15) ? 0xFFF6EACB : Fair.PAPER);
+        float at = (value - min) / (max - min), zero = (start - min) / (max - min);
+        int a = x + 1 + Math.round((sw - 2) * clamp(Math.min(at, zero))), b = x + 1 + Math.round((sw - 2) * clamp(Math.max(at, zero)));
+        c.fill(a, ry + 1, Math.max(a + 1, b), ry + 12, 0xFFE3B968);
+        int cursor = x + 1 + Math.round((sw - 3) * clamp(at));
+        c.fill(cursor, ry + 1, cursor + 2, ry + 14, Fair.CLOTH);
+        String v = shown != null ? shown : String.valueOf(Math.round(value));
+        c.text(Fair.fit(c, title, sw - 14 - c.textWidth(v)), x + 4, ry + 3, Fair.PAPER_INK);
+        c.text(v, x + sw - 4 - c.textWidth(v), ry + 3, Fair.PAPER_VALUE);
+        if (ui.hit(x, ry, sw, 15)) {
+            if (ui.rightClick) return start;
+            grab(id, value);
+        }
+        if (!held.equals(id)) return value;
+        // Le geste avance depuis la dernière position : appuyer sur Maj en route ne fait pas sauter la valeur.
+        heldValue += (ui.mouseX - heldX) * (max - min) / sw * (fine ? .1f : 1);
+        heldValue = Math.max(min, Math.min(max, heldValue));
+        heldX = ui.mouseX;
+        return heldValue;
+    }
+
+    private static float clamp(float t) {
+        return Math.max(0, Math.min(1, t));
+    }
+
+    private static float wrap(float degrees) {
+        return (float) io.github.yanney.photostudio.math.Ease.wrap(degrees);
+    }
+
+    private static String number(float v) {
+        return String.format(Locale.ROOT, Math.abs(v) < 10 ? "%.2f" : "%.1f", v);
+    }
+
+    private String t(String key, Object... args) {
+        return studio.game.text("photostudio." + key, args);
+    }
+}
