@@ -2,7 +2,7 @@
   "required": true,
   "package": "io.github.yanney.brollstudio.client.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["AdvancementToastMixin", "CameraMixin", "EntityRenderDispatcherMixin",
-    "FlashbackRecorderMixin", "GameRendererMixin", "ItemStackMixin", "LivingEntityRendererMixin", "MinecraftServerMixin", "MobInvoker", "TimerMixin"],
+  "client": ["AdvancementToastMixin", "CameraMixin", "ClientCommonPacketListenerMixin", "EntityRenderDispatcherMixin",
+    "FlashbackRecorderMixin", "GameRendererMixin", "ItemStackMixin", "LivingEntityRendererMixin", "MinecraftServerMixin", "MobInvoker", "ReentrantBlockableEventLoopMixin", "TimerMixin"],
   "injectors": { "defaultRequire": 1 }
 }
