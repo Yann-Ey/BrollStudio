@@ -364,6 +364,13 @@ final class Props {
         RandomSource random = RandomSource.create();
         for (BlockPos p : list) {
             BlockState s = world.getBlockState(p);
+            if (buffers instanceof Recorder r) {
+                pose.pushPose();
+                pose.translate(p.getX(), p.getY(), p.getZ());
+                r.block(s, p, world, pose, false);
+                pose.popPose();
+                continue;
+            }
             if (s.getRenderShape() == RenderShape.MODEL) {
                 pose.pushPose();
                 pose.translate(p.getX(), p.getY(), p.getZ());

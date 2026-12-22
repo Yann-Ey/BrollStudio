@@ -476,6 +476,18 @@ public final class Studio {
         if (!plan.isEmpty()) game.shoot(plan, clips());
     }
 
+    public Path benches() {
+        return folder.resolve("blockbench");
+    }
+
+    /** Envoie la scène dans Blockbench, pour l'éclairer avec Lightflow. */
+    public void bench() {
+        if (game.shooting() != null || game.benching() || scene.figures.isEmpty()) return;
+        settings.save(folder.resolve("reglages.json"));
+        String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
+        game.bench(benches().resolve(name + ".bbmodel"), name);
+    }
+
     public Path photos() {
         return folder.resolve("photos");
     }

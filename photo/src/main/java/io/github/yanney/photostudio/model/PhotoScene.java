@@ -45,9 +45,14 @@ public final class PhotoScene {
             return new Vec(x, y, z);
         }
 
+        /** La rotation d'une caméra qui regardait vers le nord. */
+        public Quaternionf turn() {
+            return new Quaternionf().rotationYXZ((float) Math.toRadians(180 - yaw), (float) Math.toRadians(-pitch), (float) Math.toRadians(roll));
+        }
+
         /** Les quatre coins de l'image à cette distance, puis un point au-dessus du bord haut, comptés depuis l'œil. */
         public Vector3f[] corners(double aspect, float far) {
-            Quaternionf turn = new Quaternionf().rotationYXZ((float) Math.toRadians(180 - yaw), (float) Math.toRadians(-pitch), (float) Math.toRadians(roll));
+            Quaternionf turn = turn();
             float h = (float) Math.tan(Math.toRadians(fov) / 2) * far, w = (float) (h * aspect);
             Vector3f[] all = {new Vector3f(-w, h, -far), new Vector3f(w, h, -far), new Vector3f(w, -h, -far), new Vector3f(-w, -h, -far), new Vector3f(0, h * 1.6f, -far)};
             for (Vector3f v : all) turn.transform(v);

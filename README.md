@@ -89,12 +89,21 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 - **Reprendre ce moment** (onglet Scènes) : les joueurs, Pokémon et mobs autour de la caméra deviennent la scène, en pleine partie ou dans un replay Flashback en pause.
 - **Aperçu taille YouTube** (onglet Vues) : la vue aux tailles où elle sera vue, sur l'accueil et dans les suggestions.
 
+### Éclairer dans Blockbench
+
+**Envoyer vers Blockbench**, dans l'onglet **Photo**, écrit la scène dans un fichier `.bbmodel` et l'ouvre : personnages dans leur pose, avec leurs images, et le décor autour jusqu'à la distance choisie. Chaque personnage est un groupe, chaque sorte de bloc une forme à part.
+
+Avec l'extension gratuite [Lightflow](https://github.com/MidFord/lightflow-blockbench) (essayé avec la 0.2.0), le fichier contient aussi le soleil à l'heure de la scène, une lampe pour chacune des huit sources de lumière les plus proches, et les cadrages : celui de la photo et les vues gardées. Installer Lightflow avant d'ouvrir le fichier : sans elle, Blockbench change les lampes en petits cubes et ignore les cadrages.
+
+### Dossiers
+
 Tout est dans le dossier `photostudio` du jeu :
 
 | Dossier | Contenu |
 | --- | --- |
 | `photos` | Les photos, un dossier par série |
 | `clips` | Les clips sur fond transparent |
+| `blockbench` | Les scènes envoyées à Blockbench |
 | `scenes`, `personnages` | Ce que le studio garde |
 | `modeles` | `.bbmodel`, ou `.geo.json` avec sa texture `.png` du même nom |
 | `constructions` | `.schem`, `.litematic`, `.nbt` |
