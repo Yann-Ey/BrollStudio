@@ -262,7 +262,7 @@ final class Tools {
         if (j.samples.isEmpty()) throw new Refused("Cette partie a été enregistrée sans le mod : donner ses propres points avec « camera ».");
         String id = text(a, "prereglage", "follow");
         Plan base = studio.settings.plan(id);
-        if (base == null) throw new Refused("Préréglage inconnu : " + id);
+        if (base == null) throw new Refused("Préréglage inconnu : " + id + ". Les connus : " + studio.settings.plans.stream().map(p -> p.id).collect(java.util.stream.Collectors.joining(", ")));
         Plan p = adjust(base, a);
         int from, to;
         String name;
