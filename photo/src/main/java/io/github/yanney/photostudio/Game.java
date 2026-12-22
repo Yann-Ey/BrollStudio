@@ -74,6 +74,9 @@ public interface Game {
     /** Pose un nouveau personnage là où la caméra regarde. */
     void bringInFront(Figure f);
 
+    /** Les joueurs, Pokémon et mobs présents autour de la caméra, tels qu'ils sont à cet instant. */
+    List<Figure> around();
+
     void toGround(Figure f);
 
     void lookAtCamera(Figure f, boolean headOnly);

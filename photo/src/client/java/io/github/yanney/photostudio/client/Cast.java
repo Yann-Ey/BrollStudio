@@ -230,7 +230,9 @@ final class Cast {
         WalkAnimationAccessor walk = (WalkAnimationAccessor) e.walkAnimation;
         walk.photostudio$speed(f.stride);
         walk.photostudio$speedOld(f.stride);
-        walk.photostudio$position(f.alive ? e.tickCount * f.stride : f.moment * 20);
+        float ticks = f.moment * 20;
+        // Le jeu recule la marche selon l'avancée dans le tick : sans le compenser, elle tremblerait dans un clip.
+        walk.photostudio$position(f.alive ? e.tickCount * f.stride : stage.filming() ? (ticks + 1 - (ticks - (int) ticks)) * f.stride : ticks);
         if (e instanceof Mob m && m.isBaby() != f.baby) m.setBaby(f.baby);
         for (int i = 0; i < SLOTS.length; i++) equip(p, f, i);
         if (e instanceof PokemonEntity pokemon) {

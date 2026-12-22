@@ -134,6 +134,21 @@ public final class Studio {
         return f;
     }
 
+    /** Remplace la scène par ce qui se passe autour de la caméra : le moment d'une partie ou d'un replay. */
+    public void capture() {
+        List<Figure> found = game.around();
+        if (found.isEmpty()) {
+            notice = game.text("photostudio.capture.none");
+            return;
+        }
+        commit();
+        scene.figures.clear();
+        for (Figure f : found) scene.add(f);
+        select(0);
+        notice = game.text("photostudio.capture.done", found.size());
+        commit();
+    }
+
     public void duplicate() {
         List<Integer> copies = chosen().stream().map(f -> scene.copy(f).id).toList();
         if (copies.isEmpty()) return;
@@ -326,6 +341,21 @@ public final class Studio {
 
     public List<Shoot> plan() {
         return Shoot.plan(settings, scene, looks(), this::name);
+    }
+
+    public Path clips() {
+        return folder.resolve("clips");
+    }
+
+    /** Filme les personnages en mouvement sur fond transparent, un fichier par rendu coché. */
+    public void film() {
+        if (game.shooting() != null) return;
+        Figure f = figure() != null ? figure() : scene.figures.stream().filter(o -> !o.hidden).findFirst().orElse(null);
+        if (f == null) return;
+        settings.save(folder.resolve("reglages.json"));
+        String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) + "_" + Shoot.slug(name(f));
+        List<Shoot> plan = Shoot.clip(settings, scene, looks(), name);
+        if (!plan.isEmpty()) game.shoot(plan, clips());
     }
 
     public Path photos() {

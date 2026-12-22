@@ -204,4 +204,50 @@ class ModelTest {
         assertEquals(7, Dyes.parse("rouge", 7));
         assertEquals(5, Dyes.index(Dyes.color(5)));
     }
+
+    @Test
+    void clipPlaysAnActionFromItsStartAndTurns() {
+        PhotoScene scene = new PhotoScene(), copy;
+        Figure attack = new Figure(), idle = new Figure();
+        attack.role = idle.role = "pokemon:pikachu";
+        attack.action = "physical";
+        attack.moment = idle.moment = 2;
+        attack.alive = true;
+        attack.yaw = 30;
+        scene.add(attack);
+        scene.add(idle);
+        PhotoSettings s = new PhotoSettings();
+        s.clip = 2;
+        s.clipRate = 30;
+        s.clipTurn = true;
+        List<Shoot> plan = Shoot.clip(s, scene, List.of("", "Complementary.zip"), "essai");
+        assertEquals(120, plan.size());
+        assertEquals("essai_complementary", plan.getLast().file());
+        assertEquals(59, plan.getLast().frame());
+        copy = PhotoScene.fromJson(scene.toJson());
+        Shoot.advance(scene, copy, s, 30);
+        assertEquals(1, copy.figures.getFirst().moment, 1e-4);
+        assertEquals(3, copy.figures.getLast().moment, 1e-4);
+        assertEquals(210, copy.figures.getFirst().yaw, 1e-3);
+        assertFalse(copy.figures.getFirst().alive);
+        assertTrue(scene.figures.getFirst().alive, "la scène du joueur ne change pas");
+    }
+
+    @Test
+    void videoColorsReachIntoTheVoid() {
+        int[] argb = new int[20 * 20];
+        argb[10 * 20 + 10] = 0xFF123456;
+        byte[] out = Pixels.video(argb, 20, 20);
+        int near = (8 * 20 + 13) * 4, far = 0;
+        assertArrayEquals(new byte[] {0x12, 0x34, 0x56, 0}, java.util.Arrays.copyOfRange(out, near - 12, near - 8));
+        assertEquals(0, out[far]);
+        assertEquals((byte) 255, out[(10 * 20 + 10) * 4 + 3]);
+        assertEquals(0, out[near + 3]);
+    }
+
+    @Test
+    void aCharacterOutOfFrameGivesAnEmptyImage() {
+        assertTrue(Pixels.empty(new int[] {0x00FFFFFF, 0}));
+        assertFalse(Pixels.empty(new int[] {0, 0x01000000}));
+    }
 }

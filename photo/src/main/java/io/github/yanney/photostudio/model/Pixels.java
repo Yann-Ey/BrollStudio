@@ -4,6 +4,9 @@ import java.nio.ByteBuffer;
 
 /** Passe de l'image lue sur la carte graphique (RGBA, bas en premier) à celle du fichier PNG (haut en premier). */
 public final class Pixels {
+    /** Un bloc de compression ProRes. */
+    private static final int BLEED = 8;
+
     private Pixels() {}
 
     /**
@@ -77,6 +80,53 @@ public final class Pixels {
             if (nx >= 0 && ny >= 0 && nx < w && ny < h && mask[ny * w + nx] >>> 24 < 255) return true;
         }
         return false;
+    }
+
+    /**
+     * Prolonge les couleurs du sujet de quelques pixels dans le vide, sans toucher à l'opacité. La compression d'une vidéo
+     * mélange les pixels voisins : avec du noir autour, elle laisserait un liseré sombre.
+     *
+     * @return les octets RGBA de l'image, ligne du haut en premier
+     */
+    public static byte[] video(int[] argb, int w, int h) {
+        int[] c = argb.clone();
+        for (int y = 0; y < h; y++) {
+            spread(c, y * w, 1, w);
+            spread(c, y * w + w - 1, -1, w);
+        }
+        for (int x = 0; x < w; x++) {
+            spread(c, x, w, h);
+            spread(c, x + (h - 1) * w, -w, h);
+        }
+        byte[] out = new byte[w * h * 4];
+        for (int i = 0; i < c.length; i++) {
+            out[i * 4] = (byte) (c[i] >> 16);
+            out[i * 4 + 1] = (byte) (c[i] >> 8);
+            out[i * 4 + 2] = (byte) c[i];
+            out[i * 4 + 3] = (byte) (argb[i] >>> 24);
+        }
+        return out;
+    }
+
+    /** Un pixel déjà rempli par une autre direction a une opacité de 0 et une couleur : il ne compte pas comme vide. */
+    private static void spread(int[] c, int start, int step, int count) {
+        int color = 0, left = 0;
+        for (int i = 0, at = start; i < count; i++, at += step) {
+            if (c[at] != 0) {
+                if (c[at] >>> 24 == 0) continue;
+                color = c[at] & 0xFFFFFF;
+                left = BLEED;
+            } else if (left > 0) {
+                left--;
+                c[at] = color;
+            }
+        }
+    }
+
+    /** Rien de visible dans cette image. */
+    public static boolean empty(int[] argb) {
+        for (int c : argb) if (c >>> 24 != 0) return false;
+        return true;
     }
 
     private static int back(int color, int alpha) {
