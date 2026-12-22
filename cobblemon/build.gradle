@@ -1,0 +1,53 @@
+plugins {
+    id 'fabric-loom' version '1.11.8'
+    // Nécessaire pour que Loom remappe les métadonnées Kotlin de Cobblemon (sinon crash au lancement en dev)
+    id 'org.jetbrains.kotlin.jvm' version '2.4.20'
+}
+version = project.mod_version
+group = project.maven_group
+base { archivesName = project.archives_base_name }
+
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+loom {
+    splitEnvironmentSourceSets()
+    mods { "brollstudio" { sourceSet sourceSets.main; sourceSet sourceSets.client } }
+}
+
+// Code sans Minecraft, partagé avec la version récente (../recent).
+sourceSets {
+    main { java.srcDir '../common/src/main/java'; resources.srcDir '../common/src/main/resources' }
+    test { java.srcDir '../common/src/test/java' }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    modImplementation "net.fabricmc:fabric-language-kotlin:${project.kotlin_loader_version}"
+    modImplementation "maven.modrinth:cobblemon:${project.cobblemon_version}"
+    // Cobblemon embarque GraalVM dans ses jars imbriqués, que le mode dev ne charge pas.
+    localRuntime "org.graalvm.sdk:graal-sdk:22.3.0"
+    localRuntime "org.graalvm.js:js:22.3.0"
+    localRuntime "org.graalvm.truffle:truffle-api:22.3.0"
+    localRuntime "org.graalvm.regex:regex:22.3.0"
+    localRuntime "com.ibm.icu:icu4j:71.1"
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test { useJUnitPlatform() }
+processResources {
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") { expand "version": project.version }
+}
+tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
+java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }

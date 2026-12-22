@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "io.github.yanney.brollstudio.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["CameraMixin", "EntityRenderDispatcherMixin", "GameRendererMixin", "LivingEntityRendererMixin", "MinecraftServerMixin", "MobInvoker", "TimerMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
