@@ -2,82 +2,147 @@ package io.github.yanney.brollstudio.moment;
 
 import io.github.yanney.brollstudio.film.Json;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
-/** Les plans extérieurs d'un enregistrement Flashback, calculés pendant le jeu et ajoutés quand on ouvre le replay. */
-final class Journal {
-    static final class Shot {
-        String name;
-        int start, end;
-        boolean wide;
-        /** Déjà ajouté au replay : s'il est effacé dans Flashback, il ne revient pas. */
-        boolean added;
-        List<OutsideShot.Key> keys = List.of();
-    }
+/**
+ * Ce qui s'est passé pendant un enregistrement Flashback, une ligne à la fois : si le jeu plante, tout ce qui précède est
+ * déjà sur le disque. Les plans sont calculés à partir de là, à l'ouverture du replay.
+ */
+public final class Journal {
+    /** Un moment. {@code from} et {@code to} : passage choisi par le joueur, ou -1. */
+    public record Moment(Kind kind, String name, int tick, int from, int to) {}
 
-    static final class Shots {
-        List<Shot> shots = new ArrayList<>();
+    /** Un plan prêt à être ajouté à Flashback. */
+    public record Shot(String name, int start, int end, int fov, int fovEnd, double speed, List<OutsideShot.Key> keys) {}
 
-        static Shots read(Path file) {
-            try {
-                Shots s = Json.GSON.fromJson(Files.readString(file), Shots.class);
-                if (s != null && s.shots != null) return s;
-            } catch (Exception ignored) {
-                // Pas de plan pour ce replay.
-            }
-            return new Shots();
-        }
-    }
+    private record Line(OutsideShot.Sample s, Moment m, UUID who, Boolean added) {}
 
+    private static final int SECOND = 20;
+
+    public final List<OutsideShot.Sample> samples = new ArrayList<>();
+    public final List<Moment> moments = new ArrayList<>();
+    /** Le joueur qui enregistre : son pseudo est caché sur les plans. */
+    UUID who;
+    /** Les plans ont déjà été ajoutés : ceux qu'on efface dans Flashback ne reviennent pas. */
+    boolean added;
     private final Path file;
-    private final Shots shots = new Shots();
-    private final List<OutsideShot.Sample> samples = new ArrayList<>();
-    /** Le dernier passage demandé, tant que sa fin n'est pas arrivée. */
-    private Shot open;
+    private final StringBuilder unsaved = new StringBuilder();
 
     Journal(Path file) {
         this.file = file;
     }
 
+    static Journal read(Path file) {
+        Journal j = new Journal(file);
+        try {
+            for (String text : Files.readAllLines(file)) {
+                Line l;
+                try {
+                    l = Json.COMPACT.fromJson(text, Line.class);
+                } catch (RuntimeException e) {
+                    continue; // une ligne coupée par un plantage
+                }
+                if (l == null) continue;
+                if (l.s != null && l.s.free() != null && l.s.free().length == OutsideShot.ANGLES * OutsideShot.SLOPES.length) j.samples.add(l.s);
+                if (l.m != null && l.m.kind != null) j.moments.add(l.m);
+                if (l.who != null) j.who = l.who;
+                j.added |= l.added != null;
+            }
+        } catch (IOException ignored) {
+            // Pas de journal pour ce replay.
+        }
+        return j;
+    }
+
+    void owner(UUID player) {
+        who = player;
+        write(new Line(null, null, player, null));
+    }
+
     void sample(OutsideShot.Sample s) {
         samples.add(s);
+        write(new Line(s, null, null, null));
+        if (samples.size() % 10 == 0) save();
     }
 
-    /** Deux passages qui se touchent font un seul plan. */
-    void want(String name, int start, int end, boolean wide) {
-        if (open != null && start <= open.end) {
-            open.start = Math.min(open.start, start);
-            open.end = Math.max(open.end, end);
-            open.wide |= wide;
-            if (!open.name.contains(name) && open.name.length() < 60) open.name += " + " + name;
-            return;
+    void moment(Moment m) {
+        moments.add(m);
+        write(new Line(null, m, null, null));
+        save();
+    }
+
+    void added() {
+        added = true;
+        write(new Line(null, null, null, true));
+        save();
+    }
+
+    private void write(Line l) {
+        unsaved.append(Json.COMPACT.toJson(l)).append('\n');
+    }
+
+    void save() {
+        if (unsaved.isEmpty()) return;
+        try {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, unsaved, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            unsaved.setLength(0);
+        } catch (IOException e) {
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Écriture impossible : " + file, e);
         }
-        close();
-        open = new Shot();
-        open.name = name;
-        open.start = Math.max(0, start);
-        open.end = end;
-        open.wide = wide;
     }
 
-    void tick(int now) {
-        if (open != null && now >= open.end) close();
+    /** Une partie de ce qui sera un plan, avant de joindre ceux qui se touchent. */
+    private static final class Part {
+        final Plan plan;
+        final boolean whole;
+        String name;
+        int from, to;
+
+        Part(Plan plan, String name, int from, int to, boolean whole) {
+            this.plan = plan;
+            this.name = name;
+            this.from = from;
+            this.to = to;
+            this.whole = whole;
+        }
     }
 
-    /** Aussi appelé quand l'enregistrement s'arrête avant la fin du passage. */
-    void close() {
-        if (open == null) return;
-        Shot s = open;
-        open = null;
-        List<OutsideShot.Sample> run = samples.stream().filter(p -> p.tick() >= s.start && p.tick() <= s.end).toList();
-        if (run.size() < 2) return;
-        s.keys = OutsideShot.path(run, s.wide);
-        s.start = run.getFirst().tick();
-        s.end = run.getLast().tick();
-        shots.shots.add(s);
-        Json.write(file, shots);
+    /** @param plans les préréglages d'un type de moment */
+    List<Shot> shots(java.util.function.Function<Kind, List<Plan>> plans, java.util.function.Function<Plan, String> title) {
+        List<Part> parts = new ArrayList<>();
+        for (Moment m : moments) {
+            boolean whole = m.from >= 0;
+            for (Plan p : plans.apply(m.kind)) {
+                int from = whole ? m.from : m.tick - p.before * SECOND, to = whole ? m.to : m.tick + p.after * SECOND;
+                Part last = null;
+                for (Part o : parts) if (o.plan == p) last = o;
+                if (last != null && !whole && !last.whole && p.joins() && from <= last.to) {
+                    last.to = Math.max(last.to, to);
+                    if (!last.name.contains(m.name) && last.name.length() < 60) last.name += " + " + m.name;
+                } else {
+                    parts.add(new Part(p, m.name, from, to, whole));
+                }
+            }
+        }
+        List<Shot> all = new ArrayList<>();
+        for (Part p : parts) {
+            Shot s = shot(p.name + " · " + title.apply(p.plan), p.from, p.to, p.plan);
+            if (s != null) all.add(s);
+        }
+        return all;
+    }
+
+    /** @return {@code null} si l'on n'a rien noté à cet endroit */
+    public Shot shot(String name, int from, int to, Plan plan) {
+        List<OutsideShot.Sample> run = samples.stream().filter(s -> s.tick() >= from - SECOND / 2 && s.tick() <= to + SECOND / 2).toList();
+        if (run.size() < 2) return null;
+        return new Shot(name, run.getFirst().tick(), run.getLast().tick(), plan.fov, plan.fovEnd, plan.speed, OutsideShot.path(run, plan));
     }
 }

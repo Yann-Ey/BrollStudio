@@ -1,7 +1,6 @@
 package io.github.yanney.brollstudio.moment;
 
 import io.github.yanney.brollstudio.Platform;
-import io.github.yanney.brollstudio.film.Json;
 import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.math.Vec;
 
@@ -21,6 +20,8 @@ public final class Moments {
     private final Island island = new Island();
 
     private Journal journal;
+    /** Le journal du replay ouvert, ou {@code null}. */
+    private Journal replay;
     private UUID recording;
     /** Début d'un passage à garder ou à couper, en ticks de l'enregistrement, ou -1. */
     private int keepFrom = -1, cutFrom = -1;
@@ -54,7 +55,7 @@ public final class Moments {
         }
         int from = kind == Kind.KEEP ? keepFrom : cutFrom;
         flashback.mark(kind, game.text("brollstudio.moment." + (from < 0 ? "start" : "end"), name));
-        if (from >= 0 && kind.outside && settings.outside && journal != null) journal.want(name, from, now.tick(), false);
+        if (from >= 0 && journal != null) journal.moment(new Journal.Moment(kind, name, from, from, now.tick()));
         from = from < 0 ? now.tick() : -1;
         if (kind == Kind.KEEP) keepFrom = from;
         else cutFrom = from;
@@ -62,8 +63,7 @@ public final class Moments {
 
     private void around(Kind kind, String name) {
         Flashback.Recording now = flashback.recording();
-        if (now == null || journal == null || !kind.outside || !settings.outside) return;
-        journal.want(name, now.tick() - settings.before * SECOND, now.tick() + settings.after * SECOND, kind == Kind.PLATFORM);
+        if (now != null && journal != null) journal.moment(new Journal.Moment(kind, name, now.tick(), -1, -1));
     }
 
     /** À chaque tick, dans un monde. */
@@ -73,6 +73,7 @@ public final class Moments {
             prepare();
             return;
         }
+        replay = null;
         clock++;
         String here = game.dimension();
         Vec at = game.self(1).feet();
@@ -106,21 +107,21 @@ public final class Moments {
         if (journal == null) {
             recording = now.id();
             journal = new Journal(file(recording));
+            journal.owner(game.player());
             lastSample = -SECOND;
         }
-        if (settings.outside && (jumped && now.tick() > lastSample || now.tick() - lastSample >= SECOND)) {
+        if (jumped && now.tick() > lastSample || now.tick() - lastSample >= SECOND) {
             lastSample = now.tick();
             journal.sample(OutsideShot.look(now.tick(), dimension, game.self(1), game.watched(), game::clear));
         }
-        journal.tick(now.tick());
         flashback.tick();
     }
 
     /** Quand on quitte la partie ou que l'enregistrement s'arrête. */
     public void finish() {
         if (journal != null) {
-            if (keepFrom >= 0 && settings.outside) journal.want(game.text("brollstudio.moment.keep"), keepFrom, lastSample, false);
-            journal.close();
+            if (keepFrom >= 0) journal.moment(new Journal.Moment(Kind.KEEP, game.text("brollstudio.moment.keep"), keepFrom, keepFrom, lastSample));
+            journal.save();
         }
         journal = null;
         recording = null;
@@ -137,14 +138,52 @@ public final class Moments {
     private void prepare() {
         UUID id = flashback.opened();
         if (id == null) return;
-        Journal.Shots all = Journal.Shots.read(file(id));
-        List<Journal.Shot> fresh = all.shots.stream().filter(s -> !s.added).toList();
-        if (fresh.isEmpty() || !flashback.add(fresh)) return;
-        fresh.forEach(s -> s.added = true);
-        Json.write(file(id), all);
+        replay = Journal.read(file(id));
+        if (settings.outside && !replay.added) redo();
+    }
+
+    /** Au démarrage et à chaque changement du réglage. */
+    public void autoRecord() {
+        flashback.automatic(settings.autoRecord);
+    }
+
+    public boolean replaying() {
+        return flashback.inReplay();
+    }
+
+    /** Le replay ouvert a-t-il été enregistré avec ce mod ? */
+    public boolean inReplay() {
+        return replay != null && !replay.samples.isEmpty() && flashback.inReplay();
+    }
+
+    /** Ajoute au replay ouvert les plans de tous ses moments, avec les préréglages du moment. @return leur nombre */
+    public int redo() {
+        List<Journal.Shot> shots = replay.shots(settings::plans, this::title);
+        if (shots.isEmpty() || !flashback.add(shots, settings.showNames ? null : replay.who)) return 0;
+        replay.added();
+        return shots.size();
+    }
+
+    /** Le journal du replay ouvert, vide si la partie a été enregistrée sans ce mod. */
+    public Journal journal() {
+        return replay;
+    }
+
+    /** Un autre replay va s'ouvrir : le journal actuel ne vaut plus. */
+    public void closed() {
+        replay = null;
+    }
+
+    /** Ajoute un plan au replay ouvert, à la suite des autres. */
+    public boolean add(Journal.Shot shot) {
+        return flashback.inReplay() && flashback.add(List.of(shot), settings.showNames || replay == null ? null : replay.who);
+    }
+
+    public String title(Plan p) {
+        return Plan.original(p.id) == null ? p.id : game.text("brollstudio.plan." + p.id);
     }
 
     private Path file(UUID id) {
-        return game.folder().resolve("replays").resolve(id + ".json");
+        return game.folder().resolve("replays").resolve(id + ".jsonl");
     }
 }

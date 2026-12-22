@@ -8,6 +8,8 @@ import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.film.Shot;
 import io.github.yanney.brollstudio.math.Vec;
 import io.github.yanney.brollstudio.moment.Kind;
+import io.github.yanney.brollstudio.moment.ObsFile;
+import io.github.yanney.brollstudio.moment.Plan;
 import io.github.yanney.brollstudio.scene.Scene;
 import io.github.yanney.brollstudio.scene.SceneLibrary;
 import io.github.yanney.brollstudio.ui.Ui.Look;
@@ -17,12 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Le menu du studio : un stand de fête foraine avec six comptoirs. Dessiné pareil dans les deux versions de Minecraft. */
+/** Le menu du studio : un stand de fête foraine avec sept comptoirs. Dessiné pareil dans les deux versions de Minecraft. */
 public final class Menu {
-    private enum Tab { FILM, SCENES, TAKES, QUEUE, MOMENTS, SETTINGS }
+    private enum Tab { FILM, SCENES, TAKES, QUEUE, MOMENTS, PLANS, SETTINGS }
 
-    private static final int[] HEIGHTS = {720, 1080, 1440, 2160}, RATES = {24, 30, 60, 120}, STEPS = {50, 100, 250, 500};
-    private static final double[] SPEEDS = {.1, .25, .5, 1, 2, 4};
+    private static final int[] HEIGHTS = {720, 1080, 1440, 2160}, RATES = {24, 30, 60, 120}, STEPS = {50, 100, 250, 500}, SLOPES = {-1, 5, 12, 20, 30, 42, 55, 65, 80};
+    private static final double[] SPEEDS = {.1, .25, .5, 1, 2, 4}, PACES = {.25, .5, 1, 2, 5, 10, 20, 40};
 
     private final Studio studio;
     private final Settings set;
@@ -32,6 +34,7 @@ public final class Menu {
     private static String source = Shot.SELF;
     private static int scene;
     private static final List<String> roles = new ArrayList<>();
+    private static int plan;
     private int scroll;
     private String note = "";
 
@@ -110,9 +113,10 @@ public final class Menu {
             case TAKES -> takes(cx, cy, cw, bottom);
             case QUEUE -> queue(cx, cy, cw, bottom);
             case MOMENTS -> moments(cx, cy, cw);
+            case PLANS -> plans(cx, cy, cw, bottom);
             case SETTINGS -> settings(cx, cy, cw, bottom);
         }
-        if (!note.isEmpty()) Fair.centered(c, Fair.fit(c, note, w - 10), x + w / 2, bottom - 31, Fair.YELLOW);
+        if (!note.isEmpty() && tab != Tab.PLANS) Fair.centered(c, Fair.fit(c, note, w - 10), x + w / 2, bottom - 31, Fair.YELLOW);
         ui.end();
     }
 
@@ -267,6 +271,23 @@ public final class Menu {
         set.showSelf = check("show_self", set.showSelf, x, row, bw - 4);
         set.hideWild = check("hide_wild", set.hideWild, x + bw, row, bw - 4);
         set.showNames = check("show_names", set.showNames, x + bw * 2, row, bw - 4);
+        row += 20;
+        boolean auto = check("auto_record", set.autoRecord, x, row, half - 4);
+        if (auto != set.autoRecord) {
+            set.autoRecord = auto;
+            studio.moments.autoRecord();
+        }
+        set.replaySound = check("replay_sound", set.replaySound, x + half, row, half - 4);
+        row += 20;
+        boolean link = check("link", set.link, x, row, half - 4);
+        if (link != set.link) {
+            set.link = link;
+            if (!studio.link.update()) {
+                set.link = false;
+                note = tr("link.busy");
+            }
+        }
+        if (set.link && ui.button(tr("link.how"), x + half, row, half - 4, 17, Look.WOOD, false, true)) studio.game.openFolder(ObsFile.folder());
         if (ui.button(tr("folder"), x, bottom - 20, bw - 4, 20, Look.WOOD, false, true)) studio.game.openFolder(studio.game.folder());
     }
 
@@ -285,12 +306,89 @@ public final class Menu {
         }
         // La case qui reste après le dernier moment.
         set.platformEvery = step(STEPS, set.platformEvery, ui.stepper(tr("platform_every"), tr("blocks", set.platformEvery), x + 2 * mw, row, mw - 4));
-        row += 44;
-        set.outside = check("outside", set.outside, x, row + 10, mw - 4);
-        if (set.outside) {
-            set.before = Math.clamp(set.before + 5 * ui.stepper(tr("before"), set.before + " s", x + mw, row, mw - 4), 5, 300);
-            set.after = Math.clamp(set.after + 5 * ui.stepper(tr("after"), set.after + " s", x + mw * 2, row, mw - 4), 5, 300);
+    }
+
+    /** À gauche, les plans que prend chaque moment ; à droite, le préréglage choisi. */
+    private void plans(int x, int y, int w, int bottom) {
+        int left = w * 52 / 100, label = 58, bw = (left - label) / 2, row = y - 3;
+        for (Kind k : Kind.values()) {
+            if (k == Kind.CUT || k.cobblemon() && !studio.game.cobblemon()) continue;
+            ui.c.text(Fair.fit(ui.c, tr("plan.for." + k.id()), label - 4), x, row + 4, Fair.CREAM);
+            List<Plan> now = set.plans(k);
+            for (int slot = 0; slot < 2; slot++) {
+                Plan p = slot < now.size() ? now.get(slot) : null;
+                boolean open = p != null && set.plans.indexOf(p) == plan;
+                if (!ui.button(p == null ? tr("plan.none") : studio.moments.title(p), x + label + slot * bw, row, bw - 3, 16, Look.PAPER, open, slot <= now.size())) continue;
+                Plan next = other(now, p, ui.rightClick ? -1 : 1);
+                set.plan(k, slot, next == null ? Plan.NONE : next.id);
+                if (next != null) plan = set.plans.indexOf(next);
+            }
+            row += 17;
         }
+        set.outside = check("outside", set.outside, x, bottom - 17, left - 3);
+
+        int rx = x + left + 4, rw = w - left - 4, half = (rw + 3) / 2;
+        plan = Math.clamp(plan, 0, set.plans.size() - 1);
+        Plan p = set.plans.get(plan);
+        Plan original = Plan.original(p.id);
+        if (ui.button("<", rx, y - 3, 16, 17, Look.WOOD, false, true)) plan = Math.floorMod(plan - 1, set.plans.size());
+        if (ui.button(">", rx + rw - 16, y - 3, 16, 17, Look.WOOD, false, true)) plan = (plan + 1) % set.plans.size();
+        if (original != null) {
+            Fair.paper(ui.c, rx + 18, y - 3, rw - 36, 17, 0xFFFFE9A8);
+            String name = studio.moments.title(p);
+            ui.c.text(name, rx + (rw - ui.c.textWidth(name)) / 2, y + 2, Fair.PAPER_VALUE);
+        } else {
+            set.rename(p, ui.field("plan" + plan, p.id, "", rx + 18, y - 3, rw - 36, false).strip());
+        }
+        int top = y + 17;
+        Plan.Move[] moves = Plan.Move.values();
+        int last = (rw + 3) / 3;
+        int d = ui.stepper(tr("plan.move"), tr("plan.move." + p.move.name().toLowerCase(Locale.ROOT)), rx, top, last - 3);
+        p.move = moves[Math.floorMod(p.move.ordinal() + d, moves.length)];
+        p.height = step(SLOPES, p.height, ui.stepper(tr("plan.height"), p.height < 0 ? tr("plan.auto") : p.height + "°", rx + last, top, last - 3));
+        p.calm = Math.clamp(p.calm + ui.stepper(tr("plan.calm"), tr("plan.calm." + p.calm), rx + 2 * last, top, last - 3), 0, 2);
+        top += 33;
+        // Tant que le début et la fin sont pareils, un seul réglage suffit.
+        boolean still = p.distance == p.distanceEnd, fixed = p.fov == p.fovEnd;
+        p.distance = percent(p.distance, ui.stepper(tr("distance"), Math.round(p.distance * 100) + " %", rx, top, half - 3));
+        if (still) p.distanceEnd = p.distance;
+        p.distanceEnd = percent(p.distanceEnd, ui.stepper(tr("plan.end"), Math.round(p.distanceEnd * 100) + " %", rx + half, top, half - 3));
+        top += 33;
+        p.fov = Math.clamp(p.fov + 5 * ui.stepper(tr("plan.fov"), String.valueOf(p.fov), rx, top, half - 3), 10, 110);
+        if (fixed) p.fovEnd = p.fov;
+        p.fovEnd = Math.clamp(p.fovEnd + 5 * ui.stepper(tr("plan.end"), String.valueOf(p.fovEnd), rx + half, top, half - 3), 10, 110);
+        top += 33;
+        half = last;
+        p.speed = step(PACES, p.speed, ui.stepper(tr("speed"), "x" + one(p.speed), rx + 2 * last, top, last - 3));
+        p.before = seconds(p.before, ui.stepper(tr("plan.before"), p.before + " s", rx, top, half - 3), 0);
+        p.after = seconds(p.after, ui.stepper(tr("plan.after"), p.after + " s", rx + half, top, half - 3), 1);
+        int by = bottom - 20, third = rw / 4;
+        if (ui.button(tr("plan.copy"), rx, by, third - 2, 20, Look.WOOD, false, true)) {
+            set.plans.add(p.copy(set.freeName(tr("plan.new"))));
+            plan = set.plans.size() - 1;
+        }
+        if (ui.button(tr(original == null ? "plan.delete" : "plan.reset"), rx + third, by, third - 2, 20, Look.WOOD, false, true)) {
+            if (original == null) set.plans.remove(p);
+            else set.plans.set(plan, original);
+        }
+        boolean ready = studio.moments.inReplay();
+        if (ui.button(note.isEmpty() ? tr("plan.redo") : note, rx + 2 * third, by, rw - 2 * third, 20, Look.CLOTH, false, ready)) note = tr("plan.done", studio.moments.redo());
+    }
+
+    /** Le préréglage suivant qui n'est pas déjà pris, ou {@code null} pour aucun. */
+    private Plan other(List<Plan> taken, Plan now, int dir) {
+        int n = set.plans.size() + 1, at = now == null ? n - 1 : set.plans.indexOf(now);
+        do at = Math.floorMod(at + dir, n);
+        while (at < n - 1 && taken.contains(set.plans.get(at)));
+        return at == n - 1 ? null : set.plans.get(at);
+    }
+
+    private static double percent(double v, int dir) {
+        return Math.clamp(Math.rint(v * 10 + dir) / 10, .4, 6);
+    }
+
+    private static int seconds(int v, int dir, int min) {
+        return Math.clamp(v + dir * (v + dir < 10 ? 1 : v + dir < 60 ? 5 : 30), min, 1200);
     }
 
     private boolean check(String key, boolean value, int x, int y, int w) {

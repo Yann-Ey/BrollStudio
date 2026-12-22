@@ -1,0 +1,489 @@
+package io.github.yanney.brollstudio.link;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.yanney.brollstudio.Studio;
+import io.github.yanney.brollstudio.film.Json;
+import io.github.yanney.brollstudio.film.Shaders;
+import io.github.yanney.brollstudio.link.Rpc.Refused;
+import io.github.yanney.brollstudio.link.Rpc.Tool;
+import io.github.yanney.brollstudio.math.Vec;
+import io.github.yanney.brollstudio.moment.Journal;
+import io.github.yanney.brollstudio.moment.OutsideShot;
+import io.github.yanney.brollstudio.moment.Plan;
+
+import javax.imageio.IIOImage;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageWriteParam;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.text.Normalizer;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+/** Ce que Claude peut demander. Rien d'autre que les replays, leurs plans et le dossier des vidéos. */
+final class Tools {
+    static final String GUIDE = """
+            Pilote le mod Flashback dans le jeu Minecraft ouvert sur cet ordinateur, pour faire des plans extérieurs (B-roll).
+            Commence par « etat ». Ouvre un replay, crée des plans autour des moments marqués, regarde-les avec « regarder », corrige en \
+            effaçant et recréant, puis exporte : d'abord « apercu », et « finale » (4K, long) seulement pour les plans validés.
+            20 ticks = 1 seconde. Un plan est une scène Flashback, que le joueur peut aussi retoucher à la main.""";
+    private static final int WIDTH = 640, SECOND = 20;
+
+    private record Export(int scene, String name, Path file, boolean full) {}
+
+    private final Studio studio;
+    private final Map<String, Tool> tools = new LinkedHashMap<>();
+    private final Deque<Export> waiting = new ArrayDeque<>();
+    private final List<Export> done = new ArrayList<>();
+    private volatile Export current;
+
+    Tools(Studio studio) {
+        this.studio = studio;
+        add("etat", "Où en est le jeu : replays disponibles, replay ouvert, moments marqués, plans, préréglages, shaders, exports.", "{}", true, a -> List.of(state()));
+        add("ouvrir_replay", "Ouvre un replay. Impossible pendant une partie normale. Rappeler « etat » pour savoir quand il est prêt.", """
+                {"nom": {"type": "string", "description": "Nom du fichier donné par « etat »"}}""", false, this::open, "nom");
+        add("creer_plan", """
+                Ajoute un plan au replay ouvert. Soit autour d'un moment, soit entre deux ticks, avec un préréglage dont chaque valeur peut être \
+                changée. Soit avec ses propres points de caméra. Renvoie le numéro du plan et ses points de caméra.""", """
+                {"moment": {"type": "integer", "description": "Numéro du moment dans « etat »"},
+                 "debut": {"type": "integer", "description": "Premier tick, à la place d'un moment"},
+                 "fin": {"type": "integer", "description": "Dernier tick"},
+                 "prereglage": {"type": "string", "description": "Identifiant d'un préréglage, follow si absent"},
+                 "nom": {"type": "string"},
+                 "mouvement": {"type": "string", "enum": ["FREE", "BEHIND", "FRONT", "SIDE", "ORBIT", "FIXED"]},
+                 "distance": {"type": "number", "description": "1 = cadrage normal, 0.7 = serré, 2 = large"},
+                 "distance_fin": {"type": "number"},
+                 "hauteur": {"type": "integer", "description": "Degrés au-dessus du joueur, -1 pour laisser choisir"},
+                 "fov": {"type": "integer"}, "fov_fin": {"type": "integer"},
+                 "avant": {"type": "integer", "description": "Secondes avant le moment"},
+                 "apres": {"type": "integer", "description": "Secondes après le moment"},
+                 "vitesse": {"type": "number", "description": "1 = temps réel, 10 = timelapse, 0.5 = ralenti"},
+                 "calme": {"type": "integer", "description": "0 suit chaque pas, 1 normal, 2 calme"},
+                 "camera": {"type": "array", "description": "Ses propres points : position des yeux de la caméra, angles de Minecraft", "items": {"type": "object",
+                   "properties": {"tick": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"},
+                     "yaw": {"type": "number"}, "pitch": {"type": "number"}, "coupe": {"type": "boolean", "description": "Saute au point suivant au lieu d'y glisser"}},
+                   "required": ["tick", "x", "y", "z", "yaw", "pitch"]}}}""", false, this::create);
+        add("effacer_plan", "Efface un plan du replay ouvert. Le nom doit être celui de ce numéro, car les numéros changent après chaque effacement.", """
+                {"plan": {"type": "integer"}, "nom": {"type": "string"}}""", false, this::delete, "plan", "nom");
+        add("regarder", "Montre des images d'un plan, prises dans le jeu. Sans ticks, quatre images réparties du début à la fin.", """
+                {"plan": {"type": "integer"}, "ticks": {"type": "array", "items": {"type": "integer"}, "maxItems": 8}}""", true, this::look, "plan");
+        add("exporter", "Met des plans en file d'export vers le dossier brollstudio/videos. Le jeu est occupé pendant ce temps : suivre avec « etat ».", """
+                {"plans": {"type": "array", "items": {"type": "integer"}, "minItems": 1},
+                 "qualite": {"type": "string", "enum": ["apercu", "finale"], "description": "apercu : 960x540 à 30 images par seconde. finale : 3840x2160 à 60."}}""", false, this::export, "plans", "qualite");
+        add("choisir_shader", "Change le shader d'Iris, pour l'image et les exports. Vide : aucun shader.", """
+                {"nom": {"type": "string"}}""", false, this::shader, "nom");
+    }
+
+    private void add(String name, String description, String properties, boolean readOnly, Rpc.Action action, String... required) {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        schema.add("properties", JsonParser.parseString(properties));
+        if (required.length > 0) schema.add("required", Json.COMPACT.toJsonTree(required));
+        tools.put(name, new Tool(name, description, schema, readOnly, action));
+    }
+
+    Map<String, Tool> all() {
+        return tools;
+    }
+
+    /** Le fil du jeu est le seul à pouvoir toucher au jeu. */
+    private <T> T inGame(Callable<T> work) throws Exception {
+        CompletableFuture<T> result = new CompletableFuture<>();
+        studio.game.onGameThread(() -> {
+            try {
+                result.complete(work.call());
+            } catch (Throwable e) {
+                result.completeExceptionally(e);
+            }
+        });
+        try {
+            return result.get(20, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            throw new Refused("Le jeu ne répond pas : il charge ou exporte. Réessayer dans un moment.");
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof Exception x ? x : e;
+        }
+    }
+
+    private static void free() throws Exception {
+        if (!Replays.installed()) throw new Refused("Le mod Flashback n'est pas installé.");
+        if (Replays.exporting()) throw new Refused("Un export est en cours. Suivre avec « etat ».");
+    }
+
+    private void inReplay() throws Exception {
+        if (!studio.moments.replaying()) throw new Refused("Aucun replay ouvert. Utiliser « ouvrir_replay ».");
+    }
+
+    // ---------------------------------------------------------------- état
+
+    private String state() throws Exception {
+        if (!Replays.installed()) return "Le mod Flashback n'est pas installé.";
+        JsonObject o = new JsonObject();
+        Export now = current;
+        if (now != null) o.addProperty("export_en_cours", now.name);
+        synchronized (waiting) {
+            if (!waiting.isEmpty()) o.add("exports_en_attente", Json.COMPACT.toJsonTree(waiting.stream().map(Export::name).toList()));
+        }
+        JsonArray files = new JsonArray();
+        synchronized (done) {
+            for (Export e : done) {
+                JsonObject f = new JsonObject();
+                f.addProperty("plan", e.name);
+                f.addProperty("fichier", e.file.toString());
+                f.addProperty("reussi", Files.exists(e.file) && Files.size(e.file) > 0);
+                files.add(f);
+            }
+        }
+        if (!files.isEmpty()) o.add("exports_finis", files);
+        // Pendant un export, le fil du jeu est occupé : on répond avec ce qu'on sait déjà.
+        if (now != null || Replays.exporting()) return Json.GSON.toJson(o);
+        return inGame(() -> {
+            if (!studio.moments.replaying()) {
+                o.addProperty("ou", studio.game.playing() ? "dans une partie normale" : studio.game.loading() ? "le jeu démarre" : "écran titre");
+                JsonArray all = new JsonArray();
+                for (Path p : Replays.all()) all.add(p.getFileName().toString());
+                o.add("replays", all);
+            } else {
+                o.addProperty("ou", "dans un replay");
+                o.addProperty("tick", Replays.tick());
+                o.addProperty("dernier_tick", Replays.length());
+                Journal j = studio.moments.journal();
+                JsonArray moments = new JsonArray();
+                if (j != null) for (int i = 0; i < j.moments.size(); i++) {
+                    Journal.Moment m = j.moments.get(i);
+                    JsonObject x = new JsonObject();
+                    x.addProperty("moment", i);
+                    x.addProperty("type", m.kind().id());
+                    x.addProperty("nom", m.name());
+                    x.addProperty("tick", m.tick());
+                    x.addProperty("temps", time(m.tick()));
+                    if (m.from() >= 0) {
+                        x.addProperty("debut", m.from());
+                        x.addProperty("fin", m.to());
+                    }
+                    moments.add(x);
+                }
+                o.add("moments", moments);
+                if (j == null) throw new Refused("Le replay finit de s'ouvrir. Réessayer dans quelques secondes.");
+        if (j.samples.isEmpty()) o.addProperty("note", "Partie enregistrée sans ce mod : pas de préréglage possible, seulement ses propres points de caméra.");
+                o.add("plans", plans());
+                o.add("prereglages", Json.COMPACT.toJsonTree(studio.settings.plans));
+            }
+            o.addProperty("shader", Shaders.current());
+            o.add("shaders", Json.COMPACT.toJsonTree(Shaders.list()));
+            return Json.GSON.toJson(o);
+        });
+    }
+
+    private static JsonArray plans() throws Exception {
+        JsonArray all = new JsonArray();
+        List<Replays.Scene> scenes = Replays.scenes();
+        for (int i = 0; i < scenes.size(); i++) {
+            JsonObject x = new JsonObject();
+            x.addProperty("plan", i);
+            x.addProperty("nom", scenes.get(i).name());
+            x.addProperty("debut", scenes.get(i).start());
+            x.addProperty("fin", scenes.get(i).end());
+            all.add(x);
+        }
+        return all;
+    }
+
+    private static String time(int tick) {
+        return tick / SECOND / 60 + " min " + tick / SECOND % 60 + " s";
+    }
+
+    // ---------------------------------------------------------------- replays et plans
+
+    private List<Object> open(JsonObject a) throws Exception {
+        free();
+        String name = text(a, "nom", "");
+        inGame(() -> {
+            // Seulement un fichier de la liste : jamais un chemin venu d'ailleurs.
+            Path file = Replays.all().stream().filter(p -> p.getFileName().toString().equals(name)).findFirst().orElseThrow(() -> new Refused("Replay inconnu : " + name));
+            if (studio.game.loading()) throw new Refused("Le jeu démarre encore. Réessayer dans quelques secondes.");
+            if (studio.moments.replaying()) studio.game.leave();
+            else if (studio.game.playing()) throw new Refused("Une partie est en cours. Le joueur doit d'abord la quitter.");
+            studio.moments.closed();
+            Replays.open(file);
+            return null;
+        });
+        // Les moments et les plans n'arrivent qu'une fois le monde affiché.
+        for (int i = 0; i < 60; i++) {
+            if (inGame(() -> studio.moments.replaying() && studio.moments.journal() != null)) return List.of("Le replay " + name + " est ouvert.");
+            Thread.sleep(250);
+        }
+        return List.of("Le replay " + name + " s'ouvre encore. Vérifier avec « etat » avant de continuer.");
+    }
+
+    private List<Object> create(JsonObject a) throws Exception {
+        free();
+        return inGame(() -> {
+            inReplay();
+            Journal.Shot shot = a.has("camera") ? own(a) : computed(a);
+            if (!studio.moments.add(shot)) throw new Refused("Flashback a refusé le plan.");
+            JsonObject o = new JsonObject();
+            o.addProperty("plan", Replays.scenes().size() - 1);
+            o.addProperty("nom", shot.name());
+            o.addProperty("debut", shot.start());
+            o.addProperty("fin", shot.end());
+            o.addProperty("duree_video_s", (shot.end() - shot.start()) / (double) SECOND / shot.speed());
+            // Un long suivi a un point par seconde : une douzaine suffit pour se repérer.
+            List<OutsideShot.Key> keys = shot.keys();
+            int every = Math.max(1, (keys.size() + 11) / 12);
+            JsonArray points = new JsonArray();
+            for (int i = 0; i < keys.size(); i += every) points.add(Json.COMPACT.toJsonTree(keys.get(i)));
+            o.add("camera", points);
+            return List.of(Json.COMPACT.toJson(o));
+        });
+    }
+
+    private Journal.Shot computed(JsonObject a) throws Exception {
+        Journal j = studio.moments.journal();
+        if (j == null) throw new Refused("Le replay finit de s'ouvrir. Réessayer dans quelques secondes.");
+        if (j.samples.isEmpty()) throw new Refused("Cette partie a été enregistrée sans le mod : donner ses propres points avec « camera ».");
+        String id = text(a, "prereglage", "follow");
+        Plan base = studio.settings.plan(id);
+        if (base == null) throw new Refused("Préréglage inconnu : " + id);
+        Plan p = adjust(base, a);
+        int from, to;
+        String name;
+        if (a.has("moment")) {
+            int n = a.get("moment").getAsInt();
+            if (n < 0 || n >= j.moments.size()) throw new Refused("Pas de moment " + n);
+            Journal.Moment m = j.moments.get(n);
+            from = m.from() >= 0 ? m.from() : m.tick() - p.before * SECOND;
+            to = m.from() >= 0 ? m.to() : m.tick() + p.after * SECOND;
+            name = m.name() + " · " + studio.moments.title(base);
+        } else if (a.has("debut") && a.has("fin")) {
+            from = a.get("debut").getAsInt();
+            to = a.get("fin").getAsInt();
+            name = studio.moments.title(base) + " " + time(from);
+        } else {
+            throw new Refused("Donner un moment, ou debut et fin, ou camera.");
+        }
+        Journal.Shot shot = j.shot(text(a, "nom", name), from, to, p);
+        if (shot == null) throw new Refused("Rien n'a été enregistré entre les ticks " + from + " et " + to + ".");
+        return shot;
+    }
+
+    static Plan adjust(Plan base, JsonObject a) throws Refused {
+        Plan p = base.copy(base.id);
+        try {
+            if (a.has("mouvement")) p.move = Plan.Move.valueOf(a.get("mouvement").getAsString());
+            if (a.has("distance")) p.distance = p.distanceEnd = a.get("distance").getAsDouble();
+            if (a.has("distance_fin")) p.distanceEnd = a.get("distance_fin").getAsDouble();
+            if (a.has("hauteur")) p.height = a.get("hauteur").getAsInt();
+            if (a.has("fov")) p.fov = p.fovEnd = a.get("fov").getAsInt();
+            if (a.has("fov_fin")) p.fovEnd = a.get("fov_fin").getAsInt();
+            if (a.has("avant")) p.before = a.get("avant").getAsInt();
+            if (a.has("apres")) p.after = a.get("apres").getAsInt();
+            if (a.has("calme")) p.calm = a.get("calme").getAsInt();
+            if (a.has("vitesse")) p.speed = a.get("vitesse").getAsDouble();
+        } catch (IllegalArgumentException | UnsupportedOperationException e) {
+            throw new Refused("Valeur illisible : " + e.getMessage());
+        }
+        return p.clean();
+    }
+
+    private Journal.Shot own(JsonObject a) throws Exception {
+        // Rangés par tick, un seul point par tick.
+        TreeMap<Integer, OutsideShot.Key> keys = new TreeMap<>();
+        int last = Replays.length();
+        for (JsonElement e : a.getAsJsonArray("camera")) {
+            JsonObject k = e.getAsJsonObject();
+            int tick = Math.clamp(k.get("tick").getAsInt(), 0, last);
+            keys.put(tick, new OutsideShot.Key(tick, k.get("x").getAsDouble(), k.get("y").getAsDouble(), k.get("z").getAsDouble(),
+                    k.get("yaw").getAsFloat(), k.get("pitch").getAsFloat(), k.has("coupe") && k.get("coupe").getAsBoolean()));
+        }
+        if (keys.size() < 2) throw new Refused("Il faut au moins deux points de caméra à des ticks différents.");
+        Plan p = adjust(Plan.original("follow"), a);
+        return new Journal.Shot(text(a, "nom", "Plan " + time(keys.firstKey())), keys.firstKey(), keys.lastKey(), p.fov, p.fovEnd, p.speed, List.copyOf(keys.values()));
+    }
+
+    private Replays.Scene scene(int n) throws Exception {
+        List<Replays.Scene> all = Replays.scenes();
+        if (n < 0 || n >= all.size()) throw new Refused("Pas de plan " + n + ", il y en a " + all.size() + ".");
+        return all.get(n);
+    }
+
+    private List<Object> delete(JsonObject a) throws Exception {
+        free();
+        int n = a.get("plan").getAsInt();
+        String name = text(a, "nom", "");
+        return inGame(() -> {
+            inReplay();
+            if (!scene(n).name().equals(name)) throw new Refused("Le plan " + n + " s'appelle « " + scene(n).name() + " », pas « " + name + " ».");
+            if (Replays.scenes().size() == 1) throw new Refused("Flashback garde toujours au moins une scène.");
+            Replays.delete(n);
+            return List.of(Json.COMPACT.toJson(plans()));
+        });
+    }
+
+    // ---------------------------------------------------------------- images
+
+    private List<Object> look(JsonObject a) throws Exception {
+        free();
+        int n = a.get("plan").getAsInt();
+        Replays.Scene s = inGame(() -> {
+            inReplay();
+            return scene(n);
+        });
+        List<Integer> ticks = new ArrayList<>();
+        if (a.has("ticks")) for (JsonElement t : a.getAsJsonArray("ticks")) ticks.add(t.getAsInt());
+        int start = Math.max(0, s.start()), end = s.end() > start ? s.end() : inGame(Replays::length);
+        if (ticks.isEmpty()) for (int i = 0; i < 4; i++) ticks.add(start + (end - start) * i / 3);
+        List<Object> out = new ArrayList<>();
+        boolean path = inGame(() -> Replays.cameraPath(false));
+        try {
+            for (int t : ticks.subList(0, Math.min(8, ticks.size()))) {
+                out.add("Tick " + t);
+                out.add(picture(n, t));
+            }
+        } finally {
+            inGame(() -> Replays.cameraPath(path));
+        }
+        return out;
+    }
+
+    private byte[] picture(int scene, int tick) throws Exception {
+        inGame(() -> {
+            Replays.show(scene, tick);
+            return null;
+        });
+        // Le replay rejoue jusque-là, puis le décor se dessine autour de la caméra.
+        int calm = 0;
+        for (int i = 0; i < 200 && calm < 8; i++) {
+            Thread.sleep(100);
+            boolean there = inGame(() -> {
+                inReplay();
+                Replays.frame();
+                return Math.abs(Replays.tick() - tick) <= 1 && studio.game.ready();
+            });
+            calm = there ? calm + 1 : 0;
+        }
+        CompletableFuture<BufferedImage> image = new CompletableFuture<>();
+        inGame(() -> {
+            studio.game.picture(image::complete);
+            return null;
+        });
+        return jpeg(image.get(10, TimeUnit.SECONDS));
+    }
+
+    static byte[] jpeg(BufferedImage full) throws IOException {
+        int w = Math.min(WIDTH, full.getWidth()), h = Math.max(1, full.getHeight() * w / full.getWidth());
+        BufferedImage small = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = small.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(full, 0, 0, w, h, null);
+        g.dispose();
+        var writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (var stream = ImageIO.createImageOutputStream(out)) {
+            ImageWriteParam quality = writer.getDefaultWriteParam();
+            quality.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
+            quality.setCompressionQuality(.8f);
+            writer.setOutput(stream);
+            writer.write(null, new IIOImage(small, null, null), quality);
+        } finally {
+            writer.dispose();
+        }
+        return out.toByteArray();
+    }
+
+    // ---------------------------------------------------------------- exports
+
+    private List<Object> export(JsonObject a) throws Exception {
+        if (!Replays.installed()) throw new Refused("Le mod Flashback n'est pas installé.");
+        boolean full = text(a, "qualite", "apercu").equals("finale");
+        List<Integer> numbers = new ArrayList<>();
+        for (JsonElement e : a.getAsJsonArray("plans")) numbers.add(e.getAsInt());
+        free();
+        return inGame(() -> {
+            inReplay();
+            Path folder = Files.createDirectories(studio.game.folder().resolve("videos").toAbsolutePath());
+            List<Export> asked = new ArrayList<>();
+            for (int n : numbers) {
+                String name = scene(n).name();
+                Path file = file(folder, name + (full ? "" : " (aperçu)"), asked.stream().map(Export::file).toList());
+                asked.add(new Export(n, name, file, full));
+            }
+            synchronized (waiting) {
+                waiting.addAll(asked);
+            }
+            return List.of(asked.size() + " export(s) en file :\n" + String.join("\n", asked.stream().map(e -> e.file.toString()).toList()));
+        });
+    }
+
+    /** Un nom que tous les systèmes et logiciels acceptent, jamais celui d'une vidéo qui existe. */
+    static Path file(Path folder, String name, List<Path> taken) {
+        String clean = Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll("[^A-Za-z0-9 ()+-]", "").replaceAll("\\s+", " ").strip();
+        if (clean.isEmpty()) clean = "Plan";
+        if (clean.length() > 80) clean = clean.substring(0, 80).strip();
+        Path file = folder.resolve(clean + ".mp4");
+        for (int i = 2; Files.exists(file) || taken.contains(file); i++) file = folder.resolve(clean + " " + i + ".mp4");
+        return file;
+    }
+
+    /** Un export à la fois, lancé entre deux images. */
+    void tick() {
+        Export next = current;
+        synchronized (waiting) {
+            if (next == null && waiting.isEmpty()) return;
+        }
+        try {
+            if (Replays.exporting()) return;
+            if (next != null) {
+                synchronized (done) {
+                    done.add(next);
+                }
+                current = null;
+                return;
+            }
+            synchronized (waiting) {
+                if (!studio.moments.replaying()) {
+                    waiting.clear();
+                    return;
+                }
+                current = next = waiting.poll();
+            }
+            Vec from = studio.game.self(1).feet();
+            if (next.full) Replays.export(next.scene, next.file, 3840, 2160, 60, 80_000_000, studio.settings.replaySound, from);
+            else Replays.export(next.scene, next.file, 960, 540, 30, 4_000_000, false, from);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
+        }
+    }
+
+    private List<Object> shader(JsonObject a) throws Exception {
+        free();
+        String name = text(a, "nom", "");
+        return inGame(() -> {
+            if (!name.isEmpty() && !Shaders.list().contains(name)) throw new Refused("Shader inconnu. Disponibles : " + Shaders.list());
+            if (!Shaders.use(name)) throw new Refused("Iris n'est pas installé ou a refusé ce shader.");
+            return List.of(name.isEmpty() ? "Sans shader." : "Shader : " + name);
+        });
+    }
+
+    private static String text(JsonObject a, String key, String otherwise) {
+        return a.has(key) && a.get(key).isJsonPrimitive() ? a.get(key).getAsString() : otherwise;
+    }
+}

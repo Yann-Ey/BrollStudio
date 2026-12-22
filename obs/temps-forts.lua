@@ -264,7 +264,9 @@ local function read_game()
   for line in new:gmatch("[^\n]+") do
     local m = M.parse(line)
     if m then
-      local at = math.max(0, math.floor(now - math.max(0, os.time() - m.time) * rec.fps_num / rec.fps_den))
+      -- Les deux horloges sont à la seconde près : une ligne toute fraîche vient de se passer, on ne lui enlève rien.
+      local age = os.time() - m.time
+      local at = math.max(0, math.floor(now - (age > 1 and age or 0) * rec.fps_num / rec.fps_den))
       local a, b = around(at)
       M.join(rec.marks, { kind = m.kind, a = a, b = b, at = at, name = m.name }, SAME_SCENE * rec.fps_num / rec.fps_den)
       found = true
@@ -345,7 +347,7 @@ function script_load(s)
   end
   obs.obs_frontend_add_event_callback(on_event)
   read_game() -- ce qui date d'avant ne concerne pas cette vidéo
-  obs.timer_add(read_game, 500)
+  obs.timer_add(read_game, 250)
   if obs.obs_frontend_recording_active() then begin() end
 end
 

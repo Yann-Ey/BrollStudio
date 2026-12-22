@@ -8,9 +8,11 @@ import io.github.yanney.brollstudio.film.Encoder;
 import io.github.yanney.brollstudio.math.Vec;
 import io.github.yanney.brollstudio.scene.Scene;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Tout ce qui dépend de la version de Minecraft. Une implémentation par version, le reste est commun. */
 public interface Platform {
@@ -19,6 +21,9 @@ public interface Platform {
     boolean cobblemon();
 
     String dimension();
+
+    /** L'identifiant du joueur. */
+    java.util.UUID player();
 
     Subject self(float partial);
 
@@ -85,4 +90,18 @@ public interface Platform {
     List<String> suggest(String typed);
 
     void onGameThread(Runnable task);
+
+    String version();
+
+    /** L'écran de chargement est-il encore là ? */
+    boolean loading();
+
+    /** Ouvert sur un monde ou un replay ? */
+    boolean playing();
+
+    /** Quitte le replay, vers l'écran titre. */
+    void leave();
+
+    /** L'image affichée, sans attendre : elle arrive quand la carte graphique l'a rendue. */
+    void picture(Consumer<BufferedImage> done);
 }

@@ -48,7 +48,20 @@ Le même repère, avec le même nom, est posé à deux endroits :
 
 ### Plans extérieurs
 
-Pour chaque grand moment, le mod calcule pendant la partie une caméra extérieure qui montre le joueur et ce qu'il regarde, sans traverser les murs. À l'ouverture du replay, chaque plan est déjà là : une scène Flashback par moment, avec ses points de caméra à déplacer, supprimer ou exporter. Un plan effacé ne revient pas.
+Pour chaque grand moment, le mod note pendant la partie la place libre autour du joueur. À l'ouverture du replay, chaque plan est déjà là : une scène Flashback par moment, avec ses points de caméra à déplacer, supprimer ou exporter. La caméra montre le joueur et ce qu'il regarde, sans traverser les murs. Un plan effacé ne revient pas.
+
+L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi, orbite, approche, recul, épaule, visage, profil, plongée, tour de l'île, timelapse. Chacun se règle (trajet, distance, hauteur, angle de vue, durée avant et après, vitesse, calme) et se copie sous un autre nom. Dans un replay, **Refaire** ajoute les plans avec les réglages actuels, sans toucher aux anciens.
+
+Flashback enregistre tout seul de l'entrée dans un monde jusqu'à la sortie. Cela se coupe dans **Réglages**.
+
+### Brancher Claude
+
+Le mod contient un petit serveur [MCP](https://modelcontextprotocol.io), pour que Claude Code prépare et exporte les plans : ouvrir un replay, lire ses moments, créer un plan, en regarder des images, l'exporter en aperçu ou en 4K à 60 images par seconde, changer de shader.
+
+1. Dans **Réglages**, cocher **Connexion Claude**, puis cliquer sur **Brancher Claude** : la commande à lancer une seule fois est dans le fichier qui s'ouvre.
+2. Laisser Minecraft ouvert, au menu principal ou dans un replay, et demander les plans à Claude.
+
+Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815), demande une clé, et n'ouvre que les replays de Flashback. Il ne quitte jamais une partie en cours. Les exports sont sans son, sauf si la case des **Réglages** est cochée.
 
 ## Le script OBS
 
