@@ -61,6 +61,11 @@ public final class Scene {
         return new Key(tick, x, 0, z, yaw, -2);
     }
 
+    /** Un objet en l'air, droit devant. */
+    static Key at(int tick, double y, double z) {
+        return new Key(tick, 0, y, z, 0, -2);
+    }
+
     static Key facing(int tick, double x, double z, int actor) {
         return new Key(tick, x, 0, z, 0, actor);
     }

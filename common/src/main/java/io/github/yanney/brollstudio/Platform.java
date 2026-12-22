@@ -1,0 +1,79 @@
+package io.github.yanney.brollstudio;
+
+import io.github.yanney.brollstudio.actor.Actor;
+import io.github.yanney.brollstudio.actor.ActorFrame;
+import io.github.yanney.brollstudio.actor.Role;
+import io.github.yanney.brollstudio.camera.Subject;
+import io.github.yanney.brollstudio.film.Encoder;
+import io.github.yanney.brollstudio.math.Vec;
+import io.github.yanney.brollstudio.scene.Scene;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+
+/** Tout ce qui dépend de la version de Minecraft. Une implémentation par version, le reste est commun. */
+public interface Platform {
+    Path folder();
+
+    boolean cobblemon();
+
+    String dimension();
+
+    Subject self(float partial);
+
+    /** Ce que le joueur visait en ouvrant le menu, ou {@code null} s'il a disparu. */
+    Subject target(float partial);
+
+    /** Le joueur en ce moment, pour enregistrer une prise. */
+    ActorFrame sample();
+
+    /** Objet tenu ou porté, sous la forme de son identifiant. 0 et 1 : mains, 2 à 5 : armure. */
+    String equipment(int slot);
+
+    /** @return {@code null} si ce rôle n'existe pas dans le jeu. */
+    Actor spawn(Role role, ActorFrame at);
+
+    double ground(double x, double y, double z);
+
+    /** Part du trajet libre entre deux points, de 0 à 1. */
+    double clear(Vec from, Vec to);
+
+    void effect(Scene.Effect effect, Subject at);
+
+    /** Heure et météo, seulement à l'écran. -1 garde celle du monde. */
+    void ambience(long time, int weather);
+
+    long time();
+
+    int weather();
+
+    void clearAmbience();
+
+    /** Cache l'interface et, pour un vrai tournage, règle la taille de l'image. */
+    void begin(boolean record, int width, int height);
+
+    void end();
+
+    /** Copie l'image affichée vers l'encodeur, sans l'interface. */
+    void capture(Encoder encoder) throws IOException;
+
+    /** Attend les images encore en route depuis la carte graphique. */
+    void flush(Encoder encoder) throws IOException;
+
+    /** Le serveur local avance d'un tick quand le film avance d'un tick. */
+    void lockServer(boolean locked);
+
+    double aspect();
+
+    /** Message au-dessus de la barre d'objets. */
+    void toast(String key, Object... args);
+
+    String text(String key, Object... args);
+
+    void openFolder(Path folder);
+
+    List<String> suggest(String typed);
+
+    void onGameThread(Runnable task);
+}

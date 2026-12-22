@@ -4,6 +4,7 @@ import java.util.List;
 
 import static io.github.yanney.brollstudio.camera.CameraMove.*;
 import static io.github.yanney.brollstudio.scene.Scene.Effect.*;
+import static io.github.yanney.brollstudio.scene.Scene.at;
 import static io.github.yanney.brollstudio.scene.Scene.facing;
 import static io.github.yanney.brollstudio.scene.Scene.key;
 import static io.github.yanney.brollstudio.scene.Scene.walking;
@@ -32,9 +33,10 @@ public final class SceneLibrary {
                 new Scene("capture")
                         .actor("player", key(0, 0, 0, 0))
                         .actor("pokemon:charizard", key(0, 0, 6, 180))
-                        .cue(18, SWING, 0).cue(18, BALL_THROW, 0).cue(30, FLASH, 1).cue(31, HIDE, 1)
-                        .cue(50, BALL_SHAKE, 1).cue(70, BALL_SHAKE, 1).cue(90, BALL_SHAKE, 1).cue(108, BALL_CLICK, 1).cue(108, SPARKLES, 1)
-                        .angle(SIDE, 0, 6, 1, 1, 0, 1).angle(LOW_ANGLE, 6, 3, .5, 1, 0).angle(PUSH_IN, 0, 5.5, 1, 1, 1),
+                        .actor("item:cobblemon:poke_ball", at(0, 1.4, .6), at(18, 1.4, .6), at(24, 2.6, 3), at(30, 1.4, 5.4), at(35, 1.7, 5.2), at(42, 0, 5))
+                        .cue(0, HIDE, 2).cue(18, SHOW, 2).cue(18, SWING, 0).cue(18, BALL_THROW, 0).cue(30, FLASH, 1).cue(31, HIDE, 1)
+                        .cue(50, BALL_SHAKE, 2).cue(70, BALL_SHAKE, 2).cue(90, BALL_SHAKE, 2).cue(108, BALL_CLICK, 2).cue(108, SPARKLES, 2)
+                        .angle(SIDE, 0, 6, 1, 1, 0, 1).angle(LOW_ANGLE, 6, 3, .5, 1, 0).angle(PUSH_IN, 25, 4.5, 1, 4, 2),
                 duel("pokemon:charizard", "pokemon:blastoise"),
                 new Scene("equipe")
                         .actor("player", key(0, 0, 2, 180))
