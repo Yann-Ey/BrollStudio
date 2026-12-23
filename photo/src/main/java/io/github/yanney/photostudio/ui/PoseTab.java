@@ -116,8 +116,9 @@ final class PoseTab {
     }
 
     private void limb(Rows r, Figure f, List<Game.Part> parts) {
-        Limb l = f.limb(studio.part).copy();
+        Limb was = f.limb(studio.part), l = was.copy();
         String id = "limb." + studio.part + ".";
+        List<String> chain = chain(r);
         r.title(e.t("rotation"));
         l.rx = r.slider(id + "rx", e.t("limb.rx"), l.rx, -180, 180, 0, 5, 0);
         l.rz = r.slider(id + "rz", e.t("limb.rz"), l.rz, -180, 180, 0, 5, 0);
@@ -136,13 +137,22 @@ final class PoseTab {
         l.sy = size(r, id + "sy", e.t("limb.sy"), l.sy);
         l.sz = size(r, id + "sz", e.t("limb.sz"), l.sz);
         l.hidden = r.check(e.t("limb.hidden"), l.hidden);
-        int hit = r.buttons(-1, new Sign[] {Sign.MIRROR, Sign.RESET}, e.t("limb.invert"), e.t("limb.reset"));
-        if (hit == 0) {
-            l.ry = -l.ry;
-            l.rz = -l.rz;
-            l.px = -l.px;
-        }
-        f.limb(studio.part, hit == 1 ? new Limb() : l);
+        int hit = r.buttons(-1, new Sign[] {Sign.MIRROR, Sign.RESET}, e.t("limb.invert"), e.t(chain.size() > 1 ? "chain.reset" : "limb.reset"));
+        f.limb(studio.part, l);
+        studio.curl(was);
+        if (hit >= 0) for (String key : chain) f.limb(key, hit == 0 ? f.limb(key).mirrored() : new Limb());
+    }
+
+    /** Régler ce membre seul, ou toute la queue avec lui. @return les membres concernés */
+    private List<String> chain(Rows r) {
+        int most = studio.line().size();
+        if (most < 2) return List.of(studio.part);
+        studio.settings.chain = r.check(e.t("chain"), studio.settings.chain);
+        if (!studio.settings.chain) return List.of(studio.part);
+        int now = studio.chain().size(), set = Math.clamp(Math.round(r.slider("chain.links", e.t("chain.links"), now, 1, most, now, 1, 0)), 1, most);
+        if (set != now) studio.chain(set);
+        r.text(e.t("chain.hint"));
+        return studio.chain();
     }
 
     private static float size(Rows r, String id, String name, float value) {

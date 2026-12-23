@@ -6,6 +6,10 @@ import java.nio.ByteBuffer;
 public final class Pixels {
     /** Un bloc de compression ProRes. */
     private static final int BLEED = 8;
+    /** Une opacité qu'on ne voit pas. */
+    private static final int FAINT = 8;
+    /** Un écart de couleur qui n'est que du bruit, sur 255. */
+    private static final int GRAIN = 3;
 
     private Pixels() {}
 
@@ -34,6 +38,19 @@ public final class Pixels {
             }
         }
         return out;
+    }
+
+    /** Le rectangle où il y a quelque chose : gauche, haut, droite et bas, de 0 à 1 ; {@code null} pour une image vide. */
+    public static float[] bounds(ByteBuffer rgba, int w, int h) {
+        int left = w, top = h, right = -1, bottom = -1;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            if ((rgba.get((y * w + x) * 4 + 3) & 255) <= FAINT) continue;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, h - 1 - y);
+            bottom = Math.max(bottom, h - 1 - y);
+        }
+        return right < 0 ? null : new float[] {(float) left / w, (float) top / h, (right + 1f) / w, (bottom + 1f) / h};
     }
 
     /** Vide les pixels où la carte graphique n'a rien dessiné devant le ciel. @return le même tampon, couleurs multipliées par l'opacité */
@@ -121,6 +138,48 @@ public final class Pixels {
                 c[at] = color;
             }
         }
+    }
+
+    /**
+     * Ce qui assombrit une image par rapport à une autre, sur fond transparent : posé sur la première, on retrouve la seconde.
+     * @param clear l'image sans l'ombre @param dark la même avec l'ombre
+     */
+    public static int[] shade(int[] clear, int[] dark) {
+        int[] out = new int[clear.length];
+        for (int i = 0; i < out.length; i++) {
+            int e = clear[i], w = dark[i], drop = 0;
+            if (e >>> 24 < 255) continue;
+            float a = 0;
+            for (int c = 16; c >= 0; c -= 8) {
+                int from = e >> c & 255, to = w >> c & 255;
+                drop = Math.max(drop, from - to);
+                if (from > to) a = Math.max(a, 1 - (float) to / from);
+            }
+            // D'une image à l'autre, un shader ne retombe pas tout à fait sur les mêmes couleurs.
+            float sure = Math.clamp((drop - GRAIN) / (float) GRAIN, 0, 1);
+            int alpha = Math.round(a * sure * 255);
+            if (alpha == 0) continue;
+            int color = 0;
+            for (int c = 16; c >= 0; c -= 8) color |= Math.clamp(Math.round(((w >> c & 255) - (e >> c & 255) * (1 - a)) / a), 0, 255) << c;
+            out[i] = alpha << 24 | color;
+        }
+        return out;
+    }
+
+    /** Retire les points isolés : un pixel reste si la majorité de ceux qui l'entourent sont visibles aussi. */
+    public static int[] tidy(int[] argb, int w, int h) {
+        // Combien de pixels visibles entre le coin de l'image et chaque pixel : n'importe quel carré se compte en trois opérations.
+        int row = w + 1;
+        int[] seen = new int[row * (h + 1)], out = argb.clone();
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            seen[(y + 1) * row + x + 1] = (argb[y * w + x] >>> 24 == 0 ? 0 : 1) + seen[y * row + x + 1] + seen[(y + 1) * row + x] - seen[y * row + x];
+        }
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int left = Math.max(0, x - 2), right = Math.min(w, x + 3), top = Math.max(0, y - 2) * row, bottom = Math.min(h, y + 3) * row;
+            int around = seen[bottom + right] - seen[top + right] - seen[bottom + left] + seen[top + left];
+            if (around * 2 <= (right - left) * ((bottom - top) / row)) out[y * w + x] = 0;
+        }
+        return out;
     }
 
     /** Rien de visible dans cette image. */

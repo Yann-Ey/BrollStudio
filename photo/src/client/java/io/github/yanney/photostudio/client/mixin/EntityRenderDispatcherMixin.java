@@ -44,13 +44,13 @@ abstract class EntityRenderDispatcherMixin {
     @Inject(method = RENDER, at = @At(value = "INVOKE", target = DRAW))
     private void photostudio$lean(Entity entity, double x, double y, double z, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
         pose.pushPose();
-        Hooks.draw(entity, pose, buffers, light);
+        if (!Hooks.ghost(entity)) Hooks.draw(entity, pose, buffers, light);
     }
 
     @Inject(method = RENDER, at = @At(value = "INVOKE", target = DRAW, shift = At.Shift.AFTER))
     private void photostudio$straighten(Entity entity, double x, double y, double z, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
         pose.popPose();
-        Hooks.tag(entity, pose, buffers);
+        if (!Hooks.ghost(entity)) Hooks.tag(entity, pose, buffers);
     }
 
     @ModifyArg(method = RENDER, at = @At(value = "INVOKE", target = DRAW), index = 4)
@@ -62,8 +62,9 @@ abstract class EntityRenderDispatcherMixin {
     @Inject(method = "renderFlame", at = @At("HEAD"), cancellable = true)
     private void photostudio$fire(PoseStack pose, MultiBufferSource buffers, Entity entity, Quaternionf turn, CallbackInfo ci) {
         int step = Hooks.fire(entity);
-        if (step < 0) return;
-        Flames.draw(pose, buffers, entity, turn, step);
+        boolean ghost = Hooks.ghost(entity);
+        if (step < 0 && !ghost) return;
+        if (!ghost) Flames.draw(pose, buffers, entity, turn, step);
         ci.cancel();
     }
 

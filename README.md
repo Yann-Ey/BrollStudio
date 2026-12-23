@@ -86,7 +86,7 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 - **Qui** : joueurs (pseudo et skin au choix), Pokémon, mobs, blocs, objets, particules, constructions, images, modèles Blockbench. Un Pokémon a son sexe, sa forme et ses variantes ; il peut être figé à n'importe quel instant d'une attaque ou d'un cri. Ce que Cobblemon tire au sort d'habitude (taille, sexe, motif) reste fixe : une scène rouverte montre le même Pokémon, niveau 50 si rien n'est précisé. Une forme Méga ne se voit qu'avec un mod qui en apporte le modèle, comme Mega Showdown.
 - **Skin** : collez un pseudo, l'adresse d'une image de skin, ou la page d'un skin sur NameMC. The Skindex refuse les téléchargements : prenez-y le fichier, puis glissez-le sur la fenêtre du jeu. Pour un Pokémon ou un mob, **Copier pour repeindre** range son image dans un dossier : chaque retouche se voit tout de suite.
 - **Équipement** : armure avec ornements et teintures, objets en main, élytres, cape, arc plus ou moins tendu. Tout se met aussi sur un Pokémon : le studio choisit les membres, et vous pouvez en désigner d'autres. Chaque pièce se déplace et s'agrandit dans l'onglet Pose. Un Pokémon sans pattes n'a pas de bottes.
-- **Placer** : position, direction, taille, largeur, hauteur et épaisseur. Des flèches pour bouger, des anneaux pour tourner, un carré pour agrandir (touche **G** pour changer), avec ou sans crans.
+- **Placer** : position, direction, taille, largeur, hauteur et épaisseur. Des flèches pour bouger, des anneaux pour tourner, un carré pour agrandir (touche **G** pour changer), avec ou sans crans. Avec plusieurs personnages choisis, **Se regarder** les tourne les uns vers les autres, en entier ou juste la tête.
 - **Apparence** : contour lumineux, couleur, transparence, silhouette, reflet d'objet enchanté, feu, ombre, nom affiché.
 - **Foule** : une ligne, une grille, un cercle ou un groupe dispersé, qui mélange les personnages choisis. Chacun se pose sur le sol, jamais dans un mur. Tout reste réglable après coup.
 
@@ -94,21 +94,25 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 
 Chaque membre se tire à la souris, coudes et genoux compris, se tourne, se déplace, s'agrandit ou se cache. Il y a des poses prêtes et des poses gardées ; une pose nommée `combat/coup de poing` se range dans le dossier `combat`.
 
+**Toute la chaîne** : tirez le bout d'une queue, d'un cou ou d'un serpent, et tout ce qui le porte plie avec lui. Les barres et les anneaux de rotation le courbent alors en entier. Maj en tirant fait la même chose sans cocher la case. Le nombre de membres qui plient se règle.
+
 ### Gardés
 
 Les personnages et les scènes gardés. **Reprendre ce moment** transforme les joueurs, Pokémon et mobs autour de la caméra en scène, en pleine partie ou dans un replay Flashback en pause.
 
 ### Monde
 
-- **Ciel et lumière** : heure, météo, pluie inclinée, direction du soleil et des ombres (aussi avec Complementary et les shaders du même genre), taille du soleil et de la lune, nuages, étoiles, brouillard. Un shader garde souvent son propre soleil et ses propres nuages.
+- **Ciel et lumière** : heure, météo, pluie inclinée, direction du soleil et des ombres (aussi avec Complementary et les shaders du même genre), taille du soleil et de la lune, nuages, étoiles, brouillard. Un shader garde souvent son propre soleil et ses propres nuages. Distant Horizons a aussi les siens : dès que vous réglez les nuages, ceux du jeu les remplacent, le temps du studio.
+- **La lumière vient de** : derrière, à gauche, à droite ou devant, vu de la photo, au coucher, le matin, à midi ou la nuit. **Suit la caméra** garde cet éclairage quand la vue change. Les ombres au sol ne bougent qu'avec un shader.
 - **Règles du monde** : un bouton les règle pour les photos, un autre remet celles d'avant. Seulement dans un monde ouvert par vous.
 - **Objets lâchés au sol** : sans flottement, sans rotation, impossibles à ramasser. Ces réglages restent actifs quand le studio est fermé.
 - **Blocs du monde** : fissures de 0 à 10, copie d'un morceau du décor. Le monde lui-même n'est jamais modifié.
 
 ### Caméra
 
+- **Cadrer** (touche **F**) : la caméra se place pour que les personnages choisis remplissent la photo, de face, de profil, de dos ou de trois quarts, d'en bas ou d'en haut. Sa place (gauche, milieu, droite) et la marge autour se règlent, et un bouton revient à la vue d'avant.
 - **Vues gardées** sur les touches 1 à 9, angle de vue, règle des tiers, aperçu à la taille où YouTube affichera la miniature. Un moniteur montre une autre vue dans un coin, et un écran posé dans le monde peut en montrer une, jusque dans la photo.
-- **Photo** : jusqu'en 4K. **Série de photos** en prend une par vue, version, heure et rendu cochés, avec l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, la profondeur ou l'image sans ciel.
+- **Photo** : jusqu'en 4K. **Série de photos** en prend une par vue, version, heure et rendu cochés, avec l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, son **ombre au sol** sur fond transparent, la profondeur ou l'image sans ciel. Dans Photoshop, l'ombre se glisse entre le décor et le sujet, à la même place. Une image vide n'est pas gardée : personnage hors du cadre, ou ombre cachée par l'herbe.
 - **Clip sur fond transparent** : la scène s'anime pendant quelques secondes, avec ou sans tour complet, et sort en `.mov` ProRes 4444 à poser directement sur un montage. Il faut ffmpeg, sinon le clip sort en suite d'images PNG.
 
 ### Versions

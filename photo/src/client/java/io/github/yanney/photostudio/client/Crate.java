@@ -205,7 +205,7 @@ final class Crate {
             return;
         }
         float angle = mc.level.dimensionType().timeOfDay(s.time(mc.level.getDayTime())) * (float) Math.PI * 2;
-        double turn = Math.toRadians(s.sunTurn);
+        double turn = Math.toRadians(Hooks.sunTurn());
         float side = -(float) Math.sin(angle), up = (float) Math.cos(angle);
         boolean day = up > -.05f;
         if (!day) {

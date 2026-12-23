@@ -203,6 +203,7 @@ public final class Editor implements Rows.Host {
             case RIGHT -> roll(1);
             case LEVEL -> studio.scene.camera.roll = 0;
             case VERSION -> studio.version((studio.scene.variant + 1) % studio.scene.versions());
+            case FRAME -> studio.frame(null, null);
         }
         studio.commit();
     }
@@ -533,6 +534,7 @@ public final class Editor implements Rows.Host {
         at = 4;
         if (tool(Sign.AXES, t("gizmo"), o.gizmo, true)) o.gizmo = !o.gizmo;
         if (tool(Sign.CAMERA, t("cameras"), o.cameras, true)) o.cameras = !o.cameras;
+        if (tool(Sign.FRAME, t("key.frame"), false, !studio.subject().isEmpty())) studio.frame(null, null);
         split(y);
         Sign[] signs = {Sign.MOVE, Sign.TURN, Sign.SIZE};
         for (Gizmo.Tool t : Gizmo.Tool.values()) if (tool(signs[t.ordinal()], t("tool." + t.name().toLowerCase(Locale.ROOT)), tool() == t, true)) tool(t);

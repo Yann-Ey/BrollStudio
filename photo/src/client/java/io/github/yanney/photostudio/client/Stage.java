@@ -15,8 +15,10 @@ import io.github.yanney.photostudio.film.Shaders;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.Bones;
 import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.Framing;
 import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.Sunlight;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Shoot;
@@ -114,6 +116,8 @@ final class Stage implements Game {
     /** Combien de blocs du monde le jeu montre fissurés pour nous. */
     private int cracked;
     private long realTime;
+    /** De combien le shader penche la course du soleil. */
+    private float sunTilt;
     private float realRain, realThunder;
 
     Stage() {
@@ -187,6 +191,7 @@ final class Stage implements Game {
         mc.gameRenderer.setRenderHand(true);
         if (mc.level != null) sky(realTime, realRain, realThunder);
         cracks(List.of());
+        FarClouds.hide(false);
         monitor.close();
         zoom();
         cast.clear();
@@ -213,6 +218,8 @@ final class Stage implements Game {
         mc.options.gamma().set(s.light < 0 ? oldLight : (double) s.light);
         sky(s.time(realTime), s.weather < 0 ? realRain * s.rain : s.weather > 0 ? s.rain : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
         cracks(s.cracks);
+        FarClouds.hide(s.ownClouds());
+        sunTilt = Shaders.sunTilt();
         if (shooting != null) Shaders.freeze();
     }
 
@@ -243,6 +250,17 @@ final class Stage implements Game {
 
     PhotoScene.Shot eyes() {
         return watched != null ? watched : studio.scene.camera;
+    }
+
+    @Override
+    public float sunHeading() {
+        return Sunlight.heading(studio.scene.time(realTime), sunTilt);
+    }
+
+    /** De combien tourner ce qui se trouve dans ce sens-là, pour la caméra qui regarde en ce moment. */
+    float skyTurn(float heading) {
+        PhotoScene s = studio.scene;
+        return s.sunTied ? Sunlight.turn(heading, eyes().yaw, s.sunAt) : s.sunTurn;
     }
 
     void before(DeltaTracker delta) {
@@ -284,6 +302,14 @@ final class Stage implements Game {
 
     void worldDrawn() {
         if (shooting != null) shooting.worldDrawn();
+    }
+
+    boolean ghosts() {
+        return shooting != null && shooting.ghosts();
+    }
+
+    boolean still() {
+        return shooting != null && !shooting.filming();
     }
 
     /** @return {@code null} pour laisser le jeu décider */
@@ -796,17 +822,46 @@ final class Stage implements Game {
     @Override
     public void lookAtCamera(Figure f, boolean headOnly) {
         PhotoScene.Shot c = studio.scene.camera;
-        double dx = c.x - f.x, dz = c.z - f.z;
+        look(f, new Vec3(c.x, c.y, c.z), !headOnly, headOnly);
+    }
+
+    @Override
+    public void lookAt(Figure f, List<Figure> others, boolean headOnly) {
+        Vec3 at = Vec3.ZERO;
+        for (Figure o : others) at = at.add(gaze(o).scale(1.0 / others.size()));
+        look(f, at, !headOnly, f.isBody());
+    }
+
+    /** Le point que les autres regardent : ses yeux, ou le milieu d'un objet. */
+    private Vec3 gaze(Figure f) {
+        Entity e = cast.entity(f);
+        if (e == null) return new Vec3(f.x, f.y + 1.6 * f.scale, f.z);
+        return f.isBody() ? new Vec3(f.x, f.y + e.getEyeHeight(), f.z) : e.getBoundingBox().getCenter();
+    }
+
+    /** @param body tourner tout le corps @param head lever ou tourner la tête pour finir */
+    private void look(Figure f, Vec3 at, boolean body, boolean head) {
+        double dx = at.x - f.x, dz = at.z - f.z, dy = at.y - gaze(f).y;
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        if (!headOnly) {
+        if (body) {
             f.yaw = yaw;
             f.headYaw = f.headPitch = 0;
-            return;
         }
-        Entity e = cast.entity(f);
-        double dy = c.y - f.y - (e == null ? 1.6 * f.scale : e.getEyeHeight());
-        f.headYaw = Math.max(-90, Math.min(90, (float) Ease.wrap(yaw - f.yaw)));
-        f.headPitch = Math.max(-90, Math.min(90, (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz)))));
+        if (!head) return;
+        f.headYaw = Math.clamp((float) Ease.wrap(yaw - f.yaw), -90, 90);
+        f.headPitch = Math.clamp((float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz))), -90, 90);
+    }
+
+    @Override
+    public void between(Runnable what) {
+        mc.tell(() -> {
+            if (open && shooting == null) what.run();
+        });
+    }
+
+    @Override
+    public Fit.Eye sight(List<Figure> who) {
+        return new Sight(this, who);
     }
 
     /** Le personnage sous la souris, ou {@code null}. @param x et y de 0 à 1 */

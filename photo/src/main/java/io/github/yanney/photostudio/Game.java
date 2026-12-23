@@ -1,6 +1,7 @@
 package io.github.yanney.photostudio;
 
 import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.Shoot;
 
 import java.nio.file.Path;
@@ -118,7 +119,19 @@ public interface Game {
 
     void lookAtCamera(Figure f, boolean headOnly);
 
+    /** Tourne un personnage vers le milieu de quelques autres. */
+    void lookAt(Figure f, List<Figure> others, boolean headOnly);
+
+    /** Fait ceci entre deux images du jeu : c'est le seul moment où l'on peut dessiner à part. */
+    void between(Runnable what);
+
+    /** Ce qu'une caméra verrait de ces personnages. À n'utiliser que dans {@link #between}. */
+    Fit.Eye sight(List<Figure> who);
+
     int worldHour();
+
+    /** Le sens d'où vient la lumière du ciel avant qu'on le tourne, voir {@link io.github.yanney.photostudio.model.Sunlight#heading}. */
+    float sunHeading();
 
     void shoot(List<Shoot> list, Path folder);
 

@@ -1,6 +1,9 @@
 package io.github.yanney.photostudio.ui;
 
 import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.math.Ease;
+import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 
@@ -22,6 +25,7 @@ final class CameraTab {
     void draw(Rows r) {
         PhotoScene s = studio.scene;
         PhotoSettings o = studio.settings;
+        if (r.section(Sign.FRAME, "frame", true, null)) frame(r, s.camera, o);
         if (r.section(Sign.CAMERA, "shots", true, s.shots.isEmpty() ? null : String.valueOf(s.shots.size()))) views(r, s, o);
         if (r.section(Sign.AXES, "part.view", true, null)) {
             PhotoScene.Shot c = s.camera;
@@ -47,6 +51,35 @@ final class CameraTab {
 
     private boolean idle() {
         return studio.game.shooting() == null;
+    }
+
+    private void frame(Rows r, PhotoScene.Shot c, PhotoSettings o) {
+        List<Figure> who = studio.subject();
+        r.text(who.isEmpty() ? e.t("frame.empty") : e.t("frame.who", who.size() == 1 ? studio.name(who.getFirst()) : e.t(studio.figure() == null ? "frame.all" : "frame.chosen", who.size())));
+        if (who.isEmpty()) return;
+        if (r.strong(e.t("frame.go"), idle())) studio.frame(null, null);
+        Fit.Side[] sides = Fit.Side.values();
+        float facing = Fit.facing(who);
+        int side = -1, pitch = -1;
+        for (Fit.Side one : sides) if (Math.abs(Ease.wrap(c.yaw - one.yaw(facing))) < .5) side = one.ordinal();
+        for (int i = 0; i < Fit.PITCH.length; i++) if (Math.abs(c.pitch - Fit.PITCH[i]) < .5) pitch = i;
+        for (int row = 0; row < sides.length; row += 3) {
+            int hit = r.buttons(side - row, e.t("frame.side." + row), e.t("frame.side." + (row + 1)), e.t("frame.side." + (row + 2)));
+            if (hit >= 0) studio.frame(sides[row + hit], null);
+        }
+        int height = r.buttons(pitch, e.t("frame.pitch.0"), e.t("frame.pitch.1"), e.t("frame.pitch.2"));
+        if (height >= 0) studio.frame(null, Fit.PITCH[height]);
+        r.title(e.t("frame.place"));
+        int place = r.buttons(o.fitPlace, e.t("frame.place.0"), e.t("frame.place.1"), e.t("frame.place.2"));
+        float margin = r.percent("frame.margin", e.t("frame.margin"), o.fitMargin, 0, .08f);
+        margin = Math.min(.4f, margin);
+        boolean changed = place >= 0 && place != o.fitPlace || margin != o.fitMargin;
+        // Le cadrage suit ces deux réglages tant qu'on n'a pas bougé la caméra soi-même.
+        boolean follow = changed && studio.framed();
+        if (place >= 0) o.fitPlace = place;
+        o.fitMargin = margin;
+        if (follow) studio.frame(null, null);
+        if (studio.canUnframe() && r.button(Sign.BACK, e.t("frame.back"))) studio.unframe();
     }
 
     private void views(Rows r, PhotoScene s, PhotoSettings o) {

@@ -48,6 +48,8 @@ dependencies {
     modImplementation "maven.modrinth:cobblemon:${project.cobblemon_version}"
     // Seulement pour compiler la lumière des shaders : le mod marche sans Iris.
     modCompileOnly "maven.modrinth:iris:${project.iris_version}"
+    // De même pour les nuages de Distant Horizons.
+    compileOnly "maven.modrinth:distanthorizonsapi:${project.distant_horizons_version}"
     // Cobblemon embarque GraalVM dans ses jars imbriqués, que le mode dev ne charge pas.
     localRuntime "org.graalvm.sdk:graal-sdk:22.3.0"
     localRuntime "org.graalvm.js:js:22.3.0"
