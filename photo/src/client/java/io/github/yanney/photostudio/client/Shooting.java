@@ -68,8 +68,10 @@ final class Shooting {
     private final PhotoSettings how;
     /** Le décor sans personne, pour en déduire leur ombre. Ne sert que dans le fil d'écriture. */
     private int[] bare;
-    /** Tout sauf les attaques, avec le ciel puis sans lui, pour en détacher leurs flammes. Ne servent que dans le fil d'écriture. */
-    private int[] calm, calmSkyless;
+    /** Le même avec son ciel, et tout sauf les attaques avec puis sans ciel : pour en détacher leurs flammes. Ne servent que dans le fil d'écriture. */
+    private int[] vacant, calm, calmSkyless;
+    /** Ce que les personnages cachent de l'attaque qu'on écrit, ou {@code null}. Ne sert que dans le fil d'écriture. */
+    private int[] veil;
     private int at = -1, done, wait, waited, factor = 1, maskFactor = 1;
     /** Depuis quand tout le décor est dessiné. */
     private long settled;
@@ -127,18 +129,14 @@ final class Shooting {
         return s.kind() == Shoot.Kind.GROUP || s.kind() == Shoot.Kind.ONE || s.kind() == Shoot.Kind.CLIP;
     }
 
-    /** Vrai si des attaques doivent être détachées du décor sur cette image. */
+    /** Vrai si des attaques doivent être détachées, sur cette image, de personnages qui restent là. */
     private boolean burns(Shoot s) {
-        return switch (s.kind()) {
-            case GROUP, CLIP, SKYLESS -> attacks(s).stream().anyMatch(f -> !f.hidden);
-            case ONE -> attack(s);
-            default -> false;
-        };
+        return (s.kind() == Shoot.Kind.GROUP || s.kind() == Shoot.Kind.CLIP || s.kind() == Shoot.Kind.SKYLESS) && attacks(s).stream().anyMatch(f -> !f.hidden);
     }
 
     /** Vrai pour l'image d'une attaque seule. */
     private boolean attack(Shoot s) {
-        return attacks(s).stream().anyMatch(f -> f.id == s.figure());
+        return s.kind() == Shoot.Kind.ONE && attacks(s).stream().anyMatch(f -> f.id == s.figure());
     }
 
     private List<Figure> attacks(Shoot s) {
@@ -181,8 +179,7 @@ final class Shooting {
         return switch (s.kind()) {
             case EMPTY -> false;
             case CALM -> !f.isAttack();
-            // Une attaque seule se détache d'une image où tous les personnages sont là : ils en cachent une partie.
-            default -> s.figure() == 0 || s.figure() == f.id || !f.isAttack() && s.kind() == Shoot.Kind.ONE && attack(s);
+            default -> s.figure() == 0 || s.figure() == f.id;
         };
     }
 
@@ -283,13 +280,15 @@ final class Shooting {
             }, raw, depth);
             return;
         }
-        if (s.kind() == Shoot.Kind.EMPTY && list.stream().anyMatch(o -> same(o, s) && o.kind() == Shoot.Kind.SHADOW)) {
-            ByteBuffer raw = Apart.read(main), depth = Apart.read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT);
+        boolean shade = list.stream().anyMatch(o -> same(o, s) && o.kind() == Shoot.Kind.SHADOW), flame = !plain(s) && list.stream().anyMatch(o -> same(o, s) && attack(o));
+        if (s.kind() == Shoot.Kind.EMPTY && (shade || flame)) {
+            ByteBuffer raw = Apart.read(main), depth = shade ? Apart.read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT) : null;
             write(s, () -> {
-                BufferedImage whole = s.file().isEmpty() ? null : image(Pixels.convert(raw, width, height, f, false), width / f, height / f);
+                int[] whole = flame || !s.file().isEmpty() ? Pixels.convert(raw, width, height, f, false) : null;
+                if (flame) vacant = whole;
                 // Une ombre ne tombe pas sur le ciel, mais ses nuages peuvent avancer d'une image à l'autre.
-                bare = Pixels.convert(Pixels.skyless(raw, depth.asFloatBuffer()), width, height, f, true);
-                return whole;
+                if (shade) bare = Pixels.convert(Pixels.skyless(raw, depth.asFloatBuffer()), width, height, f, true);
+                return s.file().isEmpty() ? null : image(whole, width / f, height / f);
             }, raw, depth);
             return;
         }
@@ -307,14 +306,28 @@ final class Shooting {
         }
         int m = plain(s) ? 1 : maskFactor, w = width * m, h = height * m;
         List<Figure> seen = stage.studio.scene.figures.stream().filter(this::shows).toList(), flames = seen.stream().filter(Figure::isAttack).toList(), solid = seen.stream().filter(a -> !a.isAttack()).toList();
+        if (attack(s)) {
+            // Entière, comme les autres personnages : on peut la déplacer. Ce qu'ils en cachent va dans le masque de son calque.
+            List<Figure> before = stage.studio.scene.figures.stream().filter(a -> !a.isAttack() && !a.hidden).toList();
+            RenderTarget behind = plain(s) ? null : decor;
+            ByteBuffer raw = plain(s) ? null : Apart.read(main), alone = Apart.draw(stage, flames, List.of(), w, h, behind);
+            ByteBuffer part = how.psd && !before.isEmpty() ? Apart.draw(stage, flames, before, w, h, behind) : null;
+            write(s, () -> {
+                int side = plain(s) ? f : m;
+                int[] mask = Pixels.convert(alone, w, h, side, true);
+                veil = part == null ? null : Pixels.veil(Pixels.convert(part, w, h, side, true), mask);
+                return image(raw == null ? mask : Pixels.lift(Pixels.convert(raw, width, height, 1, false), vacant, mask, width, height), w / side, h / side);
+            }, raw, alone, part);
+            return;
+        }
         if (!plain(s) && burns(s)) {
-            boolean skyless = s.kind() == Shoot.Kind.SKYLESS, only = s.kind() == Shoot.Kind.ONE;
+            boolean skyless = s.kind() == Shoot.Kind.SKYLESS;
             ByteBuffer raw = Apart.read(main), mask = Apart.draw(stage, flames, List.of(), w, h, crowd);
-            ByteBuffer bodies = skyless || only ? null : Apart.draw(stage, solid, List.of(), w, h, decor);
+            ByteBuffer bodies = skyless ? null : Apart.draw(stage, solid, List.of(), w, h, decor);
             write(s, () -> {
                 int[] fire = Pixels.lift(Pixels.convert(raw, width, height, 1, false), calm, Pixels.convert(mask, w, h, m, true), width, height);
                 int[] under = bodies == null ? calmSkyless : Pixels.cut(calm, Pixels.convert(bodies, w, h, m, true), width, height);
-                return image(only ? fire : Pixels.over(fire, under), width, height);
+                return image(Pixels.over(fire, under), width, height);
             }, raw, mask, bodies);
             return;
         }
@@ -332,8 +345,7 @@ final class Shooting {
             write(s, () -> image(Pixels.convert(raw, width, height, f, false), width / f, height / f), raw);
             return;
         }
-        boolean fire = s.kind() == Shoot.Kind.ONE && attack(s);
-        ByteBuffer alone = Apart.draw(stage, fire ? flames : seen, fire ? solid : List.of(), w, h, plain(s) ? null : decor);
+        ByteBuffer alone = Apart.draw(stage, seen, List.of(), w, h, plain(s) ? null : decor);
         if (plain(s)) {
             write(s, () -> image(Pixels.convert(alone, w, h, f, true), w / f, h / f), alone);
             return;
@@ -372,6 +384,7 @@ final class Shooting {
                     film(s, making.make());
                     return;
                 }
+                veil = null;
                 BufferedImage made = making.make();
                 if (s.file().isEmpty()) return;
                 // Un personnage hors du cadre ou en l'air : son image à part serait vide.
@@ -396,7 +409,7 @@ final class Shooting {
     private void layer(Shoot s, BufferedImage image) throws IOException {
         if (sheet != null && !sheet.name.equals(s.sheet())) closeSheet(true);
         if (sheet == null) sheet = new Sheet(folder, s.sheet(), image.getWidth(), image.getHeight());
-        sheet.add(s, image.getRaster().getDataBuffer() instanceof DataBufferUShort gray ? Pixels.opaque(gray.getData()) : pixels(image));
+        sheet.add(s, image.getRaster().getDataBuffer() instanceof DataBufferUShort gray ? Pixels.opaque(gray.getData()) : pixels(image), veil);
     }
 
     private void closeSheet(boolean whole) throws IOException {

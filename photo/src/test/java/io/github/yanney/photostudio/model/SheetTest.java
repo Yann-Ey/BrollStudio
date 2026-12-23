@@ -25,7 +25,7 @@ class SheetTest {
     Path folder;
 
     /** Ce qu'un autre logiciel lit dans le fichier, écrit ici sans rien reprendre du code qui l'a fait. */
-    private record Read(String name, boolean shown, String blend, int section, int[] box, int[] argb) {}
+    private record Read(String name, boolean shown, String blend, int section, int[] box, int[] argb, int[] mask) {}
 
     private record File(List<Read> layers, int channels, int[] flat) {}
 
@@ -69,7 +69,7 @@ class SheetTest {
             int top = in.getInt(), left = in.getInt(), bottom = in.getInt(), right = in.getInt();
             int[] size = new int[in.getShort()];
             for (int c = 0; c < size.length; c++) {
-                assertEquals(c - 1, in.getShort());
+                assertEquals(c == 4 ? -2 : c - 1, in.getShort());
                 size[c] = in.getInt();
             }
             assertEquals("8BIM", word(in));
@@ -78,8 +78,13 @@ class SheetTest {
             assertEquals(0, in.get());
             boolean shown = (in.get() & 2) == 0;
             in.get();
-            int after = in.getInt() + in.position();
-            assertEquals(0, in.getInt());
+            int after = in.getInt() + in.position(), masked = in.getInt();
+            assertEquals(size.length == 5 ? 20 : 0, masked);
+            if (masked > 0) {
+                // Le masque a le cadre de son calque ; il est allumé, et ne cache rien autour.
+                assertEquals(List.of(top, left, bottom, right), List.of(in.getInt(), in.getInt(), in.getInt(), in.getInt()));
+                assertEquals(255 << 24, in.getInt());
+            }
             assertEquals(0, in.getInt());
             int old = in.get() & 255;
             in.position(in.position() + old + (-(old + 1) & 3));
@@ -97,23 +102,24 @@ class SheetTest {
                 in.position(next);
             }
             assertEquals(after, in.position());
-            heads.add(new Read(name, shown, blend, divider, new int[] {left, top, right, bottom}, null));
+            heads.add(new Read(name, shown, blend, divider, new int[] {left, top, right, bottom}, null, null));
             sizes.add(size);
         }
         List<Read> layers = new ArrayList<>();
         for (int n = 0; n < heads.size(); n++) {
             Read r = heads.get(n);
             int w = r.box[2] - r.box[0], h = r.box[3] - r.box[1];
-            int[] argb = new int[w * h];
-            for (int c = 0; c < 4; c++) {
+            int[] argb = new int[w * h], mask = null;
+            for (int c = 0; c < sizes.get(n).length; c++) {
                 int next = in.position() + sizes.get(n)[c], packed = in.getShort();
                 if (packed == 1) {
                     int[] one = unpack(in, h, w);
-                    for (int i = 0; i < one.length; i++) argb[i] |= one[i] << new int[] {24, 16, 8, 0}[c];
+                    if (c == 4) mask = one;
+                    else for (int i = 0; i < one.length; i++) argb[i] |= one[i] << new int[] {24, 16, 8, 0}[c];
                 }
                 assertEquals(next, in.position());
             }
-            layers.add(new Read(r.name, r.shown, r.blend, r.section, r.box, argb));
+            layers.add(new Read(r.name, r.shown, r.blend, r.section, r.box, argb, mask));
         }
         assertTrue(pixels - in.position() < 4);
         in.position(end);
@@ -195,6 +201,24 @@ class SheetTest {
         }
     }
 
+    @Test
+    void aMaskHidesWithoutErasing() throws IOException {
+        int[] fire = picture(3, true), part = new int[W * H];
+        // Un personnage passe devant la moitié droite, et une partie des flammes se voit au travers au milieu.
+        for (int i = 0; i < part.length; i++) part[i] = i % W < 140 ? fire[i] : i % W < 160 ? (fire[i] >>> 25) << 24 : 0;
+        Path file = folder.resolve("m.psd");
+        try (Psd psd = new Psd(folder.resolve("m.tmp"), W, H)) {
+            Psd.Image image = psd.keep(fire);
+            psd.write(file, List.of(new Psd.Layer("a", true, Psd.Blend.NORMAL, psd.keep(plain(0xFF000000))), new Psd.Layer("b", true, Psd.Blend.NORMAL, image, psd.mask(Pixels.veil(part, fire), image))));
+        }
+        File read = read(file);
+        Read layer = read.layers.getLast();
+        assertArrayEquals(crop(fire, layer.box), layer.argb);
+        assertEquals(255, layer.mask[0]);
+        assertEquals(0, layer.mask[layer.box[2] - layer.box[0] - 1]);
+        for (int i = 0; i < fire.length; i++) for (int c = 0; c < 24; c += 8) assertEquals((fire[i] >> c & 255) * (part[i] >>> 24) / 255f, read.flat[i] >> c & 255, 1.01, "pixel " + i);
+    }
+
     private static PhotoScene scene() {
         PhotoScene s = new PhotoScene();
         for (String who : List.of("pokemon:pikachu", "pokemon:eevee")) s.add(new Figure()).role = who;
@@ -207,7 +231,7 @@ class SheetTest {
         List<Shoot> plan = Shoot.plan(o, s, List.of(PhotoSettings.PLAIN), Figure::subject);
         assertEquals(1, plan.stream().map(Shoot::sheet).distinct().count());
         try (Sheet sheet = new Sheet(folder, plan.getFirst().sheet(), W, H)) {
-            for (int i = 0; i < plan.size(); i++) sheet.add(plan.get(i), picture(i, plan.get(i).kind() != Shoot.Kind.EMPTY));
+            for (int i = 0; i < plan.size(); i++) sheet.add(plan.get(i), picture(i, plan.get(i).kind() != Shoot.Kind.EMPTY), null);
             sheet.finish(SheetTest::words);
         }
         return read(folder.resolve(plan.getFirst().sheet() + ".psd"));

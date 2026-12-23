@@ -33,7 +33,7 @@ public final class Psd implements AutoCloseable {
     /**
      * Une image déjà compressée.
      * @param at    sa place dans le fichier provisoire
-     * @param sizes le poids de son opacité, puis de son rouge, de son vert et de son bleu
+     * @param sizes le poids de son opacité, puis de son rouge, de son vert et de son bleu ; pour un masque, le sien seulement
      */
     public record Image(int left, int top, int right, int bottom, long at, int[] sizes) {
         private int weight() {
@@ -46,13 +46,22 @@ public final class Psd implements AutoCloseable {
     /** Une ligne dans la liste des calques. */
     public sealed interface Item permits Layer, Folder {}
 
-    public record Layer(String name, boolean shown, Blend blend, Image image) implements Item {}
+    /** @param mask ce qui en est caché sans être effacé, ou {@code null} */
+    public record Layer(String name, boolean shown, Blend blend, Image image, Image mask) implements Item {
+        public Layer(String name, boolean shown, Blend blend, Image image) {
+            this(name, shown, blend, image, null);
+        }
+    }
 
     /** @param items du bas vers le haut */
     public record Folder(String name, boolean shown, List<Item> items) implements Item {}
 
     /** Ce que le format appelle un calque : il s'en sert aussi pour marquer le début et la fin d'un dossier. */
-    private record Entry(String name, boolean shown, String blend, int section, Image image) {}
+    private record Entry(String name, boolean shown, String blend, int section, Image image, Image mask) {
+        private int weight() {
+            return image.weight() + (mask == null ? 0 : mask.weight());
+        }
+    }
 
     private static final int CLOSED = 2, END = 3;
     private static final int[] SHIFTS = {24, 16, 8, 0};
@@ -88,13 +97,22 @@ public final class Psd implements AutoCloseable {
             bottom = y + 1;
         }
         if (right == 0) return NOTHING;
+        return keep(argb, left, top, right, bottom, SHIFTS);
+    }
+
+    /** Met de côté le masque d'un calque. @param shown un pixel par pixel du document : seule son opacité compte, et là où elle est nulle le calque est caché */
+    public Image mask(int[] shown, Image layer) throws IOException {
+        return keep(shown, layer.left, layer.top, layer.right, layer.bottom, new int[] {SHIFTS[0]});
+    }
+
+    private Image keep(int[] argb, int left, int top, int right, int bottom, int[] shifts) throws IOException {
         long at = temp.position();
-        int[] sizes = new int[SHIFTS.length];
+        int[] sizes = new int[shifts.length];
         byte[] row = new byte[right - left];
         for (int c = 0; c < sizes.length; c++) {
             Rle rle = new Rle(bottom - top, row.length);
             for (int y = top; y < bottom; y++) {
-                for (int x = 0; x < row.length; x++) row[x] = (byte) (argb[y * width + left + x] >> SHIFTS[c]);
+                for (int x = 0; x < row.length; x++) row[x] = (byte) (argb[y * width + left + x] >> shifts[c]);
                 rle.add(row);
             }
             sizes[c] = rle.write(temp);
@@ -110,7 +128,7 @@ public final class Psd implements AutoCloseable {
         long pixels = 0;
         for (Entry e : all) {
             record(new DataOutputStream(records), e);
-            pixels += e.image.weight();
+            pixels += e.weight();
         }
         long info = 2 + records.size() + pixels;
         int pad = (int) (-info & 3);
@@ -129,7 +147,10 @@ public final class Psd implements AutoCloseable {
             // Un nombre négatif dit que la quatrième couleur de l'image à plat est son opacité.
             head.putInt((int) info + 8).putInt((int) info).putShort((short) (clear ? -all.size() : all.size())).put(records.toByteArray());
             put(out, head.flip());
-            for (Entry e : all) copy(e.image, out);
+            for (Entry e : all) {
+                copy(e.image, out);
+                if (e.mask != null) copy(e.mask, out);
+            }
             put(out, ByteBuffer.allocate(pad + 4));
             Rle rle = new Rle(height * colors, width);
             byte[] row = new byte[width];
@@ -147,23 +168,27 @@ public final class Psd implements AutoCloseable {
 
     private static void list(List<Item> items, List<Entry> all) {
         for (Item i : items) switch (i) {
-            case Layer l -> all.add(new Entry(l.name, l.shown, l.blend.key, 0, l.image));
+            case Layer l -> all.add(new Entry(l.name, l.shown, l.blend.key, 0, l.image, l.mask));
             case Folder f -> {
-                all.add(new Entry("</Layer group>", true, Blend.NORMAL.key, END, NOTHING));
+                all.add(new Entry("</Layer group>", true, Blend.NORMAL.key, END, NOTHING, null));
                 list(f.items, all);
-                all.add(new Entry(f.name, f.shown, "pass", CLOSED, NOTHING));
+                all.add(new Entry(f.name, f.shown, "pass", CLOSED, NOTHING, null));
             }
         }
     }
 
     private static void record(DataOutputStream out, Entry e) throws IOException {
-        Image i = e.image;
+        Image i = e.image, m = e.mask;
         for (int side : new int[] {i.top, i.left, i.bottom, i.right}) out.writeInt(side);
-        out.writeShort(i.sizes.length);
+        out.writeShort(i.sizes.length + (m == null ? 0 : 1));
         for (int c = 0; c < i.sizes.length; c++) {
             // -1 pour l'opacité, puis 0, 1 et 2 pour les couleurs.
             out.writeShort(c - 1);
             out.writeInt(i.sizes[c]);
+        }
+        if (m != null) {
+            out.writeShort(-2);
+            out.writeInt(m.sizes[0]);
         }
         out.write(ascii("8BIM" + e.blend));
         out.writeByte(255);
@@ -173,8 +198,15 @@ public final class Psd implements AutoCloseable {
 
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream more = new DataOutputStream(bytes);
-        // Ni masque, ni réglages de fusion.
-        more.writeInt(0);
+        if (m == null) more.writeInt(0);
+        else {
+            more.writeInt(20);
+            for (int side : new int[] {m.top, m.left, m.bottom, m.right}) more.writeInt(side);
+            // Autour, rien n'est caché ; le masque est allumé et suit le calque.
+            more.writeByte(255);
+            more.write(new byte[3]);
+        }
+        // Pas de réglages de fusion.
         more.writeInt(0);
         // Le nom deux fois : sans accents pour les vieux logiciels, puis tel quel.
         byte[] plain = ascii(Normalizer.normalize(e.name, Normalizer.Form.NFD).replaceAll("\\p{M}", ""));
@@ -216,8 +248,11 @@ public final class Psd implements AutoCloseable {
             colors[c] = Rle.read(temp, at, i.sizes[c], w, h);
             at += i.sizes[c];
         }
+        // Un masque a toujours le cadre de son calque.
+        byte[] mask = l.mask == null ? null : Rle.read(temp, l.mask.at, l.mask.sizes[0], w, h);
         for (int y = 0, n = 0; y < h; y++) for (int x = 0; x < w; x++, n++) {
             int a = colors[0][n] & 255;
+            if (mask != null) a = (a * (mask[n] & 255) + 127) / 255;
             if (a == 0) continue;
             int spot = (i.top + y) * width + i.left + x, under = flat[spot], b = under >>> 24, whole = a * 255 + b * (255 - a), color = 0;
             for (int c = 1; c < colors.length; c++) {
