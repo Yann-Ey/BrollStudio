@@ -31,7 +31,9 @@ public record Shoot(String look, Kind kind, Who who, Batch batch, String file, i
         /** L'ombre des personnages sur le décor, sans eux, fond transparent. */
         SHADOW,
         /** Une image d'un clip : tous les personnages en mouvement, fond transparent. */
-        CLIP
+        CLIP,
+        /** Les personnages dans le décor, sans leurs attaques. Jamais enregistrée : elle sert à détacher les flammes de ce qu'on voit au travers. */
+        CALM
     }
 
     public Shoot(String look, Kind kind, Who who, Batch batch, String file) {

@@ -56,7 +56,7 @@ final class Sight implements Fit.Eye {
             view.eye = new Vec3(from.x, from.y, from.z);
             double half = Math.tan(Math.toRadians(from.fov) / 2) * Fit.WIDE;
             view.set(new Matrix4f().rotation(from.turn().conjugate()), new Matrix4f().perspective((float) (2 * Math.atan(half)), (float) aspect, NEAR, FAR));
-            image = Apart.draw(stage, who, w, h, null);
+            image = Apart.draw(stage, who, List.of(), w, h, null);
             float[] box = Pixels.bounds(image, w, h);
             if (box == null) return null;
             // L'image est plus large que la photo, pour voir aussi ce qui en dépasse.

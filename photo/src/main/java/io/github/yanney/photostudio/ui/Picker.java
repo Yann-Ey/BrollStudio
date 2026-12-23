@@ -19,7 +19,7 @@ final class Picker {
     static final String MINE = "mine:", SKIN = "skin:";
     private static final String LIKED = "role:";
     private static final int TALL = 40, CHIP = 16;
-    private static final String[] KINDS = {Figure.POKEMON, Figure.MOB, Figure.PLAYER, Figure.BLOCK, Figure.ITEM, Figure.ENTITY, Figure.PARTICLE, Figure.STRUCTURE, Figure.IMAGE, Figure.MODEL, MINE};
+    private static final String[] KINDS = {Figure.POKEMON, Figure.MOB, Figure.PLAYER, Figure.ATTACK, Figure.BLOCK, Figure.ITEM, Figure.ENTITY, Figure.PARTICLE, Figure.STRUCTURE, Figure.IMAGE, Figure.MODEL, MINE};
 
     /** @param search nom et identifiant, sans accents ni majuscules */
     private record Entry(String role, String name, String search) {}

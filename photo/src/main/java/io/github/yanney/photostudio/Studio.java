@@ -406,6 +406,14 @@ public final class Studio {
         select(0);
     }
 
+    /** Enlève un seul élément de la scène, choisi ou non. */
+    public void remove(Figure f) {
+        scene.figures.remove(f);
+        scene.unlink();
+        also.remove(f.id);
+        if (selected == f.id) select(0);
+    }
+
     /** Mélange en foule les personnages choisis. */
     public void crowd(Crowd crowd) {
         List<Figure> models = chosen().stream().filter(f -> !f.isAttack()).toList();

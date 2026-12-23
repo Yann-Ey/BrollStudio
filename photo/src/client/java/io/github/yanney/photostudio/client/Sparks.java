@@ -1,5 +1,7 @@
 package io.github.yanney.photostudio.client;
 
+import com.cobblemon.mod.common.api.snowstorm.ParticleMaterial;
+import com.cobblemon.mod.common.client.render.SnowstormParticle;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -32,13 +34,16 @@ final class Sparks implements VertexConsumer {
     /** Les quatre coins d'une particule, comptés depuis l'œil. */
     static final class Quad {
         private final ParticleRenderType sheet;
+        /** Vrai pour une lueur : elle s'ajoute à ce qu'elle a derrière elle. */
+        private final boolean glows;
         private final float[] at = new float[12], uv = new float[8];
         private final int[] color = new int[4], light = new int[4];
         private int corners;
         private float far;
 
-        private Quad(ParticleRenderType sheet) {
+        private Quad(ParticleRenderType sheet, boolean glows) {
             this.sheet = sheet;
+            this.glows = glows;
         }
 
         private Vector3f middle() {
@@ -105,6 +110,7 @@ final class Sparks implements VertexConsumer {
 
     private final List<Quad> all = new ArrayList<>();
     private ParticleRenderType sheet;
+    private boolean glows;
     private Quad now;
 
     /** Les particules d'une attaque à cet instant. @param partial où l'on est entre deux pas, de 0 à 1 */
@@ -116,6 +122,7 @@ final class Sparks implements VertexConsumer {
                 Particle p = blast.living.get(i);
                 s.sheet = p.getRenderType();
                 if (s.sheet == ParticleRenderType.NO_RENDER || s.sheet == ParticleRenderType.CUSTOM) continue;
+                s.glows = p instanceof SnowstormParticle own && own.getStorm().getEffect().getParticle().getMaterial() == ParticleMaterial.ADD;
                 // Cobblemon tire de nouveaux hasards à chaque dessin : sans ce numéro, une attaque arrêtée tremblerait.
                 Attacks.dice = new Random(blast.seed * 31 + blast.tick * 8191L + i);
                 AABB box = p.getBoundingBox();
@@ -129,6 +136,8 @@ final class Sparks implements VertexConsumer {
             }
         } finally {
             Attacks.dice = before;
+            // Cobblemon 1.7.3 change le mélange des couleurs pendant ce relevé, et ne le remet pas.
+            RenderSystem.defaultBlendFunc();
         }
         s.all.removeIf(q -> q.corners < 4);
         return s.all;
@@ -168,14 +177,17 @@ final class Sparks implements VertexConsumer {
         List<Quad> sorted = new ArrayList<>(quads);
         sorted.sort(Comparator.comparingDouble((Quad q) -> q.far).reversed());
         ParticleRenderType sheet = null;
+        boolean glows = false;
         BufferBuilder out = null;
         for (Quad q : sorted) {
-            if (q.sheet != sheet) {
+            if (q.sheet != sheet || q.glows != glows) {
                 finish(out);
                 sheet = q.sheet;
+                glows = q.glows;
                 // Par la planche de Cobblemon elle-même : les couleurs et les shaders sont alors ceux du jeu.
                 RenderSystem.setShader(GameRenderer::getParticleShader);
                 out = sheet.begin(Tesselator.getInstance(), Minecraft.getInstance().getTextureManager());
+                if (glows) RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
                 if (alone) separate();
             }
             if (out != null) q.put(out);
@@ -203,7 +215,7 @@ final class Sparks implements VertexConsumer {
     @Override
     public VertexConsumer addVertex(float x, float y, float z) {
         if (now == null || now.corners == 4) {
-            now = new Quad(sheet);
+            now = new Quad(sheet, glows);
             all.add(now);
         }
         int i = now.corners++ * 3;

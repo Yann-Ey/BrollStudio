@@ -23,7 +23,9 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -66,18 +68,25 @@ final class Shooting {
     private final PhotoSettings how;
     /** Le décor sans personne, pour en déduire leur ombre. Ne sert que dans le fil d'écriture. */
     private int[] bare;
+    /** Tout sauf les attaques, avec le ciel puis sans lui, pour en détacher leurs flammes. Ne servent que dans le fil d'écriture. */
+    private int[] calm, calmSkyless;
     private int at = -1, done, wait, waited, factor = 1, maskFactor = 1;
     /** Depuis quand tout le décor est dessiné. */
-    private long calm;
-    private int calmFrames;
+    private long settled;
+    private int settledFrames;
     private boolean ready, stopped;
     /** Le décor seul, vu par le shader : ce qui est devant un personnage le cache aussi dans son détourage. */
     private RenderTarget decor;
+    /** Le même avec les personnages : ils cachent une partie des attaques. */
+    private RenderTarget crowd;
+    /** Les attaques de chaque version de la scène qu'on a déjà regardée. */
+    private final Map<Integer, List<Figure>> attacks = new HashMap<>();
 
     Shooting(Stage stage, List<Shoot> wanted, Path folder, PhotoSettings how) {
         this.stage = stage;
         this.folder = folder;
         this.how = how;
+        original = stage.studio.scene;
         total = wanted.size();
         cover = how.isDraft() ? null : Shoot.cover(wanted);
         for (Shoot s : wanted) {
@@ -85,12 +94,14 @@ final class Shooting {
             if (first && s.kind() != Shoot.Kind.EMPTY && wanted.stream().anyMatch(o -> same(o, s) && (cutOut(o) && !plain(o) || o.kind() == Shoot.Kind.SHADOW))) {
                 list.add(new Shoot(s.look(), Shoot.Kind.EMPTY, Shoot.Who.ALL, s.batch(), ""));
             }
+            if (!plain(s) && burns(s) && list.stream().noneMatch(o -> o.kind() == Shoot.Kind.CALM && same(o, s) && o.frame() == s.frame())) {
+                list.add(new Shoot(s.look(), Shoot.Kind.CALM, Shoot.Who.ALL, s.batch(), "", s.frame()));
+            }
             list.add(s);
         }
         oldWidth = mc.getWindow().getWidth();
         oldHeight = mc.getWindow().getHeight();
         oldShader = Shaders.current();
-        original = stage.studio.scene;
         stage.studio.scene = PhotoScene.fromJson(original.toJson());
         mc.tell(this::next);
     }
@@ -116,6 +127,29 @@ final class Shooting {
         return s.kind() == Shoot.Kind.GROUP || s.kind() == Shoot.Kind.ONE || s.kind() == Shoot.Kind.CLIP;
     }
 
+    /** Vrai si des attaques doivent être détachées du décor sur cette image. */
+    private boolean burns(Shoot s) {
+        return switch (s.kind()) {
+            case GROUP, CLIP, SKYLESS -> attacks(s).stream().anyMatch(f -> !f.hidden);
+            case ONE -> attack(s);
+            default -> false;
+        };
+    }
+
+    /** Vrai pour l'image d'une attaque seule. */
+    private boolean attack(Shoot s) {
+        return attacks(s).stream().anyMatch(f -> f.id == s.figure());
+    }
+
+    private List<Figure> attacks(Shoot s) {
+        int version = s.batch().version();
+        return attacks.computeIfAbsent(version, v -> {
+            PhotoScene scene = PhotoScene.fromJson(original.toJson());
+            if (v >= 0 && v != scene.variant) scene.toVariant(v);
+            return scene.figures.stream().filter(Figure::isAttack).toList();
+        });
+    }
+
     boolean filming() {
         return list.getLast().kind() == Shoot.Kind.CLIP;
     }
@@ -133,9 +167,10 @@ final class Shooting {
         return now() != null && now().kind() == Shoot.Kind.SHADOW && !Shaders.castingShadows();
     }
 
-    /** Faux pour l'image de l'ombre : les attaques n'en ont pas. */
+    /** Faux quand les attaques ne doivent pas être dans le monde : elles n'ont pas d'ombre, et sans shader elles se posent après coup devant un ciel transparent. */
     boolean sparks() {
-        return now() == null || now().kind() != Shoot.Kind.SHADOW;
+        Shoot s = now();
+        return s == null || s.kind() != Shoot.Kind.SHADOW && !(s.kind() == Shoot.Kind.SKYLESS && plain(s));
     }
 
     boolean shows(Figure f) {
@@ -143,7 +178,12 @@ final class Shooting {
         Shoot s = now();
         if (f.hidden && (s == null || s.figure() != f.id)) return false;
         if (s == null) return true;
-        return s.kind() != Shoot.Kind.EMPTY && (s.figure() == 0 || s.figure() == f.id);
+        return switch (s.kind()) {
+            case EMPTY -> false;
+            case CALM -> !f.isAttack();
+            // Une attaque seule se détache d'une image où tous les personnages sont là : ils en cachent une partie.
+            default -> s.figure() == 0 || s.figure() == f.id || !f.isAttack() && s.kind() == Shoot.Kind.ONE && attack(s);
+        };
     }
 
     void stop() {
@@ -189,7 +229,7 @@ final class Shooting {
             scene.sunAt = s.batch().light().at;
         }
         wait = plain(s) ? 3 : how.settle + (look ? 20 : 0);
-        if (s.kind() == Shoot.Kind.CLIP) {
+        if (filming()) {
             Shoot.advance(original, scene, how, s.frame());
             // D'une image à la suivante presque rien ne change : le shader n'a que son lissage à refaire.
             if (s.frame() > 0) wait = plain(s) ? 0 : 2;
@@ -207,9 +247,9 @@ final class Shooting {
 
     void worldDrawn() {
         if (!ready) return;
-        if (mc.levelRenderer.hasRenderedAllSections()) calmFrames++;
+        if (mc.levelRenderer.hasRenderedAllSections()) settledFrames++;
         else unsettle();
-        if (++waited < PATIENCE && (System.currentTimeMillis() - calm < CALM || calmFrames < CALM_FRAMES || pending.get() >= WAITING)) return;
+        if (++waited < PATIENCE && (System.currentTimeMillis() - settled < CALM || settledFrames < CALM_FRAMES || pending.get() >= WAITING)) return;
         if (wait-- > 0) return;
         ready = false;
         Shoot s = list.get(at);
@@ -224,18 +264,24 @@ final class Shooting {
     }
 
     private void unsettle() {
-        calm = System.currentTimeMillis();
-        calmFrames = 0;
+        settled = System.currentTimeMillis();
+        settledFrames = 0;
     }
 
     private void take(Shoot s) {
         RenderTarget main = mc.getMainRenderTarget();
         int width = main.width, height = main.height, f = factor;
-        if (s.kind() == Shoot.Kind.EMPTY && !plain(s)) {
-            if (decor != null) decor.destroyBuffers();
-            decor = new TextureTarget(width, height, true, Minecraft.ON_OSX);
-            decor.copyDepthFrom(main);
-            main.bindWrite(true);
+        if (s.kind() == Shoot.Kind.EMPTY && !plain(s)) decor = depth(main, decor);
+        if (s.kind() == Shoot.Kind.CALM) {
+            crowd = depth(main, crowd);
+            boolean skyless = list.stream().anyMatch(o -> same(o, s) && o.kind() == Shoot.Kind.SKYLESS);
+            ByteBuffer raw = Apart.read(main), depth = skyless ? Apart.read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT) : null;
+            write(s, () -> {
+                calm = Pixels.convert(raw, width, height, f, false);
+                calmSkyless = depth == null ? null : Pixels.convert(Pixels.skyless(raw, depth.asFloatBuffer()), width, height, f, true);
+                return null;
+            }, raw, depth);
+            return;
         }
         if (s.kind() == Shoot.Kind.EMPTY && list.stream().anyMatch(o -> same(o, s) && o.kind() == Shoot.Kind.SHADOW)) {
             ByteBuffer raw = Apart.read(main), depth = Apart.read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT);
@@ -259,9 +305,26 @@ final class Shooting {
             write(s, () -> gray(Pixels.depth(raw.asFloatBuffer(), width, height, f, near, far, 0, end), width / f, height / f), raw);
             return;
         }
+        int m = plain(s) ? 1 : maskFactor, w = width * m, h = height * m;
+        List<Figure> seen = stage.studio.scene.figures.stream().filter(this::shows).toList(), flames = seen.stream().filter(Figure::isAttack).toList(), solid = seen.stream().filter(a -> !a.isAttack()).toList();
+        if (!plain(s) && burns(s)) {
+            boolean skyless = s.kind() == Shoot.Kind.SKYLESS, only = s.kind() == Shoot.Kind.ONE;
+            ByteBuffer raw = Apart.read(main), mask = Apart.draw(stage, flames, List.of(), w, h, crowd);
+            ByteBuffer bodies = skyless || only ? null : Apart.draw(stage, solid, List.of(), w, h, decor);
+            write(s, () -> {
+                int[] fire = Pixels.lift(Pixels.convert(raw, width, height, 1, false), calm, Pixels.convert(mask, w, h, m, true), width, height);
+                int[] under = bodies == null ? calmSkyless : Pixels.cut(calm, Pixels.convert(bodies, w, h, m, true), width, height);
+                return image(only ? fire : Pixels.over(fire, under), width, height);
+            }, raw, mask, bodies);
+            return;
+        }
         if (s.kind() == Shoot.Kind.SKYLESS) {
             ByteBuffer raw = Apart.read(main), depth = Apart.read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT);
-            write(s, () -> image(Pixels.convert(Pixels.skyless(raw, depth.asFloatBuffer()), width, height, f, true), width / f, height / f), raw, depth);
+            ByteBuffer above = flames.isEmpty() ? null : Apart.draw(stage, flames, List.of(), w, h, main);
+            write(s, () -> {
+                int[] clear = Pixels.convert(Pixels.skyless(raw, depth.asFloatBuffer()), width, height, f, true);
+                return image(above == null ? clear : Pixels.over(Pixels.convert(above, w, h, f, true), clear), width / f, height / f);
+            }, raw, depth, above);
             return;
         }
         if (!cutOut(s)) {
@@ -269,14 +332,23 @@ final class Shooting {
             write(s, () -> image(Pixels.convert(raw, width, height, f, false), width / f, height / f), raw);
             return;
         }
-        int m = plain(s) ? 1 : maskFactor, w = width * m, h = height * m;
-        ByteBuffer alone = Apart.draw(stage, stage.studio.scene.figures.stream().filter(this::shows).toList(), w, h, plain(s) ? null : decor);
+        boolean fire = s.kind() == Shoot.Kind.ONE && attack(s);
+        ByteBuffer alone = Apart.draw(stage, fire ? flames : seen, fire ? solid : List.of(), w, h, plain(s) ? null : decor);
         if (plain(s)) {
             write(s, () -> image(Pixels.convert(alone, w, h, f, true), w / f, h / f), alone);
             return;
         }
         ByteBuffer raw = Apart.read(main);
         write(s, () -> image(Pixels.cut(Pixels.convert(raw, width, height, 1, false), Pixels.convert(alone, w, h, m, true), width, height), width, height), raw, alone);
+    }
+
+    /** Garde à quelle distance est chaque chose de cette image. @param old celle d'avant, à jeter */
+    private static RenderTarget depth(RenderTarget main, RenderTarget old) {
+        if (old != null) old.destroyBuffers();
+        RenderTarget kept = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
+        kept.copyDepthFrom(main);
+        main.bindWrite(true);
+        return kept;
     }
 
     /** Jusqu'où va le dégradé de profondeur : trois fois la distance du personnage le plus loin. */
@@ -372,8 +444,8 @@ final class Shooting {
     }
 
     private void end(String notice) {
-        if (decor != null) decor.destroyBuffers();
-        decor = null;
+        for (RenderTarget t : new RenderTarget[] {decor, crowd}) if (t != null) t.destroyBuffers();
+        decor = crowd = null;
         stage.studio.scene = original;
         Shaders.use(oldShader);
         size(oldWidth, oldHeight);
