@@ -100,8 +100,12 @@ Chaque membre se tire à la souris, coudes et genoux compris, se tourne, se dép
 
 ### Gardés
 
-Les personnages, les scènes et les photos, chacun avec son image.
+Les personnages, les scènes, les temps forts de vos parties filmées et les photos, chacun avec son image.
 
+- **Temps forts** : une scène prête par moment fort filmé avec Flashback. Le mod B-roll les note tout seul (shiny, légendaire, capture, Ball ratée, combat, K.O., mort, chute, changement de dimension) et les repères posés à la main dans Flashback comptent aussi. Un clic ouvre le replay à cet instant : ceux qui comptent sont déjà des personnages réglables, dans leur pose, avec leur équipement, et la caméra les cadre de face. **1 s avant** et **1 s après** changent l'instant, **Autre angle** essaie une autre vue, **Montrer aussi les autres** ajoute ceux qui passaient par là. Ce que vous changez est gardé avec le temps fort ; **Repartir du replay** refait la scène comme elle a été filmée, et Annuler ramène la vôtre.
+  - La liste s'ouvre aussi depuis le menu principal, avec **F6**, sans entrer dans un monde.
+  - Elle réunit les parties de tous vos profils Modrinth et Lunar. Une partie ne s'ouvre que dans un profil qui a les mêmes mods de contenu : sinon, la liste dit ce qui manque.
+  - Si ce profil a des mods en plus de ceux du tournage, comme Axiom ou Easy NPC, le studio remet les objets et les blocs à leur place le temps du replay. Sans cela, un objet en remplacerait un autre.
 - **Scènes** : un clic en remonte une, avec son cadrage et sa lumière. **Reprendre ce moment** transforme les joueurs, Pokémon et mobs autour de la caméra en scène, en pleine partie ou dans un replay Flashback en pause.
 - **Photos** : toutes celles déjà prises, la dernière en premier. Un clic en ouvre une en grand, avec chacune de ses images. **Reprendre la scène** la remonte telle qu'elle était au moment de la photo, pour changer un détail et la refaire ; **La remonter ici** la pose devant vous, ailleurs dans le monde. **Ouvrir dans Photoshop** ouvre son fichier `.psd`.
 - **Comparer** : jusqu'à six images côte à côte, à la taille exacte où YouTube les montre, sur l'accueil et dans les suggestions, avec la durée dans le coin, le titre de la vidéo et le fond clair ou sombre du site. Dans l'album, le petit carré en haut d'une photo la met dans la comparaison.

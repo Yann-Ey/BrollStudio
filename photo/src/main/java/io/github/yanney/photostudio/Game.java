@@ -4,7 +4,10 @@ import io.github.yanney.photostudio.model.Face;
 import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
+import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Reel;
+import io.github.yanney.photostudio.model.Scout;
 import io.github.yanney.photostudio.model.Shoot;
 
 import java.nio.file.Path;
@@ -126,6 +129,33 @@ public interface Game {
 
     /** Les joueurs, Pokémon et mobs présents autour de la caméra, tels qu'ils sont à cet instant. */
     List<Figure> around();
+
+    /** Vrai si Flashback est là : sans lui, pas de partie filmée à relire. */
+    boolean replays();
+
+    /** Les dossiers des profils où chercher des parties filmées, celui-ci d'abord. */
+    List<Path> profiles();
+
+    /** Les mods de ce profil, pour savoir quelles parties il sait relire. */
+    Reel.Installed installed();
+
+    /** Le numéro de la partie filmée où l'on est, vide ailleurs. */
+    String replay();
+
+    /** Vrai dans un vrai monde ou sur un serveur : aller dans un replay le quitte. */
+    boolean playing();
+
+    /**
+     * Ferme le studio, va à cet instant de cette partie filmée, puis rouvre le studio et fait la suite entre deux images.
+     * @param name ce qu'on va voir, pour l'écran d'attente
+     */
+    void travel(Reel reel, int tick, String name, Runnable then);
+
+    /** Ce que le joueur a sous les yeux : la vue d'où part une nouvelle scène. */
+    PhotoScene.Shot viewer();
+
+    /** Tous ceux qu'on voit autour du joueur, et ce qu'ils font là. */
+    List<Scout.Seen> seen();
 
     void toGround(Figure f);
 

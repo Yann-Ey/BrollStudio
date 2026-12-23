@@ -50,6 +50,8 @@ public final class Studio {
     public final Path folder;
     public final PhotoSettings settings;
     public final History history = new History();
+    /** Les parties filmées et leurs temps forts. */
+    public final Reels reels;
     public PhotoScene scene = new PhotoScene();
     /** Le personnage dont on voit les réglages. */
     public int selected;
@@ -89,6 +91,7 @@ public final class Studio {
         this.game = game;
         this.folder = folder;
         this.settings = PhotoSettings.load(folder.resolve("reglages.json"));
+        this.reels = new Reels(this);
         history.reset(state());
     }
 
@@ -162,11 +165,14 @@ public final class Studio {
     private String state() {
         PhotoScene.Shot camera = scene.camera;
         String name = scene.name;
+        int angle = scene.take == null ? 0 : scene.take.angle;
         scene.camera = null;
         scene.name = "";
+        if (scene.take != null) scene.take.angle = 0;
         String json = scene.toJson();
         scene.camera = camera;
         scene.name = name;
+        if (scene.take != null) scene.take.angle = angle;
         return json;
     }
 
@@ -186,6 +192,7 @@ public final class Studio {
         PhotoScene other = scene.sameCamera || scene.variant == old.variant || scene.variant >= old.variants.size() ? null : old.variants.get(scene.variant).scene;
         scene.camera = other == null ? old.camera : other.camera;
         scene.name = old.name;
+        if (scene.take != null && old.take != null) scene.take.angle = old.take.angle;
         if (figure() == null) select(0);
         also.removeIf(id -> scene.find(id) == null);
         if (crowdMade.isEmpty()) crowdMissing = 0;
@@ -317,6 +324,7 @@ public final class Studio {
     public void empty() {
         scene.figures.clear();
         scene.name = "";
+        scene.take = null;
         select(0);
     }
 
@@ -329,6 +337,7 @@ public final class Studio {
         }
         commit();
         scene.figures.clear();
+        scene.take = null;
         for (Figure f : found) scene.add(f);
         select(0);
         notice = game.text("photostudio.capture.done", found.size());
@@ -503,7 +512,7 @@ public final class Studio {
 
     // Fichiers
 
-    private Path file(String kind, String name) {
+    Path file(String kind, String name) {
         return in(folder.resolve(kind), path(name), ".json");
     }
 
@@ -574,7 +583,7 @@ public final class Studio {
         });
     }
 
-    private boolean write(Path file, String json) {
+    boolean write(Path file, String json) {
         faces.clear();
         return PhotoSettings.write(file, json);
     }
@@ -583,12 +592,33 @@ public final class Studio {
         String to = path(name);
         if (to.isEmpty()) return;
         scene.name = leaf(to);
-        if (!write(file("scenes", name), scene.toJson())) {
+        if (!write(file("scenes", name), alone())) {
             notice = game.text("photostudio.error.write", to);
             return;
         }
         notice = game.text("photostudio.saved", to);
         game.snapshot(small("scenes", to));
+    }
+
+    /** La scène à garder sous un nom : elle ne suit plus le temps fort d'où elle vient. */
+    private String alone() {
+        PhotoScene.Take take = scene.take;
+        scene.take = null;
+        String json = scene.toJson();
+        scene.take = take;
+        return json;
+    }
+
+    /** Garde sous un nom daté une scène que le joueur n'a pas encore enregistrée. @return ce nom, vide s'il n'y avait rien à garder */
+    String putAside() {
+        if (scene.take != null || scene.figures.isEmpty()) return "";
+        PhotoScene kept = scene.name.isEmpty() ? null : read(file("scenes", scene.name));
+        if (kept != null) {
+            kept.camera = scene.camera;
+            if (kept.toJson().equals(scene.toJson())) return "";
+        }
+        String name = clean(game.text("photostudio.aside.name", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH'h'mm"))));
+        return write(file("scenes", name), scene.toJson()) ? name : "";
     }
 
     /** Le nom sans son dossier. */
@@ -610,17 +640,23 @@ public final class Studio {
         }
         // Le fichier a pu être renommé depuis.
         loaded.name = leaf(path(name));
+        loaded.take = null;
         mount(loaded, here);
     }
 
     /** Remonte la scène d'une photo, telle qu'elle était au moment de la prendre. */
     public void loadPhoto(Album.Photo photo, boolean here) {
         PhotoScene loaded = read(photo.folder().resolve(Album.SCENE));
-        if (loaded == null) notice = game.text("photostudio.error.read", Album.SCENE);
-        else mount(loaded, here);
+        if (loaded == null) {
+            notice = game.text("photostudio.error.read", Album.SCENE);
+            return;
+        }
+        // Refaire une photo ne doit pas remplacer la scène de son temps fort.
+        loaded.take = null;
+        mount(loaded, here);
     }
 
-    private void mount(PhotoScene loaded, boolean here) {
+    void mount(PhotoScene loaded, boolean here) {
         commit();
         PhotoScene.Shot at = scene.camera;
         if (here) {
@@ -635,7 +671,15 @@ public final class Studio {
         commit();
     }
 
-    private static PhotoScene read(Path file) {
+    /** Reprend la scène de la dernière fois, si celle-ci est encore vide. */
+    public void wake() {
+        if (!scene.blank()) return;
+        recover();
+        PhotoScene last = last();
+        if (last != null) scene = last;
+    }
+
+    static PhotoScene read(Path file) {
         try {
             return PhotoScene.fromJson(Files.readString(file));
         } catch (IOException e) {
@@ -645,6 +689,7 @@ public final class Studio {
 
     public void saveLast() {
         sparing.join();
+        reels.keep();
         if (write(file("scenes", LAST), scene.toJson())) forgetSpare();
         saveSettings();
     }
@@ -671,7 +716,9 @@ public final class Studio {
         if (now - sparedAt < SPARING || !sparing.isDone() || game.shooting() != null) return;
         sparedAt = now;
         String json = changed();
-        if (json != null) sparing = CompletableFuture.runAsync(() -> PhotoSettings.write(file("scenes", SPARE), json));
+        if (json == null) return;
+        reels.keep();
+        sparing = CompletableFuture.runAsync(() -> PhotoSettings.write(file("scenes", SPARE), json));
     }
 
     /** Tout de suite : une photo en 4K avec un shader est ce qu'il y a de plus dur pour le jeu. */
@@ -708,6 +755,11 @@ public final class Studio {
             forgetSpare();
             return;
         }
+        if (lost.take != null) {
+            // Celle d'un temps fort attend avec lui : remontée ailleurs, elle n'aurait plus son décor.
+            if (write(file(Reels.KIND, lost.take.key()), lost.toJson())) forgetSpare();
+            return;
+        }
         try {
             LocalDateTime when = LocalDateTime.ofInstant(Files.getLastModifiedTime(spare).toInstant(), ZoneId.systemDefault());
             String name = clean(game.text("photostudio.found.name", when.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH'h'mm"))));
@@ -717,6 +769,11 @@ public final class Studio {
             // Un nom que le disque refuse, par exemple : le studio s'ouvre quand même, et la copie de secours reste là.
             notice = game.text("photostudio.error.write", SPARE);
         }
+    }
+
+    /** Vrai s'il y a une scène retrouvée à proposer. On ne la propose pas à qui vient d'ouvrir un temps fort : elle attendra. */
+    public boolean lost() {
+        return !found.isEmpty() && scene.take == null;
     }
 
     /** @param take remonter la scène retrouvée ; sinon elle attend dans les scènes gardées */

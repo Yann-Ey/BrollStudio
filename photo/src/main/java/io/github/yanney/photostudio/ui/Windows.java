@@ -8,6 +8,7 @@ import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Shortcut;
 import io.github.yanney.photostudio.model.Sunlight;
+import io.github.yanney.photostudio.model.Names;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -61,11 +62,13 @@ final class Windows {
         switch (which) {
             case ASK -> ask();
             case FOUND -> found();
+            case LEAVE -> leave();
             case SETTINGS -> page(e.t("tab.help"), 380, 400, this::settings);
             case VERSIONS -> page(e.t("versions"), 300, 250, this::versions);
             case SERIES -> page(e.t("series"), 340, 400, this::series);
             case PHOTO -> photo();
             case COMPARE -> compare();
+            case REELS -> page(e.t("reels.window"), 640, 480, e.saved.reels::draw);
             case NONE -> {}
         }
     }
@@ -85,25 +88,35 @@ final class Windows {
         if (k.button(e.t("done.button"), x + w / 2 - 50, y + h - 21, 100, 16, false, true)) e.window(Editor.Window.NONE);
     }
 
+    /** Une question. @return vrai pour le premier bouton, faux pour le second, {@code null} tant qu'on n'a pas choisi */
+    private Boolean choose(String title, String why, String yes, String no) {
+        frame(title, 290, 120);
+        e.rows(x + 8, y + HEAD + 2, w - 16).text(why);
+        int half = (w - 20) / 2;
+        if (k.strong(yes, x + 8, y + h - 24, half, 17, true)) return true;
+        return k.button(no, x + 12 + half, y + h - 24, half, 17, false, true) ? false : null;
+    }
+
     /** La première fois dans un monde : faut-il y arrêter le temps et les apparitions ? */
     private void ask() {
-        frame(e.t("rules.ask"), 290, 120);
-        e.rows(x + 8, y + HEAD + 2, w - 16).text(e.t("rules.ask.why"));
-        int half = (w - 20) / 2;
-        if (k.strong(e.t("rules.ask.yes"), x + 8, y + h - 24, half, 17, true)) {
-            studio.prepareRules();
-            studio.answered();
-        }
-        if (k.button(e.t("rules.ask.no"), x + 12 + half, y + h - 24, half, 17, false, true)) studio.answered();
+        Boolean said = choose(e.t("rules.ask"), e.t("rules.ask.why"), e.t("rules.ask.yes"), e.t("rules.ask.no"));
+        if (said == null) return;
+        if (said) studio.prepareRules();
+        studio.answered();
     }
 
     /** Au retour, après un arrêt du jeu : remonter la scène, ou la laisser dans les scènes gardées. */
     private void found() {
-        frame(e.t("found.title"), 290, 120);
-        e.rows(x + 8, y + HEAD + 2, w - 16).text(e.t("found.why", studio.found));
-        int half = (w - 20) / 2;
-        if (k.strong(e.t("found.yes"), x + 8, y + h - 24, half, 17, true)) studio.answerFound(true);
-        else if (k.button(e.t("found.no"), x + 12 + half, y + h - 24, half, 17, false, true)) studio.answerFound(false);
+        Boolean said = choose(e.t("found.title"), e.t("found.why", studio.found), e.t("found.yes"), e.t("found.no"));
+        if (said != null) studio.answerFound(said);
+    }
+
+    /** Une partie filmée ne s'ouvre pas à côté d'un monde : elle prend sa place. */
+    private void leave() {
+        Boolean said = choose(e.t("reels.leave"), e.t(studio.game.world().isEmpty() ? "reels.leave.server" : "reels.leave.world"), e.t("reels.leave.yes"), e.t("reels.leave.no"));
+        if (said == null) return;
+        e.window(Editor.Window.NONE);
+        if (said) e.saved.reels.go();
     }
 
     // Album
@@ -207,7 +220,7 @@ final class Windows {
     // Réglages
 
     private boolean wanted(String name) {
-        return search.isBlank() || Picker.plain(name).contains(Picker.plain(search).trim());
+        return search.isBlank() || Names.plain(name).contains(Names.plain(search).trim());
     }
 
     private void settings(Rows r) {

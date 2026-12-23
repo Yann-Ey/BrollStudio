@@ -22,9 +22,12 @@ import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.Framing;
 import io.github.yanney.photostudio.model.Pixels;
 import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.Reel;
+import io.github.yanney.photostudio.model.Scout;
 import io.github.yanney.photostudio.model.Sunlight;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
+import io.github.yanney.photostudio.model.Profiles;
 import io.github.yanney.photostudio.model.Shoot;
 import io.github.yanney.photostudio.model.Stance;
 import io.github.yanney.photostudio.model.Strike;
@@ -102,7 +105,11 @@ final class Stage implements Game {
     final View view = new View();
     private final Map<Integer, List<Limbs.Spot>> spots = new HashMap<>();
     private boolean open;
+    /** L'écran où dessiner, et le même quand c'est celui du studio. */
+    private BoardScreen board;
     private StudioScreen screen;
+    /** Le voyage en cours vers un temps fort, ou {@code null}. */
+    private Trip trip;
     /** Les coins de la zone à recopier. */
     private final BlockPos[] corners = new BlockPos[2];
     private final Map<String, List<String>> known = new HashMap<>();
@@ -124,6 +131,8 @@ final class Stage implements Game {
     private final Gallery gallery = new Gallery();
     /** Où garder ce que la caméra voit, avant le prochain dessin du menu, ou {@code null}. */
     private Path snapshot;
+    private long snapshotAsked;
+    private int snapshotFrames;
     /** La vue gardée qu'on dessine pour le moniteur, ou {@code null}. */
     private PhotoScene.Shot watched;
     /** Combien de blocs du monde le jeu montre fissurés pour nous. */
@@ -147,29 +156,19 @@ final class Stage implements Game {
     }
 
     void enter() {
-        boolean first = studio.scene.blank();
-        if (first) studio.recover();
-        PhotoScene last = first ? studio.last() : studio.scene;
-        PhotoScene.Shot eye = new PhotoScene.Shot();
-        Vec3 at = mc.player.getEyePosition();
-        eye.x = at.x;
-        eye.y = at.y;
-        eye.z = at.z;
-        eye.yaw = mc.player.getYRot();
-        eye.pitch = mc.player.getXRot();
-        if (last != null && !last.blank()) {
-            if (last.versions() == 1 && last.figures.isEmpty()) {
-                // Un ciel et des vues gardées, sans personnage : ils restent où ils sont, et on part de ses yeux.
-                last.camera = eye;
-            } else if (at.distanceTo(new Vec3(last.camera.x, last.camera.y, last.camera.z)) > Studio.FAR) {
-                eye.pitch = last.camera.pitch;
-                eye.fov = last.camera.fov;
-                last.moveTo(eye);
-                last.camera = eye;
-            }
-            studio.scene = last;
-        } else {
-            studio.scene.camera = eye;
+        studio.wake();
+        PhotoScene last = studio.scene;
+        PhotoScene.Shot eye = viewer();
+        // Ailleurs que dans sa partie filmée, un temps fort est une scène comme une autre : ce qu'on y change ne le touche plus.
+        if (last.take != null && !last.take.reel.equals(replay())) last.take = null;
+        if (last.blank() || last.versions() == 1 && last.figures.isEmpty()) {
+            // Un ciel et des vues gardées, sans personnage : ils restent où ils sont, et on part de ses yeux.
+            last.camera = eye;
+        } else if (last.take == null && mc.player.getEyePosition().distanceTo(new Vec3(last.camera.x, last.camera.y, last.camera.z)) > Studio.FAR) {
+            eye.pitch = last.camera.pitch;
+            eye.fov = last.camera.fov;
+            last.moveTo(eye);
+            last.camera = eye;
         }
         // Des fichiers ont pu être ajoutés entre-temps.
         known.clear();
@@ -195,7 +194,7 @@ final class Stage implements Game {
         // Avant de dessiner la main, le jeu efface la profondeur : le détourage et le ciel en ont besoin.
         mc.gameRenderer.setRenderHand(false);
         open = true;
-        screen = new StudioScreen(this);
+        board = screen = new StudioScreen(this);
         mc.setScreen(screen);
     }
 
@@ -219,13 +218,14 @@ final class Stage implements Game {
         attacks.clear();
         props.clear();
         gallery.clear();
-        snapshot = null;
-        screen = null;
+        board = screen = null;
         spots.clear();
         heads.clear();
         stood.clear();
         studio.commit();
         studio.saveLast();
+        // Garder la scène demande son image : elle montrerait la prochaine scène, pas celle-ci.
+        snapshot = null;
     }
 
     boolean paused() {
@@ -519,9 +519,9 @@ final class Stage implements Game {
 
     @Override
     public void icon(String role, int x, int y, int size) {
-        if (screen == null) return;
-        if (role.startsWith(Figure.PLAYER)) screen.face(player(role).getSkin().texture(), null, false, x, y, size);
-        else screen.icon(icons.computeIfAbsent(role, this::stack), x, y, size);
+        if (board == null) return;
+        if (role.startsWith(Figure.PLAYER)) board.face(player(role).getSkin().texture(), null, false, x, y, size);
+        else board.icon(icons.computeIfAbsent(role, this::stack), x, y, size);
     }
 
     @Override
@@ -925,7 +925,76 @@ final class Stage implements Game {
 
     @Override
     public Fit.Eye sight(List<Figure> who) {
+        // Ceux qu'on vient d'ajouter n'ont pas encore de corps.
+        cast.sync(studio.scene);
         return new Sight(this, who);
+    }
+
+    // Parties filmées
+
+    /** L'écran titre dessine lui aussi des petites images. @param on {@code null} quand il se ferme */
+    void show(BoardScreen on) {
+        if (open) return;
+        board = on;
+        if (on == null) gallery.clear();
+    }
+
+    Trip trip() {
+        return trip;
+    }
+
+    /** Le voyage est fini, ou abandonné. */
+    void arrived() {
+        if (trip != null) trip.end();
+        trip = null;
+    }
+
+    @Override
+    public boolean replays() {
+        return Projector.installed();
+    }
+
+    @Override
+    public List<Path> profiles() {
+        return Profiles.all(FabricLoader.getInstance().getGameDir());
+    }
+
+    @Override
+    public Reel.Installed installed() {
+        return Order.installed();
+    }
+
+    @Override
+    public String replay() {
+        return Projector.id();
+    }
+
+    @Override
+    public boolean playing() {
+        return mc.level != null && Projector.id().isEmpty();
+    }
+
+    @Override
+    public void travel(Reel reel, int tick, String name, Runnable then) {
+        // Demandé depuis un menu en train de se dessiner : on attend la fin de l'image pour le fermer.
+        mc.tell(() -> trip = new Trip(this, reel, tick, name, then));
+    }
+
+    @Override
+    public PhotoScene.Shot viewer() {
+        PhotoScene.Shot eye = new PhotoScene.Shot();
+        Vec3 at = mc.player.getEyePosition();
+        eye.x = at.x;
+        eye.y = at.y;
+        eye.z = at.z;
+        eye.yaw = mc.player.getYRot();
+        eye.pitch = mc.player.getXRot();
+        return eye;
+    }
+
+    @Override
+    public List<Scout.Seen> seen() {
+        return Moment.seen(this);
     }
 
     /** Le personnage sous la souris, ou {@code null}. @param x et y de 0 à 1 */
@@ -1027,11 +1096,16 @@ final class Stage implements Game {
     @Override
     public void snapshot(Path to) {
         snapshot = to;
+        snapshotAsked = System.currentTimeMillis();
+        snapshotFrames = 0;
     }
 
     /** Juste avant de dessiner le menu : l'image du jeu ne montre encore que le monde. */
     void bare() {
         if (snapshot == null) return;
+        long waited = System.currentTimeMillis() - snapshotAsked;
+        // Quand la caméra vient d'arriver quelque part, le décor se dessine morceau par morceau.
+        if (++snapshotFrames < 4 || waited < 300 || waited < 8000 && !mc.levelRenderer.hasRenderedAllSections()) return;
         Path to = snapshot;
         snapshot = null;
         var main = mc.getMainRenderTarget();
@@ -1055,20 +1129,20 @@ final class Stage implements Game {
     public Shown picture(Path small, Path from, int x, int y, int w, int h) {
         double scale = mc.getWindow().getGuiScale();
         Gallery.Seen s = gallery.get(small, from, (int) (w * scale), (int) (h * scale));
-        if (s == null || screen == null) return Shown.SOON;
+        if (s == null || board == null) return Shown.SOON;
         if (s.id() == null) return Shown.NEVER;
         double by = Math.min((double) w / s.width(), (double) h / s.height());
         int pw = (int) Math.round(s.width() * by), ph = (int) Math.round(s.height() * by), px = x + (w - pw) / 2, py = y + (h - ph) / 2;
         if (s.clear()) for (int cy = 0; cy < ph; cy += TILE) for (int cx = 0; cx < pw; cx += TILE) {
-            screen.fill(px + cx, py + cy, px + Math.min(pw, cx + TILE), py + Math.min(ph, cy + TILE), (cx + cy) / TILE % 2 == 0 ? 0xFFB9B9B9 : 0xFF8E8E8E);
+            board.fill(px + cx, py + cy, px + Math.min(pw, cx + TILE), py + Math.min(ph, cy + TILE), (cx + cy) / TILE % 2 == 0 ? 0xFFB9B9B9 : 0xFF8E8E8E);
         }
-        screen.picture(s.id(), px, py, pw, ph, 1);
+        board.picture(s.id(), px, py, pw, ph, 1);
         return Shown.YES;
     }
 
     @Override
     public Shown card(Path image, String title, boolean light, int x, int y, int w, int h) {
-        return screen == null ? Shown.SOON : screen.card(gallery, image, title, light, x, y, w, h);
+        return board == null ? Shown.SOON : board.card(gallery, image, title, light, x, y, w, h);
     }
 
     // Skins et règles du monde

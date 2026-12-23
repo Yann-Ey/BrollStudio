@@ -1,10 +1,34 @@
 package io.github.yanney.photostudio.model;
 
+import java.text.Normalizer;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
-/** Raccourcit des noms pour les petits boutons. */
+/** Raccourcit et compare des noms. */
 public final class Names {
     private Names() {}
+
+    /** Sans accents ni majuscules : « Évoli » se trouve en tapant « evoli ». */
+    public static String plain(String s) {
+        return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).replace('_', ' ');
+    }
+
+    /** Vrai si ce nom est écrit en entier dans cette phrase : « Mew » n'est pas dans « Shiny Mewtwo ». */
+    public static boolean holds(String phrase, String name) {
+        String wanted = plain(name).strip();
+        return !wanted.isEmpty() && (" " + plain(phrase).strip() + " ").contains(" " + wanted + " ");
+    }
+
+    /** Ce que désigne le plus long de ces noms écrits en entier dans la phrase, vide s'il n'y en a aucun. @param known les noms passés par {@link #plain} */
+    public static String within(String phrase, Map<String, String> known) {
+        String[] words = plain(phrase).strip().split(" +");
+        for (int many = words.length; many > 0; many--) for (int from = 0; from + many <= words.length; from++) {
+            String found = known.get(String.join(" ", List.of(words).subList(from, from + many)));
+            if (found != null) return found;
+        }
+        return "";
+    }
 
     /** Enlève les premiers et les derniers mots que tous les noms partagent. */
     public static String bare(String name, List<String> all) {
