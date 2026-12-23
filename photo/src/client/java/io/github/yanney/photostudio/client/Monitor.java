@@ -117,15 +117,28 @@ final class Monitor {
         else f.left = AGAIN - 1;
     }
 
+    private static int size(int[] free) {
+        return Math.min(WIDE, (free[1] - free[0]) / 3);
+    }
+
+    /** La place que prend la vue du coin, 0 s'il n'y en a pas. @param free les bords de la vue */
+    int wide(int[] free) {
+        return shot(studio.settings.monitor) == null ? 0 : size(free) + 8;
+    }
+
+    int tall(int[] free) {
+        return shot(studio.settings.monitor) == null ? 0 : (int) Math.round(size(free) / studio.settings.aspect()) + 22;
+    }
+
     /** La vue du coin, avec de quoi passer à la précédente et à la suivante. */
-    void show(Canvas c, GuiGraphics g, int from, int to, int bottom, int mx, int my) {
+    void show(Canvas c, GuiGraphics g, int[] free, int bottom, int mx, int my) {
         int n = studio.settings.monitor;
         Feed f = shot(n) == null ? null : feeds.get(n);
         w = h = 0;
         if (f == null || !f.snap.taken()) return;
-        w = Math.min(WIDE, (to - from) / 3);
+        w = size(free);
         h = (int) Math.round(w / studio.settings.aspect());
-        x = to - w - 4;
+        x = free[1] - w - 4;
         y = bottom - h - 4;
         boolean hover = over(mx, my), arrows = studio.scene.shots.size() > 1;
         int accent = 0xFF000000 | studio.settings.accent;
@@ -137,7 +150,7 @@ final class Monitor {
             Fair.centered(c, ">", x + w - ARROW / 2, y - 10, hover && mx >= x + w - ARROW && my < y ? accent : 0xFFE9E4F0);
         }
         g.flush();
-        f.snap.image(g, x, y, w, h);
+        f.snap.image(g, x, y, w, h, false);
     }
 
     /** Un écran posé dans le monde : un bloc de haut, à la forme de la photo. */

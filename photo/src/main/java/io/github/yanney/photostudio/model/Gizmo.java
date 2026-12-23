@@ -18,7 +18,7 @@ public final class Gizmo {
 
     public final Tool tool;
     private final Lens lens;
-    private final int width, height;
+    private final Pane pane;
     private final Vector3f center;
     private final Vector3f[] axes;
     private final Vector2f middle;
@@ -26,16 +26,15 @@ public final class Gizmo {
     private final float reach;
 
     /** @param center depuis l'œil, @param axes trois directions de longueur 1 ; {@code null} pour un axe sans poignée */
-    public Gizmo(Lens lens, int width, int height, Tool tool, Vector3f center, Vector3f... axes) {
+    public Gizmo(Lens lens, Pane pane, Tool tool, Vector3f center, Vector3f... axes) {
         this.lens = lens;
-        this.width = width;
-        this.height = height;
+        this.pane = pane;
         this.tool = tool;
         this.center = new Vector3f(center);
         this.axes = axes;
         Vector3f s = lens.screen(center);
-        middle = s == null ? null : new Vector2f(s.x * width, s.y * height);
-        reach = s == null ? 1 : LONG * s.z * 2 / (height * Math.abs(lens.projection.m11()));
+        middle = pixel(center);
+        reach = s == null ? 1 : (float) (LONG * s.z * 2 / (pane.tall() * Math.abs(lens.projection.m11())));
     }
 
     public static double snap(double value, double step) {
@@ -44,7 +43,7 @@ public final class Gizmo {
 
     private Vector2f pixel(Vector3f at) {
         Vector3f s = lens.screen(at);
-        return s == null ? null : new Vector2f(s.x * width, s.y * height);
+        return s == null ? null : new Vector2f(pane.x(s.x), pane.y(s.y));
     }
 
     private Vector3f along(int axis, float far) {
@@ -130,7 +129,7 @@ public final class Gizmo {
     }
 
     private Vector3f ray(double x, double y) {
-        return lens.ray(x / width, y / height);
+        return lens.ray(pane.u(x), pane.v(y));
     }
 
     /** Une poignée tenue à la souris. */

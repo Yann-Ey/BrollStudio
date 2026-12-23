@@ -6,6 +6,7 @@ import com.google.gson.reflect.TypeToken;
 import io.github.yanney.photostudio.film.Inside;
 import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.model.Album;
+import io.github.yanney.photostudio.model.Compare;
 import io.github.yanney.photostudio.model.Crowd;
 import io.github.yanney.photostudio.model.Chain;
 import io.github.yanney.photostudio.model.Figure;
@@ -68,6 +69,9 @@ public final class Studio {
     private String linked = "";
     /** Message en bas de l'écran. */
     public String notice = "";
+    /** Les images mises côte à côte pour choisir, et vrai quand elles viennent d'être prises et attendent d'être montrées. */
+    public final Compare compare = new Compare();
+    public boolean compared;
     /** La scène retrouvée après un arrêt du jeu, tant que le joueur n'a pas dit quoi en faire. Vide : aucune. */
     public String found = "";
     /** Ce qui est déjà à l'abri, et depuis quand. */
@@ -844,7 +848,7 @@ public final class Studio {
     /** Les rendus cochés qui existent encore : un shader peut avoir été supprimé. Sans rien de coché, celui de l'écran. */
     public List<String> looks() {
         List<String> packs = game.shaders(), kept = new ArrayList<>();
-        String screen = packs.contains(game.shader()) ? game.shader() : PhotoSettings.PLAIN;
+        String screen = screen();
         for (String look : settings.looks) {
             String pack = look.equals(PhotoSettings.SCREEN) ? screen : look;
             if (!kept.contains(pack) && (pack.equals(PhotoSettings.PLAIN) || packs.contains(pack))) kept.add(pack);
@@ -852,6 +856,11 @@ public final class Studio {
         // Un shader met une demi-minute à démarrer : celui de l'écran passe en dernier, il n'est pas relancé après.
         if (kept.remove(screen) || kept.isEmpty()) kept.add(screen);
         return kept;
+    }
+
+    /** Le rendu qu'on voit en montant la scène. */
+    private String screen() {
+        return game.shaders().contains(game.shader()) ? game.shader() : PhotoSettings.PLAIN;
     }
 
     public List<Shoot> plan() {
@@ -870,7 +879,7 @@ public final class Studio {
         spareNow();
         String name = Album.folder(LocalDateTime.now(), name(f));
         List<Shoot> plan = Shoot.clip(settings, scene, looks(), name);
-        if (!plan.isEmpty()) game.shoot(plan, clips());
+        if (!plan.isEmpty()) game.shoot(plan, clips(), settings);
     }
 
     public Path benches() {
@@ -896,6 +905,30 @@ public final class Studio {
         spareNow();
         // La scène à côté des images : on peut refaire la photo plus tard, au pixel près.
         write(to.resolve(Album.SCENE), scene.toJson());
-        game.shoot(plan, to);
+        game.shoot(plan, to, settings);
+    }
+
+    /** Prend une petite image de chaque version de la scène, pour les montrer côte à côte. */
+    public void compareVersions() {
+        if (scene.versions() < 2 || game.shooting() != null) return;
+        spareNow();
+        PhotoSettings draft = settings.draft();
+        List<Shoot> plan = Shoot.plan(draft, scene, List.of(screen()), this::name);
+        if (plan.size() > Compare.MOST) plan = plan.subList(0, Compare.MOST);
+        Path to = folder.resolve("apercus").resolve("versions");
+        try (Stream<Path> old = Files.exists(to) ? Files.list(to) : Stream.empty()) {
+            for (Path file : old.filter(f -> f.toString().endsWith(".png")).toList()) Files.delete(file);
+        } catch (IOException e) {
+            System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Anciennes images non effacées", e);
+        }
+        compare.cards.clear();
+        for (Shoot s : plan) compare.cards.add(new Compare.Card(to.resolve(s.file() + ".png"), s.batch().version(), null));
+        game.shoot(plan, to, draft);
+    }
+
+    /** Les petites images des versions sont prises, ou n'ont pas pu l'être. */
+    public void compared(boolean done) {
+        if (done) compared = true;
+        else compare.forgetVersions();
     }
 }

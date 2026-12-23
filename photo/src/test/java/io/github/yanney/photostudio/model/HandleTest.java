@@ -22,7 +22,7 @@ class HandleTest {
     }
 
     private static Gizmo gizmo(Gizmo.Tool tool) {
-        return new Gizmo(lens(), W, H, tool, new Vector3f(.5f, -2, -5), new Vector3f(1, 0, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, 1));
+        return new Gizmo(lens(), Pane.whole(W, H, 1), tool, new Vector3f(.5f, -2, -5), new Vector3f(1, 0, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, 1));
     }
 
     private static double[] pixel(Vector3f at) {
@@ -68,7 +68,7 @@ class HandleTest {
     void aRingSeenFromTheSideStillTurns() {
         Lens flat = new Lens();
         flat.set(new Matrix4f(), new Matrix4f().perspective((float) Math.toRadians(50), W / (float) H, .05f, 200));
-        Gizmo g = new Gizmo(flat, W, H, Gizmo.Tool.TURN, new Vector3f(0, 0, -5), new Vector3f(1, 0, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, 1));
+        Gizmo g = new Gizmo(flat, Pane.whole(W, H, 1), Gizmo.Tool.TURN, new Vector3f(0, 0, -5), new Vector3f(1, 0, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, 1));
         double turned = g.pull(1, W / 2., H / 2.).to(W / 2. + 42, H / 2.);
         assertEquals(1, turned, .15);
     }

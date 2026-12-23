@@ -8,6 +8,7 @@ import io.github.yanney.photostudio.math.Vec;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Shoot;
 import io.github.yanney.photostudio.model.Shortcut;
 import io.github.yanney.photostudio.model.Stance;
@@ -91,7 +92,7 @@ class EditorWalkTest {
 
     private final Set<String> untranslated = new TreeSet<>();
 
-    private Game game(Random r) throws IOException {
+    private Game game(Random r, Studio[] studio) throws IOException {
         Map<String, String> words = new Gson().fromJson(Files.readString(Path.of("src/client/resources/assets/photostudio/lang/fr_fr.json")), new TypeToken<Map<String, String>>() {}.getType());
         return (Game) Proxy.newProxyInstance(Game.class.getClassLoader(), new Class<?>[] {Game.class}, (proxy, method, args) -> switch (method.getName()) {
             case "text" -> {
@@ -150,10 +151,12 @@ class EditorWalkTest {
                 Path to = Files.createDirectories((Path) args[1]);
                 int way = r.nextInt(3);
                 for (Shoot s : list.subList(0, Math.min(3, list.size()))) if (way < 2) Files.writeString(to.resolve(s.file() + (way == 0 ? ".png" : "_calques.psd")), "");
+                // Des photos d'essai : elles sont prises, ou le joueur les a arrêtées.
+                if (((PhotoSettings) args[2]).isDraft()) studio[0].compared(way == 0);
                 yield null;
             }
             case "shooting" -> r.nextInt(50) == 0 ? new int[] {1, 2} : null;
-            case "picture" -> Game.Shown.values()[r.nextInt(3)];
+            case "picture", "card" -> Game.Shown.values()[r.nextInt(3)];
             case "fetchSkin" -> {
                 @SuppressWarnings("unchecked") Consumer<String> done = (Consumer<String>) args[1];
                 if (r.nextBoolean()) done.accept("recu.png");
@@ -183,7 +186,8 @@ class EditorWalkTest {
     void nothingStopsTheStudio(long seed) throws IOException {
         Random r = new Random(seed);
         Blank board = new Blank();
-        Studio studio = new Studio(game(r), folder);
+        Studio[] made = new Studio[1];
+        Studio studio = made[0] = new Studio(game(r, made), folder);
         studio.recover();
         studio.opened();
         Editor editor = new Editor(studio);
@@ -213,14 +217,14 @@ class EditorWalkTest {
                     case 9 -> editor.paste(List.of("Salamèche %s", "", "1e99", "NaN", "https://exemple.fr/skin.png", "{}").get(r.nextInt(6)));
                     default -> {
                         last = "clic " + at[0] + "," + at[1];
-                        editor.draw(board, at[0], at[1]);
+                        editor.draw(board, editor.pane(w, h, 0, 0), at[0], at[1]);
                         boolean taken = editor.press(at[0], at[1], r.nextInt(5) == 0 ? 1 : 0, w, h);
                         if (!taken && !studio.scene.figures.isEmpty()) studio.select(studio.scene.figures.get(r.nextInt(studio.scene.figures.size())).id);
-                        for (int k = r.nextInt(3); k >= 0; k--) editor.draw(board, at[0] + r.nextInt(40) - 20, at[1] + r.nextInt(10) - 5);
+                        for (int k = r.nextInt(3); k >= 0; k--) editor.draw(board, editor.pane(w, h, 0, 0), at[0] + r.nextInt(40) - 20, at[1] + r.nextInt(10) - 5);
                         editor.release();
                     }
                 }
-                editor.draw(board, at[0], at[1]);
+                editor.draw(board, editor.pane(w, h, 0, 0), at[0], at[1]);
             } catch (RuntimeException e) {
                 throw new AssertionError("graine " + seed + ", geste " + i + ", " + last + ", fenêtre " + editor.window(), e);
             }

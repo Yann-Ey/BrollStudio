@@ -22,6 +22,8 @@ public final class PhotoSettings {
     public static final String SCREEN = "*";
     public static final int PICK = 0xFFE27A, OTHERS = 0xFFF6E0, ACCENT = 0xF2B33D;
     public static final int MOST_ZOOM = 6;
+    /** Le grand côté d'une photo d'essai. */
+    private static final int DRAFT = 1280;
 
     public int size;
     public boolean whole = true, empty = true, group = true, each = true, depth, skyless, shadow;
@@ -44,6 +46,10 @@ public final class PhotoSettings {
     public float fitMargin = .08f;
     /** Montrer la vue à la taille d'une miniature YouTube. */
     public boolean thumb;
+    /** Comparer les miniatures sur le fond clair de YouTube, au lieu du sombre. */
+    public boolean lightPage;
+    /** Montrer la photo entière à côté du menu, au lieu de la laisser passer dessous. */
+    public boolean beside = true;
     /** La vue gardée montrée dans un coin : 0 aucune, 1 la première. */
     public int monitor;
     /** Dessiner les vues gardées dans le monde, même hors de l'onglet des vues. */
@@ -99,6 +105,26 @@ public final class PhotoSettings {
     public boolean snap;
     public float snapMove = .25f, snapTurn = 15, snapSize = .1f;
 
+    /** La taille d'une photo d'essai, à la place de {@link #size}. */
+    private transient int[] draft;
+
+    /** De quoi prendre vite une seule petite image de chaque version, avec le rendu de l'écran. */
+    public PhotoSettings draft() {
+        PhotoSettings d = new PhotoSettings();
+        int most = Math.max(width(), height());
+        d.draft = new int[] {width() * DRAFT / most, height() * DRAFT / most};
+        d.empty = d.group = d.each = d.psd = false;
+        d.versions = true;
+        d.smooth = smooth;
+        d.settle = settle;
+        return d;
+    }
+
+    /** Vrai pour une photo d'essai, qui n'a pas sa place dans l'album. */
+    public boolean isDraft() {
+        return draft != null;
+    }
+
     public int key(Shortcut s) {
         return keys.getOrDefault(s, s.usual);
     }
@@ -117,11 +143,11 @@ public final class PhotoSettings {
     }
 
     public int width() {
-        return SIZES[Math.floorMod(size, SIZES.length)][0];
+        return draft != null ? draft[0] : SIZES[Math.floorMod(size, SIZES.length)][0];
     }
 
     public int height() {
-        return SIZES[Math.floorMod(size, SIZES.length)][1];
+        return draft != null ? draft[1] : SIZES[Math.floorMod(size, SIZES.length)][1];
     }
 
     public double aspect() {

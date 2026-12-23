@@ -62,7 +62,8 @@ final class Shooting {
     /** Le fichier Photoshop en préparation, et combien sont déjà écrits. Ne servent que dans le fil d'écriture. */
     private Sheet sheet;
     private int sheets;
-    private final boolean png, psd;
+    /** La taille et la qualité voulues. */
+    private final PhotoSettings how;
     /** Le décor sans personne, pour en déduire leur ombre. Ne sert que dans le fil d'écriture. */
     private int[] bare;
     private int at = -1, done, wait, waited, factor = 1, maskFactor = 1;
@@ -73,13 +74,12 @@ final class Shooting {
     /** Le décor seul, vu par le shader : ce qui est devant un personnage le cache aussi dans son détourage. */
     private RenderTarget decor;
 
-    Shooting(Stage stage, List<Shoot> wanted, Path folder) {
+    Shooting(Stage stage, List<Shoot> wanted, Path folder, PhotoSettings how) {
         this.stage = stage;
         this.folder = folder;
+        this.how = how;
         total = wanted.size();
-        png = stage.studio.settings.png;
-        psd = stage.studio.settings.psd;
-        cover = Shoot.cover(wanted);
+        cover = how.isDraft() ? null : Shoot.cover(wanted);
         for (Shoot s : wanted) {
             boolean first = list.stream().noneMatch(o -> same(o, s));
             if (first && s.kind() != Shoot.Kind.EMPTY && wanted.stream().anyMatch(o -> same(o, s) && (cutOut(o) && !plain(o) || o.kind() == Shoot.Kind.SHADOW))) {
@@ -166,14 +166,13 @@ final class Shooting {
                 end(null);
                 return;
             }
-            PhotoSettings o = stage.studio.settings;
-            int most = GL11C.glGetInteger(GL11C.GL_MAX_TEXTURE_SIZE), side = Math.max(o.width(), o.height());
-            maskFactor = o.smooth && side * 2 <= most ? 2 : 1;
+            int most = GL11C.glGetInteger(GL11C.GL_MAX_TEXTURE_SIZE), side = Math.max(how.width(), how.height());
+            maskFactor = how.smooth && side * 2 <= most ? 2 : 1;
             // Un shader lisse déjà ses bords, et le double de 4K ne tiendrait pas dans la carte graphique.
             factor = plain(s) ? maskFactor : 1;
-            size(o.width() * factor, o.height() * factor);
+            size(how.width() * factor, how.height() * factor);
             // Certains mods ne voient la nouvelle taille qu'au deuxième appel.
-            size(o.width() * factor, o.height() * factor);
+            size(how.width() * factor, how.height() * factor);
         }
         PhotoScene scene = stage.studio.scene;
         boolean other = s.batch().version() >= 0 && s.batch().version() != scene.variant;
@@ -184,9 +183,9 @@ final class Shooting {
             scene.sunTied = true;
             scene.sunAt = s.batch().light().at;
         }
-        wait = plain(s) ? 3 : stage.studio.settings.settle + (look ? 20 : 0);
+        wait = plain(s) ? 3 : how.settle + (look ? 20 : 0);
         if (s.kind() == Shoot.Kind.CLIP) {
-            Shoot.advance(original, scene, stage.studio.settings, s.frame());
+            Shoot.advance(original, scene, how, s.frame());
             // D'une image à la suivante presque rien ne change : le shader n'a que son lissage à refaire.
             if (s.frame() > 0) wait = plain(s) ? 0 : 2;
         }
@@ -303,8 +302,8 @@ final class Shooting {
                     empty.incrementAndGet();
                     return;
                 }
-                if (png && !ImageIO.write(made, "png", folder.resolve(s.file() + ".png").toFile())) throw new IOException("Format PNG absent");
-                if (psd) layer(s, made);
+                if (how.png && !ImageIO.write(made, "png", folder.resolve(s.file() + ".png").toFile())) throw new IOException("Format PNG absent");
+                if (how.psd) layer(s, made);
                 if (s.equals(cover)) Album.keep(Album.reduce(made, Album.WIDE, Album.TALL), stage.studio.small("photos", folder.getFileName().toString()));
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 System.getLogger("photostudio").log(System.Logger.Level.ERROR, "Image non enregistrée : " + s.file(), e);
@@ -337,7 +336,7 @@ final class Shooting {
             clip.close();
             clip = null;
         }
-        if (clip == null) clip = new Clip(folder, s.file(), image.getWidth(), image.getHeight(), stage.studio.settings.clipRate, stage.studio.folder);
+        if (clip == null) clip = new Clip(folder, s.file(), image.getWidth(), image.getHeight(), how.clipRate, stage.studio.folder);
         clip.add(image);
     }
 
@@ -361,8 +360,8 @@ final class Shooting {
     private String report() {
         List<String> all = new ArrayList<>();
         int none = empty.get();
-        if (png) all.add(stage.text("photostudio.done.png", total - none));
-        if (psd) all.add(stage.text("photostudio.done.psd", sheets));
+        if (how.png) all.add(stage.text("photostudio.done.png", total - none));
+        if (how.psd) all.add(stage.text("photostudio.done.psd", sheets));
         if (none > 0) all.add(stage.text("photostudio.done.empty", none));
         return stage.text("photostudio.done", String.join(". ", all), folder.getFileName());
     }
@@ -397,7 +396,8 @@ final class Shooting {
                 }
             }
             String done = made != null ? made : report();
-            mc.execute(() -> stage.finished(notice != null ? notice : error != null ? error : done));
+            boolean fine = notice == null && error == null;
+            mc.execute(() -> stage.finished(notice != null ? notice : error != null ? error : how.isDraft() ? "" : done, how.isDraft(), fine));
         });
         writer.shutdown();
     }

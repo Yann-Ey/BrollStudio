@@ -233,6 +233,8 @@ final class Stage implements Game {
         cast.sync(s);
         mc.options.gamma().set(s.light < 0 ? oldLight : (double) s.light);
         sky(s.time(realTime), s.weather < 0 ? realRain * s.rain : s.weather > 0 ? s.rain : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
+        // Arrêté, le jeu ne referait pas la lumière du sol : elle resterait à l'heure de la version d'avant.
+        mc.gameRenderer.lightTexture().updateLightTexture = true;
         cracks(s.cracks);
         FarClouds.hide(s.ownClouds());
         sunTilt = Shaders.sunTilt();
@@ -927,8 +929,8 @@ final class Stage implements Game {
     }
 
     @Override
-    public void shoot(List<Shoot> list, Path folder) {
-        shooting = new Shooting(this, list, folder);
+    public void shoot(List<Shoot> list, Path folder, PhotoSettings how) {
+        shooting = new Shooting(this, list, folder, how);
     }
 
     @Override
@@ -945,10 +947,17 @@ final class Stage implements Game {
         if (shooting != null) shooting.stop();
     }
 
-    void finished(String notice) {
+    /** @param draft des photos d'essai, à montrer côte à côte @param fine tout s'est bien passé */
+    void finished(String notice, boolean draft, boolean fine) {
         shooting = null;
         studio.notice = notice;
-        studio.freshAlbum();
+        if (!draft) {
+            studio.freshAlbum();
+            return;
+        }
+        // Les mêmes noms que la fois d'avant, avec d'autres images dedans.
+        gallery.clear();
+        studio.compared(fine);
     }
 
     @Override
@@ -1008,6 +1017,11 @@ final class Stage implements Game {
         }
         screen.picture(s.id(), px, py, pw, ph, 1);
         return Shown.YES;
+    }
+
+    @Override
+    public Shown card(Path image, String title, boolean light, int x, int y, int w, int h) {
+        return screen == null ? Shown.SOON : screen.card(gallery, image, title, light, x, y, w, h);
     }
 
     // Skins et règles du monde

@@ -55,6 +55,15 @@ public final class Album {
             return images.isEmpty() ? null : images.getFirst();
         }
 
+        /** Les images entières d'une série : une par version, par vue ou par lumière. */
+        public List<Path> whole() {
+            for (String part : BEST) {
+                List<Path> all = images.stream().filter(i -> i.getFileName().toString().contains(part)).toList();
+                if (!all.isEmpty()) return part.equals("_4-") ? all.subList(0, 1) : all;
+            }
+            return images;
+        }
+
         /** Ce qu'on peut feuilleter : ses images, ou ses fichiers Photoshop quand il n'y a qu'eux. */
         public List<Path> pages() {
             return images.isEmpty() ? sheets : images;

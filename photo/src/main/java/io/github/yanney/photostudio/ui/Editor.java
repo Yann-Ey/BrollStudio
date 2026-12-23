@@ -3,8 +3,8 @@ package io.github.yanney.photostudio.ui;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.Figure;
-import io.github.yanney.photostudio.model.Framing;
 import io.github.yanney.photostudio.model.Gizmo;
+import io.github.yanney.photostudio.model.Pane;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Shortcut;
 
@@ -25,7 +25,7 @@ public final class Editor implements Rows.Host {
         }
     }
 
-    enum Window { NONE, ASK, FOUND, SETTINGS, VERSIONS, SERIES, PHOTO }
+    enum Window { NONE, ASK, FOUND, SETTINGS, VERSIONS, SERIES, PHOTO, COMPARE }
 
     /** Temps laissé pour lire un message, en millisecondes. */
     private static final long NOTICE = 7000;
@@ -165,6 +165,18 @@ public final class Editor implements Rows.Host {
         return panels ? height - BAR - 4 : height - 18;
     }
 
+    /** Vrai quand la photo se montre entière, réduite, à côté du menu. */
+    public boolean beside() {
+        return panels && studio.settings.beside;
+    }
+
+    /** Où se montre ce que voit la caméra. @param side la place gardée à droite pour les aperçus @param low la même, en bas */
+    public Pane pane(int width, int height, int side, int low) {
+        double aspect = studio.settings.aspect();
+        int[] free = free(width);
+        return beside() ? Pane.within(width, height, aspect, free[0], 4, free[1] - side, floor(height) - low) : Pane.whole(width, height, aspect);
+    }
+
     public boolean posing() {
         return tab == Tab.POSE && panels;
     }
@@ -213,6 +225,7 @@ public final class Editor implements Rows.Host {
             case LEVEL -> studio.scene.camera.roll = 0;
             case VERSION -> studio.version((studio.scene.variant + 1) % studio.scene.versions());
             case FRAME -> studio.frame(null, null);
+            case BESIDE -> o.beside = !o.beside;
         }
         studio.commit();
     }
@@ -284,6 +297,7 @@ public final class Editor implements Rows.Host {
     }
 
     void window(Window to) {
+        if (window == Window.COMPARE) studio.compare.forgetVersions();
         window = to;
         kit.shut();
         windows.opened();
@@ -381,12 +395,14 @@ public final class Editor implements Rows.Host {
 
     // Dessin
 
-    public void draw(Board c, int mx, int my) {
+    public void draw(Board c, Pane pane, int mx, int my) {
         kit.accent = 0xFF000000 | studio.settings.accent;
         kit.begin(c, mx, my);
         frame++;
+        if (studio.compared) window(Window.COMPARE);
+        studio.compared = false;
         int w = c.width(), h = c.height();
-        frame(c, w, h);
+        frame(c, pane, w, h);
         Window over = window();
         kit.asleep = over != Window.NONE;
         Figure before = studio.also.isEmpty() || studio.figure() == null ? null : studio.figure().snapshot();
@@ -421,26 +437,26 @@ public final class Editor implements Rows.Host {
     }
 
     /** Ce qui sort de la photo est assombri. */
-    private void frame(Canvas c, int w, int h) {
+    private void frame(Canvas c, Pane p, int w, int h) {
         PhotoSettings o = studio.settings;
-        int[] f = Framing.frame(w, h, o.aspect());
-        int shade = 0x99100D15, line = 0x66FFFFFF;
-        if (f[0] > 0) {
-            c.fill(0, 0, f[0], h, shade);
-            c.fill(f[0] + f[2], 0, w, h, shade);
+        int shade = 0x99100D15, line = 0x66FFFFFF, wide = p.right - p.left, tall = p.bottom - p.top;
+        // Réduite, la photo se montre déjà seule.
+        if (!beside() && p.left > 0) {
+            c.fill(0, 0, p.left, h, shade);
+            c.fill(p.right, 0, w, h, shade);
         }
-        if (f[1] > 0) {
-            c.fill(0, 0, w, f[1], shade);
-            c.fill(0, f[1] + f[3], w, h, shade);
+        if (!beside() && p.top > 0) {
+            c.fill(0, 0, w, p.top, shade);
+            c.fill(0, p.bottom, w, h, shade);
         }
-        if (!o.guide.isEmpty()) studio.game.guide(o.guide, f[0], f[1], f[2], f[3], o.guideStrength);
+        if (!o.guide.isEmpty()) studio.game.guide(o.guide, p.left, p.top, wide, tall, o.guideStrength);
         for (int i = 1; o.grid && i < 3; i++) {
-            c.fill(f[0] + f[2] * i / 3, f[1], f[0] + f[2] * i / 3 + 1, f[1] + f[3], line);
-            c.fill(f[0], f[1] + f[3] * i / 3, f[0] + f[2], f[1] + f[3] * i / 3 + 1, line);
+            c.fill(p.left + wide * i / 3, p.top, p.left + wide * i / 3 + 1, p.bottom, line);
+            c.fill(p.left, p.top + tall * i / 3, p.right, p.top + tall * i / 3 + 1, line);
         }
         if (!o.cross) return;
-        c.fill(f[0] + f[2] / 2, f[1], f[0] + f[2] / 2 + 1, f[1] + f[3], line);
-        c.fill(f[0], f[1] + f[3] / 2, f[0] + f[2], f[1] + f[3] / 2 + 1, line);
+        c.fill(p.left + wide / 2, p.top, p.left + wide / 2 + 1, p.bottom, line);
+        c.fill(p.left, p.top + tall / 2, p.right, p.top + tall / 2 + 1, line);
     }
 
     /** Le panneau de gauche : ses onglets, puis leurs rubriques. */
@@ -550,6 +566,7 @@ public final class Editor implements Rows.Host {
         if (tool(Sign.AXES, t("gizmo"), o.gizmo, true)) o.gizmo = !o.gizmo;
         if (tool(Sign.CAMERA, t("cameras"), o.cameras, true)) o.cameras = !o.cameras;
         if (tool(Sign.FRAME, t("key.frame"), false, !studio.subject().isEmpty())) studio.frame(null, null);
+        if (tool(Sign.BESIDE, t("key.beside"), o.beside, true)) o.beside = !o.beside;
         split(y);
         Sign[] signs = {Sign.MOVE, Sign.TURN, Sign.SIZE};
         for (Gizmo.Tool t : Gizmo.Tool.values()) if (tool(signs[t.ordinal()], t("tool." + t.name().toLowerCase(Locale.ROOT)), tool() == t, true)) tool(t);

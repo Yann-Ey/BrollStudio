@@ -102,6 +102,7 @@ Les personnages, les scènes et les photos, chacun avec son image.
 
 - **Scènes** : un clic en remonte une, avec son cadrage et sa lumière. **Reprendre ce moment** transforme les joueurs, Pokémon et mobs autour de la caméra en scène, en pleine partie ou dans un replay Flashback en pause.
 - **Photos** : toutes celles déjà prises, la dernière en premier. Un clic en ouvre une en grand, avec chacune de ses images. **Reprendre la scène** la remonte telle qu'elle était au moment de la photo, pour changer un détail et la refaire ; **La remonter ici** la pose devant vous, ailleurs dans le monde. **Ouvrir dans Photoshop** ouvre son fichier `.psd`.
+- **Comparer** : jusqu'à six images côte à côte, à la taille exacte où YouTube les montre, sur l'accueil et dans les suggestions, avec la durée dans le coin, le titre de la vidéo et le fond clair ou sombre du site. Dans l'album, le petit carré en haut d'une photo la met dans la comparaison.
 - **Rien à enregistrer** : la scène en cours est gardée toute seule, toutes les dix secondes et avant chaque photo. Si le jeu se ferme d'un coup, le studio propose de la remonter à la prochaine ouverture. En attendant votre réponse, elle est rangée avec les scènes gardées.
 
 ### Monde
@@ -114,6 +115,7 @@ Les personnages, les scènes et les photos, chacun avec son image.
 
 ### Caméra
 
+- **Toute la photo à côté du menu** (touche **U**, ou le bouton en bas) : la photo se montre entière entre les panneaux, exactement comme elle sortira. Tout s'y attrape à la souris comme avant. **Tab** cache le menu et la rend à toute la fenêtre.
 - **Cadrer** (touche **F**) : la caméra se place pour que les personnages choisis remplissent la photo, de face, de profil, de dos ou de trois quarts, d'en bas ou d'en haut. Sa place (gauche, milieu, droite) et la marge autour se règlent, et un bouton revient à la vue d'avant.
 - **Vues gardées** sur les touches 1 à 9, angle de vue, règle des tiers, aperçu à la taille où YouTube affichera la miniature. Un moniteur montre une autre vue dans un coin, et un écran posé dans le monde peut en montrer une, jusque dans la photo.
 - **Photo** : jusqu'en 4K. **Série de photos** en prend une par vue, version, heure, lumière et rendu cochés, avec l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, son **ombre au sol** sur fond transparent, la profondeur ou l'image sans ciel. Une image vide n'est pas gardée : personnage hors du cadre, ou ombre cachée par l'herbe. Sans personnage, la photo est celle du ciel ou du décor. Le rendu est celui de l'écran, shader compris ; on peut en cocher d'autres, avec ou sans shader. Le dossier porte la date et le nom de la scène ; la **dernière photo** reste affichée en bas de l'onglet.
@@ -124,6 +126,8 @@ Les personnages, les scènes et les photos, chacun avec son image.
 ### Versions
 
 **+** en haut à droite copie la scène dans une version B, avec ses propres réglages. Le cadrage reste le même d'une version à l'autre, pour les comparer ; décocher **Le cadrage** dans la fenêtre des versions donne le sien à chacune.
+
+**Comparer les versions**, dans la même fenêtre, les photographie en petit et les met côte à côte à la taille de YouTube. **Garder celle-ci** ouvre la version choisie.
 
 ### Éclairer dans Blockbench
 
