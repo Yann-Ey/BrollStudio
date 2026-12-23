@@ -657,6 +657,18 @@ final class Stage implements Game {
         return known == null ? value : known;
     }
 
+    // Attaques
+
+    @Override
+    public Attack attack(Figure f) {
+        return null;
+    }
+
+    @Override
+    public float strongest(Figure attack) {
+        return 1;
+    }
+
     @Override
     public boolean opens(Figure f) {
         return f.role.startsWith(Figure.BLOCK) && Props.opens(Props.block(f.subject().trim()));

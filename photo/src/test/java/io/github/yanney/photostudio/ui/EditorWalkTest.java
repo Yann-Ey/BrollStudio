@@ -120,6 +120,9 @@ class EditorWalkTest {
                 yield new ArrayList<>(List.of(f, new Figure()));
             }
             case "aimed" -> r.nextBoolean() ? new int[] {r.nextInt(9), 64, r.nextInt(9)} : null;
+            // Une attaque d'un mod qui n'est plus là reste dans la scène, sans rien montrer.
+            case "attack" -> r.nextInt(4) == 0 ? null : new Game.Attack(3.5f, r.nextBoolean(), r.nextBoolean(), r.nextBoolean());
+            case "strongest" -> 1.25f;
             case "between" -> {
                 ((Runnable) args[0]).run();
                 yield null;

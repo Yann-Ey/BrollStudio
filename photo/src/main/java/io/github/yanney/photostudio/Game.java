@@ -71,6 +71,15 @@ public interface Game {
     /** Le nom affiché d'un de ces réglages. */
     String gearValue(String name, String value);
 
+    /** Ce qu'il faut savoir d'une attaque. @param length en secondes, @param aims vrai si elle vise quelqu'un, @param hits vrai si la cible reçoit quelque chose, @param acts vrai si quelqu'un joue une animation */
+    record Attack(float length, boolean aims, boolean hits, boolean acts) {}
+
+    /** @return {@code null} si cette attaque n'existe pas dans le jeu */
+    Attack attack(Figure f);
+
+    /** L'instant d'une attaque où il y a le plus à voir. À n'utiliser que dans {@link #between}. */
+    float strongest(Figure attack);
+
     /** Vrai pour ce qui a un couvercle ou un faisceau à ouvrir. */
     boolean opens(Figure f);
 

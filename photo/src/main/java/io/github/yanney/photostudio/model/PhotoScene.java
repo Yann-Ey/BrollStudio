@@ -10,7 +10,9 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Tout ce qu'il faut pour refaire une photo : les personnages, les caméras, l'heure et la météo. */
 public final class PhotoScene {
@@ -163,7 +165,9 @@ public final class PhotoScene {
             f.count = Math.clamp(f.count, 1, Figure.MOST);
             f.cracks = Math.clamp(f.cracks, 0, 10);
             f.gear = whole(f.gear);
+            if (!(f.reach > 0)) f.reach = 6;
         }
+        unlink();
         if (variants == null) variants = new ArrayList<>();
         variants.removeIf(java.util.Objects::isNull);
         variant = variants.isEmpty() ? 0 : Math.clamp(variant, 0, variants.size() - 1);
@@ -245,6 +249,8 @@ public final class PhotoScene {
                 throw new IllegalStateException(e);
             }
         }
+        // Les personnages ont pu changer de place d'une version à l'autre : leurs attaques aussi, déjà.
+        ties.clear();
     }
 
     public Figure add(Figure f) {
@@ -269,6 +275,94 @@ public final class PhotoScene {
         c.x += side.x() * 1.2;
         c.z += side.z() * 1.2;
         return add(c);
+    }
+
+    /** Copie plusieurs personnages d'un coup : la copie d'une attaque part de la copie de son lanceur. */
+    public List<Figure> copy(List<Figure> all) {
+        Map<Integer, Integer> ids = new HashMap<>();
+        List<Figure> made = new ArrayList<>();
+        for (Figure f : all) {
+            Figure c = copy(f);
+            ids.put(f.id, c.id);
+            made.add(c);
+        }
+        for (Figure c : made) {
+            c.from = ids.getOrDefault(c.from, c.from);
+            c.to = ids.getOrDefault(c.to, c.to);
+        }
+        return made;
+    }
+
+    /** Ajoute des personnages venus d'ailleurs. Leurs numéros changent, et leurs attaques les suivent. */
+    public List<Figure> join(List<Figure> all) {
+        Map<Integer, Integer> ids = new HashMap<>();
+        for (Figure f : all) {
+            int old = f.id;
+            ids.put(old, add(f).id);
+        }
+        for (Figure f : all) {
+            // Resté là-bas, le lanceur n'a pas de remplaçant ici.
+            f.from = ids.getOrDefault(f.from, 0);
+            if (f.to != Figure.SPOT) f.to = ids.getOrDefault(f.to, 0);
+        }
+        return List.copyOf(all);
+    }
+
+    /** Une attaque reste là où elle est quand son lanceur ou sa cible s'en va. */
+    public void unlink() {
+        for (Figure f : figures) {
+            if (f.from != 0 && find(f.from) == null) f.from = 0;
+            if (f.to != 0 && f.to != Figure.SPOT && find(f.to) == null) f.to = 0;
+        }
+    }
+
+    // Attaques
+
+    /** Celui qu'une attaque suit : son lanceur, sinon sa cible. Un simple coup suit d'abord celui qui le reçoit. */
+    public Figure anchor(Figure attack) {
+        Figure from = attack.from > 0 ? find(attack.from) : null, to = attack.to > 0 ? find(attack.to) : null;
+        return attack.isImpact() ? to != null ? to : from : from != null ? from : to;
+    }
+
+    /** Où étaient une attaque et celui qu'elle suit, la dernière fois. */
+    private record Tie(int who, double x, double y, double z, float yaw, double ax, double ay, double az, float turn) {
+        static Tie of(Figure who, Figure attack) {
+            return new Tie(who.id, who.x, who.y, who.z, who.yaw, attack.x, attack.y, attack.z, attack.yaw);
+        }
+
+        boolean stayed(Figure attack) {
+            return attack.x == ax && attack.y == ay && attack.z == az && attack.yaw == turn;
+        }
+    }
+
+    private transient Map<Integer, Tie> ties = new HashMap<>();
+
+    /**
+     * Une attaque suit celui qui la lance quand il bouge ou se tourne, peu importe comment on l'a déplacé. Si elle a bougé
+     * elle aussi, c'est qu'on vient de la placer : elle garde sa nouvelle place. À appeler à chaque image.
+     */
+    public void tether() {
+        for (Figure f : figures) {
+            if (!f.isAttack()) continue;
+            Figure who = anchor(f);
+            if (who == null) {
+                ties.remove(f.id);
+                continue;
+            }
+            Tie t = ties.get(f.id);
+            if (t != null && t.who == who.id && t.stayed(f)) {
+                Vec p = turned(new Vec(f.x - t.x, f.y - t.y, f.z - t.z), who.yaw - t.yaw);
+                // Rien n'a bougé : pas d'arrondi qui s'ajoute d'image en image.
+                if (who.x != t.x || who.y != t.y || who.z != t.z || who.yaw != t.yaw) {
+                    f.x = who.x + p.x();
+                    f.y = who.y + p.y();
+                    f.z = who.z + p.z();
+                    f.yaw += who.yaw - t.yaw;
+                }
+            }
+            ties.put(f.id, Tie.of(who, f));
+        }
+        ties.keySet().removeIf(id -> find(id) == null);
     }
 
     /** @return 0 pour un bloc intact */
@@ -316,7 +410,13 @@ public final class PhotoScene {
             f.y = p.y();
             f.z = p.z();
             f.yaw += (float) turn;
+            if (f.to != Figure.SPOT) continue;
+            Vec aim = turned(new Vec(f.aimX, f.aimY, f.aimZ).sub(from), turn).add(at);
+            f.aimX = aim.x();
+            f.aimY = aim.y();
+            f.aimZ = aim.z();
         }
+        ties.clear();
         List<Shot> all = new ArrayList<>(shots);
         all.add(camera);
         for (Shot s : all) {

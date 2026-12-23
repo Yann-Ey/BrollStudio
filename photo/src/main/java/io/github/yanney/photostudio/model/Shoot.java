@@ -69,7 +69,13 @@ public record Shoot(String look, Kind kind, Who who, Batch batch, String file, i
         for (String look : order) for (PhotoScene version : versions) for (Batch one : Batch.all(version, s.views, Batch.hours(s.hours), Batch.numbers(s.fovs, 5, 110), s.lights)) {
             Batch batch = version == scene ? one : one.of(version.variant, label(version));
             List<Who> cast = new ArrayList<>();
-            for (Figure f : version.figures) if (!f.hidden) cast.add(new Who(f.id, name.apply(f), new Vec(f.x, f.y, f.z).sub(batch.camera().position()).length()));
+            Set<Integer> attacks = new HashSet<>();
+            for (Figure f : version.figures) {
+                if (f.hidden) continue;
+                // Le calque d'une attaque passe devant les autres : ce que les personnages en cachent y est déjà enlevé.
+                cast.add(new Who(f.id, name.apply(f), f.isAttack() ? 0 : new Vec(f.x, f.y, f.z).sub(batch.camera().position()).length()));
+                if (f.isAttack()) attacks.add(f.id);
+            }
             String prefix = label(look) + batch.suffix();
             // Le décor avant les personnages : il sert à savoir ce qui passe devant eux.
             if (s.empty) all.add(new Shoot(look, Kind.EMPTY, Who.ALL, batch, prefix + "_2-decor"));
@@ -84,10 +90,12 @@ public record Shoot(String look, Kind kind, Who who, Batch batch, String file, i
                 int n = 0;
                 for (Who who : cast) all.add(new Shoot(look, Kind.ONE, who, batch, prefix + "_4-" + ++n + "-" + slug(who.name)));
             }
-            if (s.shadow && !cast.isEmpty()) all.add(new Shoot(look, Kind.SHADOW, Who.ALL, batch, prefix + "_6-ombre"));
-            if (s.shadow && s.each && cast.size() > 1 && cast.size() <= EACH) {
+            // Des flammes n'ont pas d'ombre.
+            List<Who> solid = cast.stream().filter(w -> !attacks.contains(w.id)).toList();
+            if (s.shadow && !solid.isEmpty()) all.add(new Shoot(look, Kind.SHADOW, Who.ALL, batch, prefix + "_6-ombre"));
+            if (s.shadow && s.each && solid.size() > 1 && solid.size() <= EACH) {
                 int n = 0;
-                for (Who who : cast) all.add(new Shoot(look, Kind.SHADOW, who, batch, prefix + "_6-ombre-" + ++n + "-" + slug(who.name)));
+                for (Who who : solid) all.add(new Shoot(look, Kind.SHADOW, who, batch, prefix + "_6-ombre-" + ++n + "-" + slug(who.name)));
             }
         }
         return all;
@@ -127,7 +135,7 @@ public record Shoot(String look, Kind kind, Who who, Batch batch, String file, i
         for (int i = 0; i < from.figures.size(); i++) {
             Figure a = from.figures.get(i), b = to.figures.get(i);
             b.alive = false;
-            b.moment = a.action.isEmpty() ? a.moment + time : time;
+            b.moment = a.action.isEmpty() && !a.isAttack() ? a.moment + time : time;
             if (s.clipTurn) b.yaw = a.yaw + 360 * time / s.clip;
         }
     }
