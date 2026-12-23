@@ -263,8 +263,17 @@ public final class FacePaint {
         if (!f.clean) return;
         for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
             int i = y / d * SIDE + x / d;
-            if (t.eyes[i] && !f.eyes.isEmpty() || t.mouth[i] && !f.mouth.isEmpty()) dot(x, y, t.clean[i]);
+            if (gone(x, y)) dot(x, y, t.clean[i]);
+            // Vu de côté, l'ancien trait dépasserait d'un cheveu : son contour est recouvert lui aussi, avec la couleur qu'il a déjà.
+            else if (gone(x - 1, y) || gone(x + 1, y) || gone(x, y - 1) || gone(x, y + 1)) dot(x, y, skin[i] | 0xFF000000);
         }
+    }
+
+    /** Vrai là où un trait du skin est remplacé. */
+    private boolean gone(int x, int y) {
+        if (x < 0 || y < 0 || x >= n || y >= n) return false;
+        int i = y / d * SIDE + x / d;
+        return t.eyes[i] && !f.eyes.isEmpty() || t.mouth[i] && !f.mouth.isEmpty();
     }
 
     /** L'ombre bleue de la peur, comme dans les mangas. */

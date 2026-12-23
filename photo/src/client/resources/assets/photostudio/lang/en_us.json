@@ -435,6 +435,7 @@
   "photostudio.part.effects": "Effects",
   "photostudio.part.copies": "Copies and crowd",
   "photostudio.part.keep": "Keep this one",
+  "photostudio.part.keep.attack": "Keep this attack",
   "photostudio.part.limb": "Picked limb",
   "photostudio.part.view": "Framing",
   "photostudio.chosen": "%s picked",

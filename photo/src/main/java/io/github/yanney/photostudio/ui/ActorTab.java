@@ -65,11 +65,11 @@ final class ActorTab {
         if (r.section(Sign.AXES, "part.place", true, null)) place(r, f);
         if (r.section(Sign.WHEEL, "part.effects", false, null)) effects(r, f);
         if (r.section(Sign.TWO, "part.copies", false, null)) copies(r);
-        keep(r);
+        keep(r, "part.keep");
     }
 
-    private void keep(Rows r) {
-        if (r.section(Sign.DISK, "part.keep", false, null)) {
+    private void keep(Rows r, String title) {
+        if (r.section(Sign.DISK, title, false, null)) {
             castName = r.field("cast", null, castName, e.t("name"));
             if (r.button(Sign.DISK, e.t("cast.save"), !castName.isBlank())) studio.saveCast(castName);
         }
@@ -130,7 +130,7 @@ final class ActorTab {
             f.hidden = r.check(e.t("hidden"), f.hidden);
             if (r.button(Sign.TWO, e.t("copy.one"))) studio.duplicate();
         }
-        keep(r);
+        keep(r, "part.keep.attack");
     }
 
     /** Le choix d'un personnage de la scène. @param others ce qu'on peut choisir d'autre : 0 pour personne, {@link Figure#SPOT} pour la caméra */
