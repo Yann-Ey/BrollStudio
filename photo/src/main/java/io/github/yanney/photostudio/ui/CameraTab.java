@@ -2,11 +2,13 @@ package io.github.yanney.photostudio.ui;
 
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.math.Ease;
+import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -132,6 +134,23 @@ final class CameraTab {
         if (r.button(Sign.WHEEL, e.t("series"))) e.window(Editor.Window.SERIES);
         e.windows.shoot(r);
         if (r.button(Sign.FOLDER, e.t("photos.folder"))) studio.game.openFolder(studio.photos());
+        last(r);
+    }
+
+    /** La dernière photo, avec de quoi l'ouvrir. */
+    private void last(Rows r) {
+        List<Album.Photo> all = studio.album();
+        if (all == null || all.isEmpty()) return;
+        Album.Photo p = all.getFirst();
+        r.title(e.t("album.last"));
+        int tall = 4 * Rows.STEP - 4, wide = r.w * 45 / 100, ry = r.line(4 * Rows.STEP, null);
+        if (ry == Integer.MIN_VALUE) return;
+        e.saved.photo(p, r.x, ry, wide, tall);
+        int bx = r.x + wide + 4, bw = r.w - wide - 4;
+        if (k.button(Sign.EYE, e.t("album.open"), bx, ry, bw, Rows.TALL, false, true)) e.windows.show(p);
+        Path sheet = p.sheet(p.best());
+        if (k.button(Sign.TWO, e.t("album.sheet"), bx, ry + Rows.STEP, bw, Rows.TALL, false, sheet != null)) studio.game.openFile(sheet);
+        if (k.button(Sign.FOLDER, e.t("folder.open"), bx, ry + 2 * Rows.STEP, bw, Rows.TALL, false, true)) studio.game.openFolder(p.folder());
     }
 
     static List<String> sizes() {

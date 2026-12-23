@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.client;
 import io.github.yanney.photostudio.film.Shaders;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
@@ -49,6 +50,8 @@ final class Shooting {
     private final ExecutorService writer = Executors.newSingleThreadExecutor(r -> new Thread(r, "Studio photo"));
     private final AtomicInteger pending = new AtomicInteger(), empty = new AtomicInteger();
     private volatile String error;
+    /** L'image qui montre le mieux la photo : sa petite copie va dans l'album. */
+    private final Shoot cover;
 
     private final int oldWidth, oldHeight;
     private final String oldShader;
@@ -76,6 +79,7 @@ final class Shooting {
         total = wanted.size();
         png = stage.studio.settings.png;
         psd = stage.studio.settings.psd;
+        cover = Shoot.cover(wanted);
         for (Shoot s : wanted) {
             boolean first = list.stream().noneMatch(o -> same(o, s));
             if (first && s.kind() != Shoot.Kind.EMPTY && wanted.stream().anyMatch(o -> same(o, s) && (cutOut(o) && !plain(o) || o.kind() == Shoot.Kind.SHADOW))) {
@@ -301,6 +305,7 @@ final class Shooting {
                 }
                 if (png && !ImageIO.write(made, "png", folder.resolve(s.file() + ".png").toFile())) throw new IOException("Format PNG absent");
                 if (psd) layer(s, made);
+                if (s.equals(cover)) Album.keep(Album.reduce(made, Album.WIDE, Album.TALL), stage.studio.small("photos", folder.getFileName().toString()));
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 System.getLogger("photostudio").log(System.Logger.Level.ERROR, "Image non enregistrée : " + s.file(), e);
                 error = stage.text("photostudio.error.write", s.file());

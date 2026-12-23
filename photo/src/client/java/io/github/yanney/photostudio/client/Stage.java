@@ -16,7 +16,9 @@ import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.Bones;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
+import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.Framing;
+import io.github.yanney.photostudio.model.Pixels;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Sunlight;
 import io.github.yanney.photostudio.model.PhotoSettings;
@@ -59,9 +61,11 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
+import org.lwjgl.system.MemoryUtil;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -71,12 +75,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /** Branche le studio sur Minecraft 1.21.1 et Cobblemon. */
 final class Stage implements Game {
-    /** Au-delà, la dernière scène est remontée devant le joueur : il a sûrement changé d'endroit. */
-    private static final double FAR = 96;
     private static final long MOST_COPIED = 128 * 128 * 128;
+    /** Une case du damier sous une image transparente. */
+    private static final int TILE = 8;
     /** Les animations de Cobblemon les plus utiles d'abord. */
     private static final List<String> ACTIONS = List.of("cry", "battle_cry", "physical", "special", "status", "recoil", "faint");
     /** Le jeu n'en dessine rien. */
@@ -111,6 +116,9 @@ final class Stage implements Game {
     private double oldLight;
     final Monitor monitor;
     private final Wardrobe wardrobe = new Wardrobe(this);
+    private final Gallery gallery = new Gallery();
+    /** Où garder ce que la caméra voit, avant le prochain dessin du menu, ou {@code null}. */
+    private Path snapshot;
     /** La vue gardée qu'on dessine pour le moniteur, ou {@code null}. */
     private PhotoScene.Shot watched;
     /** Combien de blocs du monde le jeu montre fissurés pour nous. */
@@ -133,7 +141,9 @@ final class Stage implements Game {
     }
 
     void enter() {
-        PhotoScene last = studio.scene.blank() ? studio.last() : studio.scene;
+        boolean first = studio.scene.blank();
+        if (first) studio.recover();
+        PhotoScene last = first ? studio.last() : studio.scene;
         PhotoScene.Shot eye = new PhotoScene.Shot();
         Vec3 at = mc.player.getEyePosition();
         eye.x = at.x;
@@ -145,7 +155,7 @@ final class Stage implements Game {
             if (last.versions() == 1 && last.figures.isEmpty()) {
                 // Un ciel et des vues gardées, sans personnage : ils restent où ils sont, et on part de ses yeux.
                 last.camera = eye;
-            } else if (at.distanceTo(new Vec3(last.camera.x, last.camera.y, last.camera.z)) > FAR) {
+            } else if (at.distanceTo(new Vec3(last.camera.x, last.camera.y, last.camera.z)) > Studio.FAR) {
                 eye.pitch = last.camera.pitch;
                 eye.fov = last.camera.fov;
                 last.moveTo(eye);
@@ -159,6 +169,7 @@ final class Stage implements Game {
         known.clear();
         studio.history.reset("");
         studio.commit();
+        studio.opened();
         studio.notice = "";
 
         oldCamera = mc.options.getCameraType();
@@ -199,6 +210,8 @@ final class Stage implements Game {
         zoom();
         cast.clear();
         props.clear();
+        gallery.clear();
+        snapshot = null;
         screen = null;
         spots.clear();
         faces.clear();
@@ -935,6 +948,7 @@ final class Stage implements Game {
     void finished(String notice) {
         shooting = null;
         studio.notice = notice;
+        studio.freshAlbum();
     }
 
     @Override
@@ -945,6 +959,55 @@ final class Stage implements Game {
         } catch (IOException e) {
             studio.notice = text("photostudio.error.write", folder.getFileName().toString());
         }
+    }
+
+    @Override
+    public void openFile(Path file) {
+        Util.getPlatform().openPath(file);
+    }
+
+    // Album
+
+    @Override
+    public void snapshot(Path to) {
+        snapshot = to;
+    }
+
+    /** Juste avant de dessiner le menu : l'image du jeu ne montre encore que le monde. */
+    void bare() {
+        if (snapshot == null) return;
+        Path to = snapshot;
+        snapshot = null;
+        var main = mc.getMainRenderTarget();
+        int w = main.width, h = main.height;
+        int[] f = Framing.frame(w, h, studio.settings.aspect());
+        ByteBuffer raw = Apart.read(main);
+        CompletableFuture.runAsync(() -> {
+            try {
+                int[] all = Pixels.convert(raw, w, h, 1, false), photo = new int[f[2] * f[3]];
+                for (int y = 0; y < f[3]; y++) System.arraycopy(all, (f[1] + y) * w + f[0], photo, y * f[2], f[2]);
+                Album.keep(Album.shrink(photo, f[2], f[3], Album.WIDE, Album.TALL), to);
+            } catch (IOException | RuntimeException e) {
+                System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Petite image non gardée : " + to, e);
+            } finally {
+                MemoryUtil.memFree(raw);
+            }
+        }).thenRunAsync(() -> gallery.forget(to), mc);
+    }
+
+    @Override
+    public Shown picture(Path small, Path from, int x, int y, int w, int h) {
+        double scale = mc.getWindow().getGuiScale();
+        Gallery.Seen s = gallery.get(small, from, (int) (w * scale), (int) (h * scale));
+        if (s == null || screen == null) return Shown.SOON;
+        if (s.id() == null) return Shown.NEVER;
+        double by = Math.min((double) w / s.width(), (double) h / s.height());
+        int pw = (int) Math.round(s.width() * by), ph = (int) Math.round(s.height() * by), px = x + (w - pw) / 2, py = y + (h - ph) / 2;
+        if (s.clear()) for (int cy = 0; cy < ph; cy += TILE) for (int cx = 0; cx < pw; cx += TILE) {
+            screen.fill(px + cx, py + cy, px + Math.min(pw, cx + TILE), py + Math.min(ph, cy + TILE), (cx + cy) / TILE % 2 == 0 ? 0xFFB9B9B9 : 0xFF8E8E8E);
+        }
+        screen.picture(s.id(), px, py, pw, ph, 1);
+        return Shown.YES;
     }
 
     // Skins et règles du monde

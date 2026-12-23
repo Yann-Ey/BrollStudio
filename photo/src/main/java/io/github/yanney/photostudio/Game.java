@@ -140,6 +140,22 @@ public interface Game {
 
     void openFolder(Path folder);
 
+    /** Ouvre un fichier avec le logiciel que l'ordinateur lui réserve : Photoshop pour un {@code .psd}. */
+    void openFile(Path file);
+
+    /** Garde une petite image de ce que la caméra voit en ce moment, sans le menu. */
+    void snapshot(Path to);
+
+    /**
+     * Montre une image au milieu de ce cadre, sans la déformer. Elle est lue à côté : le jeu ne s'arrête pas.
+     * @param small où est sa petite image, ou {@code null} pour montrer {@code from} en grand
+     * @param from  l'image entière, d'où l'on tire la petite si elle manque ; {@code null} s'il n'y en a pas
+     */
+    Shown picture(Path small, Path from, int x, int y, int w, int h);
+
+    /** Une image demandée : à l'écran, en train d'arriver, ou impossible à montrer. */
+    enum Shown { YES, SOON, NEVER }
+
     /**
      * Télécharge un skin dans le dossier des skins.
      * @param typed un pseudo, un lien vers l'image, ou la page d'un site de skins

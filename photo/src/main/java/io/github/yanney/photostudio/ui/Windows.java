@@ -1,11 +1,15 @@
 package io.github.yanney.photostudio.ui;
 
+import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Shortcut;
 import io.github.yanney.photostudio.model.Sunlight;
 
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 
 /** Les fenêtres au milieu de l'écran : réglages du studio, versions de la scène, photos en série. */
@@ -19,6 +23,9 @@ final class Windows {
     Shortcut listening;
     private String search = "";
     private int scroll, content, x, y, w, h;
+    /** La photo ouverte en grand, et son image à l'écran. */
+    private Album.Photo photo;
+    private int page;
 
     Windows(Editor e) {
         this.e = e;
@@ -33,6 +40,7 @@ final class Windows {
     }
 
     void scroll(double amount) {
+        if (e.window() == Editor.Window.PHOTO) turn(amount > 0 ? -1 : 1);
         scroll = Math.max(0, scroll - (int) (amount * Rows.STEP));
     }
 
@@ -51,9 +59,11 @@ final class Windows {
     void draw(Editor.Window which) {
         switch (which) {
             case ASK -> ask();
+            case FOUND -> found();
             case SETTINGS -> page(e.t("tab.help"), 380, 400, this::settings);
             case VERSIONS -> page(e.t("versions"), 300, 250, this::versions);
             case SERIES -> page(e.t("series"), 340, 400, this::series);
+            case PHOTO -> photo();
             case NONE -> {}
         }
     }
@@ -83,6 +93,57 @@ final class Windows {
             studio.answered();
         }
         if (k.button(e.t("rules.ask.no"), x + 12 + half, y + h - 24, half, 17, false, true)) studio.answered();
+    }
+
+    /** Au retour, après un arrêt du jeu : remonter la scène, ou la laisser dans les scènes gardées. */
+    private void found() {
+        frame(e.t("found.title"), 290, 120);
+        e.rows(x + 8, y + HEAD + 2, w - 16).text(e.t("found.why", studio.found));
+        int half = (w - 20) / 2;
+        if (k.strong(e.t("found.yes"), x + 8, y + h - 24, half, 17, true)) studio.answerFound(true);
+        else if (k.button(e.t("found.no"), x + 12 + half, y + h - 24, half, 17, false, true)) studio.answerFound(false);
+    }
+
+    // Album
+
+    /** Ouvre une photo en grand. */
+    void show(Album.Photo p) {
+        e.window(Editor.Window.PHOTO);
+        photo = p;
+        page = p.first();
+    }
+
+    void turn(int way) {
+        page = Math.floorMod(page + way, photo.pages().size());
+    }
+
+    private void photo() {
+        List<Path> pages = photo.pages();
+        Path now = pages.get(page);
+        frame((photo.name().isEmpty() ? "" : photo.name() + ", ") + e.when(photo), k.c.width() - 40, k.c.height() - 20);
+        int top = y + HEAD, high = h - HEAD - 44, row = top + high + 4;
+        k.c.fill(x + 6, top, x + w - 6, top + high, Kit.WELL);
+        // Un fichier Photoshop ne se lit pas ici : sa photo a une petite image, qu'on agrandit.
+        boolean flat = photo.images().isEmpty();
+        Game.Shown shown = studio.game.picture(flat ? studio.small("photos", photo.id()) : null, flat ? null : now, x + 6, top, w - 12, high);
+        if (shown != Game.Shown.YES) k.centered(e.t(shown == Game.Shown.SOON ? "album.soon" : "album.none"), x + w / 2, top + high / 2 - 4, Kit.DIM);
+        if (pages.size() > 1) {
+            if (k.icon(Sign.LEFT, e.t("album.back"), x + 6, row, 18, 16, false, true)) turn(-1);
+            if (k.icon(Sign.RIGHT, e.t("album.next"), x + w - 24, row, 18, 16, false, true)) turn(1);
+        }
+        k.centered(k.fit((page + 1) + "/" + pages.size() + "   " + now.getFileName(), w - 60), x + w / 2, row + 4, Kit.TEXT);
+        int by = row + 19, step = (w - 12 + 4) / 4, wide = step - 4;
+        if (k.strong(e.t("album.scene"), x + 6, by, wide, 16, photo.scene())) load(false);
+        if (k.button(Sign.CAMERA, e.t("album.here"), x + 6 + step, by, wide, 16, false, photo.scene())) load(true);
+        Path sheet = photo.sheet(now);
+        if (k.button(Sign.TWO, e.t("album.sheet"), x + 6 + 2 * step, by, wide, 16, false, sheet != null)) studio.game.openFile(sheet);
+        if (k.button(Sign.FOLDER, e.t("folder.open"), x + 6 + 3 * step, by, wide, 16, false, true)) studio.game.openFolder(photo.folder());
+        if (k.icon(Sign.CROSS, e.t("close"), x + w - 20, y + 2, 18, 16, false, true)) e.window(Editor.Window.NONE);
+    }
+
+    private void load(boolean here) {
+        studio.loadPhoto(photo, here);
+        e.window(Editor.Window.NONE);
     }
 
     // Réglages
@@ -206,6 +267,7 @@ final class Windows {
         if (side >= 0 && !o.lights.remove(sides[side])) o.lights.add(sides[side]);
         r.text(e.t(o.lights.isEmpty() ? "batch.lights.none" : o.lights.size() > 1 && o.psd ? "batch.lights.psd" : "batch.lights.some"));
         r.title(e.t("looks"));
+        look(r, PhotoSettings.SCREEN);
         look(r, PhotoSettings.PLAIN);
         for (String pack : studio.game.shaders()) look(r, pack);
         r.title(e.t("quality"));

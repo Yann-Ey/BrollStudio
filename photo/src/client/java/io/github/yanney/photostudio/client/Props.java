@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.math.Axis;
+import io.github.yanney.photostudio.film.Inside;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.Figure;
 import net.minecraft.client.Minecraft;
@@ -232,8 +233,8 @@ final class Props {
     Picture picture(String folder, String name) {
         String key = folder + "/" + name;
         if (pictures.containsKey(key)) return pictures.get(key);
-        Path root = stage.studio.folder.resolve(folder).normalize(), file = root.resolve(name).normalize();
-        Picture made = file.startsWith(root) && Files.isRegularFile(file) ? register(key, () -> Files.newInputStream(file)) : null;
+        Path file = Inside.of(stage.studio.folder.resolve(folder), name);
+        Picture made = file != null && Files.isRegularFile(file) ? register(key, () -> Files.newInputStream(file)) : null;
         if (made == null) stage.studio.notice = stage.text("photostudio.error.read", name);
         pictures.put(key, made);
         return made;

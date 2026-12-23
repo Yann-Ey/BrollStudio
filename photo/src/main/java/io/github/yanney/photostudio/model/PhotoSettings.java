@@ -6,6 +6,7 @@ import com.google.gson.JsonSyntaxException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
@@ -17,6 +18,8 @@ public final class PhotoSettings {
     public static final int[][] SIZES = {{3840, 2160}, {2560, 1440}, {1920, 1080}, {2160, 3840}, {2160, 2160}};
     /** Le rendu sans shader, dans la liste des rendus. */
     public static final String PLAIN = "";
+    /** Le rendu qu'on voit en montant la scène, quel qu'il soit. Aucun fichier ne peut porter ce nom. */
+    public static final String SCREEN = "*";
     public static final int PICK = 0xFFE27A, OTHERS = 0xFFF6E0, ACCENT = 0xF2B33D;
     public static final int MOST_ZOOM = 6;
 
@@ -49,8 +52,8 @@ public final class PhotoSettings {
     public Map<Shortcut, Integer> keys = new EnumMap<>(Shortcut.class);
     /** Le monde est en pause pendant qu'on monte la scène. */
     public boolean freeze = true;
-    /** Une série d'images par rendu : sans shader, puis chaque shader coché. */
-    public Set<String> looks = new LinkedHashSet<>(Set.of(PLAIN));
+    /** Une série d'images par rendu : celui de l'écran, sans shader, ou un shader par son nom. */
+    public Set<String> looks = new LinkedHashSet<>(Set.of(SCREEN));
     /** Couleurs autour du personnage choisi, et des autres quand il y en a plusieurs. */
     public int pick = PICK, others = OTHERS;
     /** La couleur du menu, 0xRRGGBB. */
@@ -129,7 +132,7 @@ public final class PhotoSettings {
         try {
             PhotoSettings s = new GsonBuilder().create().fromJson(Files.readString(file), PhotoSettings.class);
             if (s == null) return new PhotoSettings();
-            if (s.looks == null) s.looks = new LinkedHashSet<>(Set.of(PLAIN));
+            if (s.looks == null) s.looks = new LinkedHashSet<>(Set.of(SCREEN));
             if (s.hours == null) s.hours = "";
             if (s.fovs == null) s.fovs = "";
             Set<Sunlight.Side> lights = EnumSet.noneOf(Sunlight.Side.class);
@@ -170,11 +173,20 @@ public final class PhotoSettings {
     }
 
     public void save(Path file) {
+        write(file, new GsonBuilder().setPrettyPrinting().create().toJson(this));
+    }
+
+    /** Écrit un fichier d'un seul coup : si le jeu s'arrête au milieu, l'ancien est encore entier. @return faux si c'est impossible */
+    public static boolean write(Path file, String json) {
         try {
             Files.createDirectories(file.getParent());
-            Files.writeString(file, new GsonBuilder().setPrettyPrinting().create().toJson(this));
+            Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(temp, json);
+            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            return true;
         } catch (IOException e) {
-            System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Réglages non enregistrés", e);
+            System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Écriture impossible : " + file, e);
+            return false;
         }
     }
 }

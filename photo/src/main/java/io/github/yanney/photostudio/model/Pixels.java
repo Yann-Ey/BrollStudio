@@ -189,6 +189,47 @@ public final class Pixels {
         return out;
     }
 
+    /** La plus grande taille qui tient dans ce cadre sans déformer l'image ni l'agrandir. @return largeur et hauteur */
+    public static int[] within(int w, int h, int most, int tallest) {
+        double by = Math.min(1, Math.min((double) most / w, (double) tallest / h));
+        return new int[] {Math.max(1, (int) Math.round(w * by)), Math.max(1, (int) Math.round(h * by))};
+    }
+
+    /** Réduit une image : chaque pixel est la moyenne de ceux qu'il remplace, et un pixel transparent n'y met pas sa couleur. */
+    public static int[] shrink(int[] argb, int w, int h, int tw, int th) {
+        if (tw == w && th == h) return argb;
+        int[] out = new int[tw * th];
+        for (int y = 0; y < th; y++) {
+            int top = (int) ((long) y * h / th), bottom = Math.max(top + 1, (int) ((long) (y + 1) * h / th));
+            for (int x = 0; x < tw; x++) {
+                int left = (int) ((long) x * w / tw), right = Math.max(left + 1, (int) ((long) (x + 1) * w / tw));
+                long r = 0, g = 0, b = 0, a = 0;
+                for (int sy = top; sy < bottom; sy++) for (int sx = left; sx < right; sx++) {
+                    int c = argb[sy * w + sx], alpha = c >>> 24;
+                    a += alpha;
+                    r += (long) (c >> 16 & 255) * alpha;
+                    g += (long) (c >> 8 & 255) * alpha;
+                    b += (long) (c & 255) * alpha;
+                }
+                if (a == 0) continue;
+                long n = (long) (bottom - top) * (right - left);
+                out[y * tw + x] = (int) ((a + n / 2) / n) << 24 | (int) ((r + a / 2) / a) << 16 | (int) ((g + a / 2) / a) << 8 | (int) ((b + a / 2) / a);
+            }
+        }
+        return out;
+    }
+
+    /** Pose une image transparente sur une couleur unie. */
+    public static int[] over(int[] argb, int back) {
+        int[] out = new int[argb.length];
+        for (int i = 0; i < out.length; i++) {
+            int c = argb[i], a = c >>> 24;
+            out[i] = 0xFF000000;
+            for (int s = 0; s <= 16; s += 8) out[i] |= ((c >> s & 255) * a + (back >> s & 255) * (255 - a) + 127) / 255 << s;
+        }
+        return out;
+    }
+
     /** Rien de visible dans cette image. */
     public static boolean empty(int[] argb) {
         for (int c : argb) if (c >>> 24 != 0) return false;

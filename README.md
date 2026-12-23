@@ -98,7 +98,11 @@ Chaque membre se tire à la souris, coudes et genoux compris, se tourne, se dép
 
 ### Gardés
 
-Les personnages et les scènes gardés. **Reprendre ce moment** transforme les joueurs, Pokémon et mobs autour de la caméra en scène, en pleine partie ou dans un replay Flashback en pause.
+Les personnages, les scènes et les photos, chacun avec son image.
+
+- **Scènes** : un clic en remonte une, avec son cadrage et sa lumière. **Reprendre ce moment** transforme les joueurs, Pokémon et mobs autour de la caméra en scène, en pleine partie ou dans un replay Flashback en pause.
+- **Photos** : toutes celles déjà prises, la dernière en premier. Un clic en ouvre une en grand, avec chacune de ses images. **Reprendre la scène** la remonte telle qu'elle était au moment de la photo, pour changer un détail et la refaire ; **La remonter ici** la pose devant vous, ailleurs dans le monde. **Ouvrir dans Photoshop** ouvre son fichier `.psd`.
+- **Rien à enregistrer** : la scène en cours est gardée toute seule, toutes les dix secondes et avant chaque photo. Si le jeu se ferme d'un coup, le studio propose de la remonter à la prochaine ouverture. En attendant votre réponse, elle est rangée avec les scènes gardées.
 
 ### Monde
 
@@ -112,7 +116,7 @@ Les personnages et les scènes gardés. **Reprendre ce moment** transforme les j
 
 - **Cadrer** (touche **F**) : la caméra se place pour que les personnages choisis remplissent la photo, de face, de profil, de dos ou de trois quarts, d'en bas ou d'en haut. Sa place (gauche, milieu, droite) et la marge autour se règlent, et un bouton revient à la vue d'avant.
 - **Vues gardées** sur les touches 1 à 9, angle de vue, règle des tiers, aperçu à la taille où YouTube affichera la miniature. Un moniteur montre une autre vue dans un coin, et un écran posé dans le monde peut en montrer une, jusque dans la photo.
-- **Photo** : jusqu'en 4K. **Série de photos** en prend une par vue, version, heure, lumière et rendu cochés, avec l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, son **ombre au sol** sur fond transparent, la profondeur ou l'image sans ciel. Une image vide n'est pas gardée : personnage hors du cadre, ou ombre cachée par l'herbe. Sans personnage, la photo est celle du ciel ou du décor.
+- **Photo** : jusqu'en 4K. **Série de photos** en prend une par vue, version, heure, lumière et rendu cochés, avec l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, son **ombre au sol** sur fond transparent, la profondeur ou l'image sans ciel. Une image vide n'est pas gardée : personnage hors du cadre, ou ombre cachée par l'herbe. Sans personnage, la photo est celle du ciel ou du décor. Le rendu est celui de l'écran, shader compris ; on peut en cocher d'autres, avec ou sans shader. Le dossier porte la date et le nom de la scène ; la **dernière photo** reste affichée en bas de l'onglet.
 - **Fichier Photoshop** : en plus des images PNG, ou à leur place, chaque photo donne un fichier `.psd` où tout est déjà empilé : le décor, les ombres, puis chaque personnage, le plus proche au-dessus. Les images qui feraient double emploi y sont aussi, mais éteintes.
 - **Lumières** : la même photo, sans que rien ne bouge, avec le soleil devant, à gauche, à droite ou derrière. Dans le fichier Photoshop, chaque élément devient un dossier avec un calque par lumière. Seule la première est allumée ; allumer l'œil d'une autre l'ajoute, comme une lampe, et un masque la garde là où on la veut. Avec un shader, au coucher du soleil, on garde ainsi des visages éclairés devant un ciel en contre-jour.
 - **Clip sur fond transparent** : la scène s'anime pendant quelques secondes, avec ou sans tour complet, et sort en `.mov` ProRes 4444 à poser directement sur un montage. Il faut ffmpeg, sinon le clip sort en suite d'images PNG.
@@ -137,6 +141,7 @@ Tout est dans le dossier `photostudio` du jeu :
 | `clips` | Les clips sur fond transparent |
 | `blockbench` | Les scènes envoyées à Blockbench |
 | `scenes`, `personnages` | Ce que le studio garde |
+| `apercus` | Les petites images des listes ; effacées, le studio les refait |
 | `modeles` | `.bbmodel`, ou `.geo.json` avec sa texture `.png` du même nom |
 | `objets` | Objets à tenir ou à porter : `.png`, `.bbmodel`, ou `.geo.json` avec sa texture |
 | `constructions` | `.schem`, `.litematic`, `.nbt` |

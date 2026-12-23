@@ -1,6 +1,7 @@
 package io.github.yanney.photostudio.ui;
 
 import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Framing;
 import io.github.yanney.photostudio.model.Gizmo;
@@ -24,7 +25,7 @@ public final class Editor implements Rows.Host {
         }
     }
 
-    enum Window { NONE, ASK, SETTINGS, VERSIONS, SERIES }
+    enum Window { NONE, ASK, FOUND, SETTINGS, VERSIONS, SERIES, PHOTO }
 
     /** Temps laissé pour lire un message, en millisecondes. */
     private static final long NOTICE = 7000;
@@ -128,6 +129,7 @@ public final class Editor implements Rows.Host {
         else if (escape) {
             if (kit.popped()) kit.shut();
             else if (studio.asking()) studio.answered();
+            else if (!studio.found.isEmpty()) studio.answerFound(false);
             else if (window != Window.NONE) window(Window.NONE);
             else if (picker.open) picker.close();
             else if (editing) kit.blur();
@@ -135,6 +137,13 @@ public final class Editor implements Rows.Host {
             return true;
         }
         return editing || window() != Window.NONE;
+    }
+
+    /** Feuillette la photo ouverte en grand. @return faux s'il n'y en a pas */
+    public boolean turnPage(int way) {
+        if (window() != Window.PHOTO) return false;
+        windows.turn(way);
+        return true;
     }
 
     public void togglePanels() {
@@ -271,7 +280,7 @@ public final class Editor implements Rows.Host {
     }
 
     Window window() {
-        return studio.asking() ? Window.ASK : window;
+        return studio.asking() ? Window.ASK : !studio.found.isEmpty() ? Window.FOUND : window;
     }
 
     void window(Window to) {
@@ -294,7 +303,12 @@ public final class Editor implements Rows.Host {
     }
 
     String look(String pack) {
-        return pack.equals(PhotoSettings.PLAIN) ? t("look.plain") : pack.replaceFirst("(?i)\\.zip$", "");
+        return pack.equals(PhotoSettings.SCREEN) ? t("look.screen") : pack.equals(PhotoSettings.PLAIN) ? t("look.plain") : pack.replaceFirst("(?i)\\.zip$", "");
+    }
+
+    /** Le jour et l'heure d'une photo. */
+    String when(Album.Photo p) {
+        return p.when().format(java.time.format.DateTimeFormatter.ofPattern(t("album.date")));
     }
 
     @Override
@@ -393,6 +407,7 @@ public final class Editor implements Rows.Host {
         if (!panels) Fair.centered(c, kit.fit(said, w - 20), w / 2, h - 12, Kit.TEXT);
         kit.end();
         if (!kit.down && frame % 10 == 0) studio.commit();
+        studio.spare();
     }
 
     private String said() {

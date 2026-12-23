@@ -66,6 +66,8 @@ public final class PhotoScene {
     /** Un vrai bloc du monde, fissuré comme si quelqu'un était en train de le casser. */
     public record Crack(int x, int y, int z, int level) {}
 
+    /** Celui sous lequel le joueur l'a gardée, vide sinon. Il sert à reconnaître ses photos. */
+    public String name = "";
     public List<Figure> figures = new ArrayList<>();
     public List<Crack> cracks = new ArrayList<>();
     public Shot camera = new Shot();
@@ -133,6 +135,7 @@ public final class PhotoScene {
 
     /** Un fichier écrit à la main ou par une vieille version peut avoir des trous. */
     private void mend() {
+        if (name == null) name = "";
         if (figures == null) figures = new ArrayList<>();
         if (shots == null) shots = new ArrayList<>();
         if (camera == null) camera = new Shot();
@@ -228,7 +231,7 @@ public final class PhotoScene {
         for (var field : PhotoScene.class.getFields()) {
             if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
             boolean mine = switch (field.getName()) {
-                case "variants", "variant", "sameCast", "sameShots", "sameCracks", "sameCamera" -> true;
+                case "name", "variants", "variant", "sameCast", "sameShots", "sameCracks", "sameCamera" -> true;
                 case "camera" -> sameCamera;
                 case "figures" -> sameCast;
                 case "shots" -> sameShots;
@@ -285,10 +288,11 @@ public final class PhotoScene {
         return day * 24000 + (hour >= 0 ? hour : Math.floorMod(real, 24000L));
     }
 
-    /** Rien de monté ni de réglé : l'endroit où se trouve la caméra ne compte pas. */
+    /** Rien de monté ni de réglé : l'endroit où se trouve la caméra ne compte pas, ni le nom. */
     public boolean blank() {
         PhotoScene none = new PhotoScene();
         none.camera = camera;
+        none.name = name;
         return none.toJson().equals(toJson());
     }
 
