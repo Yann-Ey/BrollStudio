@@ -94,7 +94,7 @@ final class Arsenal {
     List<String> names() {
         List<String> all = new ArrayList<>();
         for (String name : files().keySet()) if (!HIDDEN.contains(name) && !special(name)) all.add(name);
-        for (ElementalType t : ElementalTypes.all()) if (files().containsKey(PLAIN)) all.add(Figure.IMPACT + t.getName());
+        for (ElementalType t : ElementalTypes.all()) if (files().containsKey(PLAIN)) all.add(Figure.IMPACT + t.getShowdownId());
         all.sort(Comparator.comparingInt(Arsenal::rank).thenComparing(this::title, Collator.getInstance(Locale.FRENCH)));
         return all;
     }
@@ -115,11 +115,11 @@ final class Arsenal {
         return I18n.exists(own) ? I18n.get(own) : I18n.exists(move) ? I18n.get(move) : name.replace('_', ' ');
     }
 
-    /** Le type d'une attaque : {@code fire}, {@code water}… */
+    /** Le type d'une attaque, écrit comme dans les fichiers du mod : {@code fire}, {@code water}… */
     private static String type(String name) {
         if (name.startsWith(Figure.IMPACT)) return name.substring(Figure.IMPACT.length());
         MoveTemplate move = Moves.getByName(name);
-        return move == null ? COLORS.getOrDefault(name, "normal") : move.getElementalType().getName();
+        return move == null ? COLORS.getOrDefault(name, "normal") : move.getElementalType().getShowdownId();
     }
 
     private static String typeName(String type) {
@@ -136,7 +136,7 @@ final class Arsenal {
         String type = type(name);
         StringBuilder words = new StringBuilder(typeName(type));
         if (name.startsWith(Figure.IMPACT)) for (MoveTemplate m : Moves.all()) {
-            if (m.getElementalType().getName().equals(type) && !files().containsKey(m.getName())) words.append(' ').append(m.getDisplayName().getString());
+            if (m.getElementalType().getShowdownId().equals(type) && !files().containsKey(m.getName())) words.append(' ').append(m.getDisplayName().getString());
         }
         return words.toString();
     }

@@ -119,7 +119,7 @@ final class ActorTab {
                 f.yaw = r.slider("yaw", e.t("yaw"), Editor.wrap(f.yaw), -180, 180, 0, 5, 0);
                 if (!f.isImpact()) f.leanForward = r.slider("leanF", e.t("attack.pitch"), f.leanForward, -90, 90, 0, 5, 0);
             }
-            f.scale = size(r, "scale", e.t(studio.scene.anchor(f) == null ? "scale" : "attack.scale"), f.scale);
+            f.scale = size(r, "scale", e.t("scale"), f.scale);
         }
         if (r.section(Sign.WHEEL, "part.effects", false, null)) {
             f.opacity = r.percent("opacity", e.t("opacity"), f.opacity, 0, 1);
