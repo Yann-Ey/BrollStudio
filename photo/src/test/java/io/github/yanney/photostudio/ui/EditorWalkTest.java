@@ -2,6 +2,7 @@ package io.github.yanney.photostudio.ui;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
+import io.github.yanney.photostudio.Film;
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.math.Vec;
@@ -9,8 +10,11 @@ import io.github.yanney.photostudio.model.Face;
 import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
+import io.github.yanney.photostudio.model.Highlight;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Reel;
+import io.github.yanney.photostudio.model.Scout;
 import io.github.yanney.photostudio.model.Shoot;
 import io.github.yanney.photostudio.model.Shortcut;
 import io.github.yanney.photostudio.model.Stance;
@@ -23,6 +27,7 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -37,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 /** Quelqu'un qui clique partout, très vite et sans réfléchir : rien de ce qu'il fait ne doit arrêter le jeu. */
 class EditorWalkTest {
     private static final int STEPS = 4000;
+    private static final String GAME = "11111111-2222-3333-4444-555555555555";
 
     @TempDir
     Path folder;
@@ -151,6 +157,23 @@ class EditorWalkTest {
                     return 1;
                 }
             };
+            case "profiles" -> List.of(folder.resolve("profil"));
+            // Tantôt les mêmes mods qu'au tournage, tantôt pas la même version, tantôt un mod en moins.
+            case "installed" -> new Reel.Installed(Map.of("cobblemon", r.nextBoolean() ? "1.8.4" : "1.7.3"), Map.of("minecraft:item", r.nextInt(4) == 0 ? Set.of() : Set.of("cobblemon")));
+            case "replay" -> r.nextBoolean() ? "" : GAME;
+            case "viewer" -> new PhotoScene.Shot();
+            case "seen" -> {
+                Figure self = new Figure(), wild = new Figure();
+                self.role = "player:Yann";
+                wild.role = "pokemon:pikachu shiny";
+                yield r.nextInt(5) == 0 ? List.of() : List.of(new Scout.Seen(self, "Yann", Scout.Part.SELF), new Scout.Seen(wild, "Pikachu", Scout.Part.OTHER), new Scout.Seen(new Figure(), "", Scout.Part.OTHER));
+            }
+            // Le studio se ferme, puis s'ouvre dans le replay. Parfois, le joueur a renoncé en chemin.
+            case "travel" -> {
+                studio[0].saveLast();
+                if (r.nextInt(6) > 0) ((Runnable) args[3]).run();
+                yield null;
+            }
             // Tantôt des images, tantôt seulement un fichier Photoshop, tantôt rien.
             case "shoot" -> {
                 @SuppressWarnings("unchecked") List<Shoot> list = (List<Shoot>) args[0];
@@ -187,18 +210,33 @@ class EditorWalkTest {
         };
     }
 
+    /** Deux parties filmées, avec un temps fort de chaque sorte. */
+    private void film() throws IOException {
+        Path profile = folder.resolve("profil");
+        Film.replay(profile, "2026-12-23T10_00_00.zip", "{\"uuid\":\"" + GAME + "\",\"world_name\":\"Mon île\",\"total_ticks\":9000,\"modVersions\":{\"cobblemon\":\"1.8.4\"},\"customNamespacesForRegistries\":{\"minecraft:item\":[\"cobblemon\"]}}");
+        Film.journal(profile, GAME, Arrays.stream(Highlight.Kind.values()).map(k -> Film.mark(k.name(), "Shiny chose_" + k.ordinal(), 100 + 200 * k.ordinal(), -1, -1)).toArray(String[]::new));
+        Film.replay(profile, "Une autre.zip", "{\"uuid\":\"99999999-2222-3333-4444-555555555555\",\"total_ticks\":50,\"markers\":{\"5\":{\"description\":\"\"}}}");
+    }
+
     @ParameterizedTest
-    @ValueSource(longs = {1, 2, 3, 4, 5, 6})
-    void nothingStopsTheStudio(long seed) throws IOException {
+    @ValueSource(longs = {1, 2, 3, 4, 5, 6, 7, 8})
+    void nothingStopsTheStudio(long seed) throws Exception {
+        film();
         Random r = new Random(seed);
         Blank board = new Blank();
         Studio[] made = new Studio[1];
         Studio studio = made[0] = new Studio(game(r, made), folder);
         studio.recover();
         studio.opened();
-        Editor editor = new Editor(studio);
+        // Les parties sont lues à côté : sans les attendre, une même graine ne ferait pas toujours les mêmes gestes.
+        while (studio.reels.all() == null) Thread.sleep(5);
+        assertEquals(2, studio.reels.all().size());
+        // Les deux derniers restent au menu du jeu, où il n'y a que la liste des temps forts.
+        boolean lobby = seed > 6;
+        Editor editor = lobby ? Editor.lobby(studio) : new Editor(studio);
         String last = "";
         for (int i = 0; i < STEPS; i++) {
+            if (lobby && editor.window() == Editor.Window.NONE) editor = Editor.lobby(studio);
             int[] at = point(r, board);
             int w = board.width, h = board.height;
             try {

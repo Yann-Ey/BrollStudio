@@ -6,6 +6,7 @@ import io.github.yanney.photostudio.model.Elbow;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.Poses;
+import io.github.yanney.photostudio.model.Names;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -69,8 +70,8 @@ final class PoseTab {
 
     private void skeleton(Rows r, Figure f, List<Game.Part> parts) {
         search = r.field("bones", null, search, e.t("search"));
-        String wanted = Picker.plain(search).trim();
-        List<Game.Part> found = parts.stream().filter(p -> wanted.isEmpty() || Picker.plain(p.name() + " " + p.key()).contains(wanted)).toList();
+        String wanted = Names.plain(search).trim();
+        List<Game.Part> found = parts.stream().filter(p -> wanted.isEmpty() || Names.plain(p.name() + " " + p.key()).contains(wanted)).toList();
         int shown = Math.min(SHOWN, found.size()), h = Math.max(1, shown) * LINE + 4;
         int ry = r.line(h + 4, null);
         if (!studio.part.equals(followed)) {

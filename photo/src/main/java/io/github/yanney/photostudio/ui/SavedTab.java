@@ -4,18 +4,20 @@ import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.Compare;
+import io.github.yanney.photostudio.model.Names;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Ce que le joueur a gardé : ses personnages, ses scènes entières, et les photos déjà prises. */
+/** Ce que le joueur a gardé : ses personnages, ses scènes entières, les temps forts de ses parties, et les photos déjà prises. */
 final class SavedTab {
-    private static final int CAST = 0, SCENES = 1, PHOTOS = 2;
+    private static final int CAST = 0, SCENES = 1, REELS = 2, PHOTOS = 3;
     private static final int TILE = 44, LABEL = 13;
 
     private final Editor e;
     private final Studio studio;
     private final Kit k;
+    final ReelList reels;
     private int shown;
     private String search = "", name = "";
 
@@ -23,6 +25,12 @@ final class SavedTab {
         this.e = e;
         this.studio = e.studio;
         this.k = e.kit;
+        reels = new ReelList(e);
+    }
+
+    /** Montre les temps forts. */
+    void reels() {
+        shown = REELS;
     }
 
     /** Le choix du dossier, s'il y en a. */
@@ -34,10 +42,15 @@ final class SavedTab {
     }
 
     void draw(Rows r) {
-        int to = r.buttons(shown, new Sign[] {Sign.PERSON, Sign.FILM, Sign.CAMERA}, e.t("cast.mine"), e.t("tab.scenes"), e.t("album"));
+        int to = r.buttons(shown, new Sign[] {Sign.PERSON, Sign.DISK}, e.t("cast.mine"), e.t("tab.scenes"));
         if (to >= 0) shown = to;
-        if (shown == PHOTOS) photos(r);
-        else kept(r, shown == SCENES);
+        to = r.buttons(shown - REELS, new Sign[] {Sign.FILM, Sign.CAMERA}, e.t("reels"), e.t("album"));
+        if (to >= 0) shown = REELS + to;
+        switch (shown) {
+            case REELS -> reels.draw(r);
+            case PHOTOS -> photos(r);
+            default -> kept(r, shown == SCENES);
+        }
     }
 
     private void kept(Rows r, boolean scenes) {
@@ -60,11 +73,11 @@ final class SavedTab {
         r.choice("sort", e.t("sort"), String.valueOf(studio.settings.sort), List.of("0", "1", "2"), s -> e.t("sort." + s), null, s -> studio.settings.sort = Integer.parseInt(s));
         if (scenes) folder(r, kind);
         if (r.button(Sign.FOLDER, e.t("folder.open"))) studio.game.openFolder(studio.folder.resolve(kind));
-        String wanted = Picker.plain(search).trim();
-        List<String> found = studio.list(scenes ? e.inside(kind) : kind, studio.settings.sort).stream().filter(n -> Picker.plain(n).contains(wanted)).toList();
+        String wanted = Names.plain(search).trim();
+        List<String> found = studio.list(scenes ? e.inside(kind) : kind, studio.settings.sort).stream().filter(n -> Names.plain(n).contains(wanted)).toList();
         if (found.isEmpty()) r.text(e.t(scenes ? "empty.scenes" : "empty.mine"));
         int columns = scenes ? 2 : 3, tall = scenes ? picture(r) : TILE;
-        tiles(r, columns, tall, found.size(), (i, x, y, w) -> tile(scenes, found.get(i), x, y, w, tall));
+        r.tiles(columns, tall, found.size(), (i, x, y, w) -> tile(scenes, found.get(i), x, y, w, tall));
         if (!found.isEmpty()) r.text(e.t(scenes ? "scene.hint" : "cast.hint"));
     }
 
@@ -75,8 +88,8 @@ final class SavedTab {
         List<Album.Photo> all = studio.album();
         // Pas encore lues : l'image d'après le sera sans doute.
         if (all == null) return;
-        String wanted = Picker.plain(search).trim();
-        List<Album.Photo> found = all.stream().filter(p -> Picker.plain(p.name() + " " + e.when(p)).contains(wanted)).toList();
+        String wanted = Names.plain(search).trim();
+        List<Album.Photo> found = all.stream().filter(p -> Names.plain(p.name() + " " + e.when(p)).contains(wanted)).toList();
         r.text(e.t(found.isEmpty() ? "empty.photos" : "album.hint"));
         // Toujours là : une ligne qui apparaît ferait descendre les photos sous la souris.
         int ry = found.isEmpty() ? Integer.MIN_VALUE : r.line(Rows.STEP, null);
@@ -88,27 +101,12 @@ final class SavedTab {
             if (k.button(Sign.CROSS, e.t("compare.clear"), r.x + half + 2, ry, r.w - half - 2, Rows.TALL, false, marked > 0)) studio.compare.cards.clear();
         }
         int tall = picture(r);
-        tiles(r, 2, tall, found.size(), (i, x, y, w) -> photo(found.get(i), x, y, w, tall));
+        r.tiles(2, tall, found.size(), (i, x, y, w) -> photo(found.get(i), x, y, w, tall));
     }
 
     /** La hauteur d'une case à deux par ligne : une image large et son nom. */
     private static int picture(Rows r) {
         return (r.w / 2 - 1) * 9 / 16 + LABEL;
-    }
-
-    private interface Drawn {
-        void at(int i, int x, int y, int w);
-    }
-
-    private void tiles(Rows r, int columns, int tall, int count, Drawn draw) {
-        for (int i = 0; i < count; i += columns) {
-            int ry = r.line(tall + 2, null);
-            if (ry == Integer.MIN_VALUE) continue;
-            for (int n = 0; n < columns && i + n < count; n++) {
-                int x = r.x + (r.w + 2) * n / columns;
-                draw.at(i + n, x, ry, r.x + (r.w + 2) * (n + 1) / columns - 2 - x);
-            }
-        }
     }
 
     /** Une photo de l'album. Un clic l'ouvre en grand. */

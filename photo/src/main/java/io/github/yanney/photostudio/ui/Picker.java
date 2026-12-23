@@ -3,12 +3,11 @@ package io.github.yanney.photostudio.ui;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Names;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -89,10 +88,6 @@ final class Picker {
         scroll = Math.max(0, scroll - (int) Math.signum(amount));
     }
 
-    static String plain(String s) {
-        return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).replace('_', ' ');
-    }
-
     private List<String> roles(String k) {
         return switch (k) {
             case MINE -> studio.list("personnages").stream().map(MINE::concat).toList();
@@ -107,7 +102,7 @@ final class Picker {
             boolean files = k.equals(MINE) || k.equals(SKIN);
             for (String role : roles(k)) {
                 String name = files ? role.substring(k.length()) : studio.game.roleName(role);
-                all.add(new Entry(role, name, plain(name + " " + role.substring(role.indexOf(':') + 1) + " " + (files ? "" : studio.game.keywords(role)))));
+                all.add(new Entry(role, name, Names.plain(name + " " + role.substring(role.indexOf(':') + 1) + " " + (files ? "" : studio.game.keywords(role)))));
             }
             return all;
         });
@@ -118,7 +113,7 @@ final class Picker {
         if (key.equals(foundFor)) return;
         if (foundFor != null) scroll = 0;
         foundFor = key;
-        String[] words = plain(search).trim().split(" +");
+        String[] words = Names.plain(search).trim().split(" +");
         List<Entry> liked = new ArrayList<>(), first = new ArrayList<>(), then = new ArrayList<>(), last = new ArrayList<>();
         for (Entry x : list()) {
             boolean all = true;

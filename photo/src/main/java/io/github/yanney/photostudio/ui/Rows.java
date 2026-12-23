@@ -1,6 +1,7 @@
 package io.github.yanney.photostudio.ui;
 
 import io.github.yanney.photostudio.model.Dyes;
+import io.github.yanney.photostudio.model.Names;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -56,20 +57,8 @@ final class Rows {
     /** @param state ce que la rubrique dit d'elle-même une fois fermée, ou {@code null} */
     boolean section(Sign sign, String key, boolean usual, String state) {
         done();
-        int ry = next(20) + 3;
         boolean open = host.unfolded(key, usual);
-        if (k.shows(ry, 16)) {
-            boolean hover = k.over(x, ry, w, 16);
-            k.c.fill(x, ry, x + w, ry + 16, hover ? Kit.HOVER : 0x30FFFFFF);
-            sign.in(k.c, x + 2, ry, 14, 16, k.accent);
-            k.c.text(k.fit(host.t(key), w - 40), x + 20, ry + 4, k.accent);
-            if (!open && state != null) {
-                String s = k.fit(state, w / 2 - 20);
-                k.c.text(s, x + w - 16 - k.c.textWidth(s), ry + 4, Kit.DIM);
-            }
-            (open ? Sign.DOWN : Sign.RIGHT).in(k.c, x + w - 14, ry, 12, 16, hover ? Kit.TEXT : Kit.DIM);
-            if (k.hit(x, ry, w, 16)) host.unfold(key, !open);
-        }
+        if (fold(sign, host.t(key), open ? null : state, open)) host.unfold(key, !open);
         if (open) {
             y += 3;
             line = y;
@@ -77,6 +66,20 @@ final class Rows {
             w -= 8;
         }
         return open;
+    }
+
+    /** Le titre d'une partie qui se replie. @param state écrit à droite, ou {@code null}. @return vrai si on vient de cliquer dessus */
+    boolean fold(Sign sign, String label, String state, boolean open) {
+        int ry = next(20) + 3;
+        if (!k.shows(ry, 16)) return false;
+        boolean hover = k.over(x, ry, w, 16);
+        k.c.fill(x, ry, x + w, ry + 16, hover ? Kit.HOVER : 0x30FFFFFF);
+        sign.in(k.c, x + 2, ry, 14, 16, k.accent);
+        String said = state == null ? "" : k.fit(state, w / 2 - 20);
+        k.c.text(k.fit(label, w - 40 - k.c.textWidth(said)), x + 20, ry + 4, k.accent);
+        k.c.text(said, x + w - 16 - k.c.textWidth(said), ry + 4, Kit.DIM);
+        (open ? Sign.DOWN : Sign.RIGHT).in(k.c, x + w - 14, ry, 12, 16, hover ? Kit.TEXT : Kit.DIM);
+        return k.hit(x, ry, w, 16);
     }
 
     /** Ferme la rubrique en cours. */
@@ -192,6 +195,23 @@ final class Rows {
         k.centered(k.fit(value, bw - 32), bx + bw / 2, ry + 4, Kit.TEXT);
         boolean back = k.icon(Sign.LEFT, null, bx, ry, 14, TALL, false, true), on = k.icon(Sign.RIGHT, null, bx + bw - 14, ry, 14, TALL, false, true);
         return back ? -1 : on ? 1 : 0;
+    }
+
+    /** Dessine une case d'une grille. */
+    interface Tile {
+        void at(int i, int x, int y, int w);
+    }
+
+    /** Des cases côte à côte. Celles qu'on ne voit pas ne sont pas dessinées. */
+    void tiles(int columns, int tall, int count, Tile draw) {
+        for (int i = 0; i < count; i += columns) {
+            int ry = line(tall + 2, null);
+            if (ry == Integer.MIN_VALUE) continue;
+            for (int n = 0; n < columns && i + n < count; n++) {
+                int a = x + (w + 2) * n / columns;
+                draw.at(i + n, a, ry, x + (w + 2) * (n + 1) / columns - 2 - a);
+            }
+        }
     }
 
     /** Une grille de boutons. */
@@ -339,10 +359,10 @@ final class Rows {
             p.search = k.field(p.id + "?", p.search, host.t("search.type"), p.x + 2, ry, p.w - 4, TALL);
             ry += 19;
         }
-        String wanted = Picker.plain(p.search).trim();
+        String wanted = Names.plain(p.search).trim();
         List<String> first = new ArrayList<>(), then = new ArrayList<>();
         for (String o : all) {
-            if (!wanted.isEmpty() && !Picker.plain(name.apply(o) + " " + o).contains(wanted)) continue;
+            if (!wanted.isEmpty() && !Names.plain(name.apply(o) + " " + o).contains(wanted)) continue;
             (likes != null && host.liked(likes + o) ? first : then).add(o);
         }
         first.addAll(then);

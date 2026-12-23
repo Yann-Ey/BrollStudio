@@ -1,7 +1,6 @@
 package io.github.yanney.photostudio.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.Elbow;
@@ -16,19 +15,15 @@ import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Shortcut;
-import io.github.yanney.photostudio.ui.Board;
 import io.github.yanney.photostudio.ui.Editor;
 import io.github.yanney.photostudio.ui.Fair;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
@@ -39,11 +34,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** L'écran du studio : le monde au milieu se règle à la souris, le menu commun s'occupe des bords. */
-final class StudioScreen extends Screen implements Board {
-    private static final ResourceLocation SHEET = ResourceLocation.fromNamespaceAndPath("photostudio", "textures/gui/fairground.png");
+final class StudioScreen extends BoardScreen {
     /** Distance de la souris à un point de membre, en pixels de l'interface. */
     private static final double REACH = 7;
-    private static final int RAISED = 250;
     /** Autour de la photo réduite. */
     private static final int BACK = 0xFF0E0C12;
 
@@ -57,7 +50,6 @@ final class StudioScreen extends Screen implements Board {
     private final Editor editor;
     private final Snap snap = new Snap();
     private final Thumb thumb = new Thumb(snap);
-    private GuiGraphics g;
     /** Où se montre ce que voit la caméra. */
     private Pane pane = Pane.whole(16, 9, 1);
     private int monitorBottom, thumbLeft, thumbRight;
@@ -786,88 +778,5 @@ final class StudioScreen extends Screen implements Board {
     @Override
     public boolean isPauseScreen() {
         return stage.paused();
-    }
-
-    // Dessin
-
-    void icon(ItemStack stack, int x, int y, int size) {
-        g.pose().pushPose();
-        g.pose().translate(x, y, 0);
-        g.pose().scale(size / 16f, size / 16f, 1);
-        g.renderItem(stack, 0, 0);
-        g.pose().popPose();
-    }
-
-    /** @param drawn l'expression à poser sur ce visage, ou {@code null} @param front devant la deuxième couche du skin */
-    void face(ResourceLocation skin, ResourceLocation drawn, boolean front, int x, int y, int size) {
-        g.blit(skin, x, y, size, size, 8, 8, 8, 8, 64, 64);
-        if (drawn != null && !front) g.blit(drawn, x, y, size, size, 0, 0, 1, 1, 1, 1);
-        RenderSystem.enableBlend();
-        g.blit(skin, x, y, size, size, 40, 8, 8, 8, 64, 64);
-        RenderSystem.disableBlend();
-        if (drawn != null && front) g.blit(drawn, x, y, size, size, 0, 0, 1, 1, 1, 1);
-    }
-
-    io.github.yanney.photostudio.Game.Shown card(Gallery gallery, java.nio.file.Path image, String title, boolean light, int x, int y, int w, int h) {
-        return Thumb.card(g, font, gallery, image, title, light, x, y, w, h);
-    }
-
-    void picture(ResourceLocation id, int x, int y, int w, int h, float strength) {
-        RenderSystem.enableBlend();
-        g.setColor(1, 1, 1, strength);
-        g.blit(id, x, y, w, h, 0, 0, 1, 1, 1, 1);
-        g.setColor(1, 1, 1, 1);
-    }
-
-    @Override
-    public int width() {
-        return width;
-    }
-
-    @Override
-    public int height() {
-        return height;
-    }
-
-    @Override
-    public void fill(int x0, int y0, int x1, int y1, int argb) {
-        g.fill(x0, y0, x1, y1, argb);
-    }
-
-    @Override
-    public void clip(int x0, int y0, int x1, int y1) {
-        g.enableScissor(x0, y0, x1, y1);
-    }
-
-    @Override
-    public void unclip() {
-        g.disableScissor();
-    }
-
-    @Override
-    public void raise() {
-        // Les petites images d'objets sont dessinées loin devant le reste.
-        g.pose().pushPose();
-        g.pose().translate(0, 0, RAISED);
-    }
-
-    @Override
-    public void lower() {
-        g.pose().popPose();
-    }
-
-    @Override
-    public void sheet(int x, int y, int u, int v, int w, int h) {
-        g.blit(SHEET, x, y, u, v, w, h);
-    }
-
-    @Override
-    public void text(String s, int x, int y, int argb) {
-        g.drawString(font, s, x, y, argb, false);
-    }
-
-    @Override
-    public int textWidth(String s) {
-        return font.width(s);
     }
 }

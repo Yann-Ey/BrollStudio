@@ -68,8 +68,25 @@ public final class PhotoScene {
     /** Un vrai bloc du monde, fissuré comme si quelqu'un était en train de le casser. */
     public record Crack(int x, int y, int z, int level) {}
 
+    /** Un temps fort d'une partie filmée, monté par le studio : de quoi y retourner. */
+    public static final class Take {
+        /** Le numéro de la partie, et le nom du temps fort. */
+        public String reel = "", name = "";
+        /** Son repère, l'instant photographié, et l'angle choisi parmi ceux proposés. */
+        public int tick, shot, angle;
+        /** Les passants : là à cet instant, mais cachés au départ. */
+        public List<Integer> extras = new ArrayList<>();
+
+        /** Le nom de ses fichiers. */
+        public String key() {
+            return reel + "-" + tick;
+        }
+    }
+
     /** Celui sous lequel le joueur l'a gardée, vide sinon. Il sert à reconnaître ses photos. */
     public String name = "";
+    /** Le temps fort qu'elle montre, ou {@code null}. Ce qu'on y change est gardé tout seul avec lui. */
+    public Take take;
     public List<Figure> figures = new ArrayList<>();
     public List<Crack> cracks = new ArrayList<>();
     public Shot camera = new Shot();
@@ -138,6 +155,9 @@ public final class PhotoScene {
     /** Un fichier écrit à la main ou par une vieille version peut avoir des trous. */
     private void mend() {
         if (name == null) name = "";
+        if (take != null && (take.reel == null || !take.reel.matches("[0-9a-fA-F-]{8,64}"))) take = null;
+        if (take != null && take.name == null) take.name = "";
+        if (take != null && take.extras == null) take.extras = new ArrayList<>();
         if (figures == null) figures = new ArrayList<>();
         if (shots == null) shots = new ArrayList<>();
         if (camera == null) camera = new Shot();
@@ -236,7 +256,7 @@ public final class PhotoScene {
         for (var field : PhotoScene.class.getFields()) {
             if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
             boolean mine = switch (field.getName()) {
-                case "name", "variants", "variant", "sameCast", "sameShots", "sameCracks", "sameCamera" -> true;
+                case "name", "take", "variants", "variant", "sameCast", "sameShots", "sameCracks", "sameCamera" -> true;
                 case "camera" -> sameCamera;
                 case "figures" -> sameCast;
                 case "shots" -> sameShots;

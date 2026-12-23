@@ -58,8 +58,11 @@ final class Cast {
         }
     }
 
+    private record Look(String role, String guise) {}
+
     private static final class Puppet {
-        String role = "", wanted = "";
+        /** Ce qu'il est, et ce qu'on lui demande d'être. */
+        Look look, wanted;
         long since;
         Entity entity;
         /** Animation de Cobblemon en cours, avec son instant. */
@@ -114,12 +117,13 @@ final class Cast {
         stage.props.keep(puppets.keySet());
         for (Figure f : scene.figures) {
             Puppet p = puppets.computeIfAbsent(f.id, k -> new Puppet());
-            if (!p.wanted.equals(f.role)) {
-                p.wanted = f.role;
-                p.since = p.role.isEmpty() ? 0 : System.currentTimeMillis();
+            Look look = new Look(f.role, f.guise);
+            if (!look.equals(p.wanted)) {
+                p.wanted = look;
+                p.since = p.look == null ? 0 : System.currentTimeMillis();
             }
-            if (!p.role.equals(p.wanted) && (stage.shooting() != null || System.currentTimeMillis() - p.since > PATIENCE)) {
-                p.role = p.wanted;
+            if (!p.wanted.equals(p.look) && (stage.shooting() != null || System.currentTimeMillis() - p.since > PATIENCE)) {
+                p.look = p.wanted;
                 Entity made = create(f);
                 // Un nom pas encore complet ne fait pas disparaître le personnage précédent.
                 if (made != null) replace(p, made, f.id);
@@ -151,6 +155,7 @@ final class Cast {
             if (f.isPokemon()) return pokemon(f.subject());
             if (f.isProp()) return stage.props.make(f, level) ? new Marker(EntityType.MARKER, level) : null;
             Entity made = summon(f.subject());
+            if (made != null && !f.guise.isEmpty()) Guise.wear(made, f.guise);
             // Une créature a des membres et un équipement, une flèche ou un bateau n'en ont pas.
             return made instanceof LivingEntity == f.isMob() ? made : null;
         } catch (RuntimeException e) {

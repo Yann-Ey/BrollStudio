@@ -137,6 +137,12 @@ final class Lineage {
         return id.getNamespace().equals("cobblemon") ? id.getPath() : id.toString();
     }
 
+    /** Le nom de l'espèce dans la langue du jeu, ou son nom de code si ce jeu ne la connaît pas. */
+    static String title(ResourceLocation id) {
+        Species s = PokemonSpecies.getByIdentifier(id);
+        return s == null ? id.getPath() : s.getTranslatedName().getString();
+    }
+
     static List<Game.Trait> traits(String subject) {
         List<String> words = words(subject);
         Species s = species(subject);

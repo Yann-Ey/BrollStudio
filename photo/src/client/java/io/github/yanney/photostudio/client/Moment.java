@@ -4,6 +4,7 @@ import com.cobblemon.mod.common.entity.PoseType;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.Scout;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.commands.arguments.item.ItemInput;
@@ -39,18 +40,47 @@ final class Moment {
 
     private Moment() {}
 
+    /** Les êtres vivants qu'on voit autour de cet endroit, le plus proche d'abord. */
+    private static List<LivingEntity> near(Stage stage, Vec3 eye) {
+        List<LivingEntity> near = new ArrayList<>();
+        for (Entity e : Minecraft.getInstance().level.entitiesForRendering()) {
+            if (e instanceof LivingEntity l && !(e instanceof ArmorStand) && !e.isSpectator() && !e.isInvisible() && stage.cast.figure(e) == null && e.distanceToSqr(eye) < FAR * FAR) near.add(l);
+        }
+        near.sort(Comparator.comparingDouble(e -> e.distanceToSqr(eye)));
+        return near.subList(0, Math.min(MOST, near.size()));
+    }
+
+    /** Ceux qu'on voit autour du joueur, et ce qu'ils font là. */
+    static List<Scout.Seen> seen(Stage stage) {
+        Minecraft mc = Minecraft.getInstance();
+        int recorder = Projector.recorder();
+        List<Scout.Seen> all = new ArrayList<>();
+        for (LivingEntity e : near(stage, mc.player.getEyePosition())) all.add(new Scout.Seen(figure(e, mc.level), name(e), part(e, recorder)));
+        return all;
+    }
+
+    /** L'espèce d'un Pokémon plutôt que son surnom : c'est elle qu'on lit dans le nom d'un temps fort. */
+    private static String name(LivingEntity e) {
+        return e instanceof PokemonEntity p ? Lineage.title(ResourceLocation.parse(p.getEntityData().get(PokemonEntity.getSPECIES()))) : e.getName().getString();
+    }
+
+    private static Scout.Part part(LivingEntity e, int recorder) {
+        if (e.getId() == recorder) return Scout.Part.SELF;
+        if (e instanceof Player) return Scout.Part.PLAYER;
+        if (e instanceof PokemonEntity p) return p.getOwnerUUID() != null ? Scout.Part.PARTNER : Scout.Part.OTHER;
+        // Les dresseurs de Cobblemon, d'Easy NPC et de Radical Cobblemon Trainers.
+        String kind = EntityType.getKey(e.getType()).toString();
+        return kind.contains("npc") || kind.contains("trainer") ? Scout.Part.TRAINER : Scout.Part.OTHER;
+    }
+
     static List<Figure> around(Stage stage) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         PhotoScene.Shot c = stage.studio.scene.camera;
         Vec3 eye = new Vec3(c.x, c.y, c.z);
-        List<Entity> near = new ArrayList<>();
-        for (Entity e : level.entitiesForRendering()) {
-            if (e instanceof LivingEntity && !(e instanceof ArmorStand) && !e.isSpectator() && !e.isInvisible() && stage.cast.figure(e) == null && e.distanceToSqr(eye) < FAR * FAR) near.add(e);
-        }
-        near.sort(Comparator.comparingDouble(e -> e.distanceToSqr(eye)));
+        List<LivingEntity> near = near(stage, eye);
         List<Figure> all = new ArrayList<>();
-        for (Entity e : near.subList(0, Math.min(MOST, near.size()))) all.add(figure((LivingEntity) e, level));
+        for (LivingEntity e : near) all.add(figure(e, level));
         // En jeu comme au début d'un replay, la caméra est dans la tête du joueur : elle recule pour le montrer.
         if (near.stream().anyMatch(e -> e.getBoundingBox().inflate(0.4).contains(eye))) stepBack(c, eye, mc);
         return all;
@@ -94,6 +124,8 @@ final class Moment {
         }
         if (e.isCrouching()) f.stance = "CROUCHING";
         for (int i = 0; i < SLOTS.length; i++) f.gear[i] = item(e.getItemBySlot(SLOTS[i]), level);
+        // Ceux du jeu se décrivent en clair dans leur nom, comme dans /summon.
+        if (f.isMob() && !EntityType.getKey(e.getType()).getNamespace().equals("minecraft")) f.guise = Guise.of(e);
         return f;
     }
 

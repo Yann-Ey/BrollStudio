@@ -62,6 +62,10 @@ final class Sight implements Fit.Eye {
             // L'image est plus large que la photo, pour voir aussi ce qui en dépasse.
             for (int i = 0; i < 4; i++) box[i] = (float) ((box[i] - .5) * Fit.WIDE + .5);
             return box;
+        } catch (RuntimeException e) {
+            // Un autre mod peut refuser de dessiner l'un d'eux hors du monde : la photo se cadre alors d'après leur taille.
+            System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Cadrage impossible à mesurer", e);
+            return null;
         } finally {
             if (image != null) MemoryUtil.memFree(image);
             view.eye = oldEye;

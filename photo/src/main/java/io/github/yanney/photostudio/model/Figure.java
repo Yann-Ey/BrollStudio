@@ -29,6 +29,8 @@ public final class Figure {
     public int id;
     /** {@code player:Pseudo skin=fichier}, {@code pokemon:pikachu shiny}, {@code mob:creeper}, {@code block:lantern[hanging=true]}. */
     public String role = PLAYER;
+    /** L'apparence d'un être d'un autre mod vu dans le monde, un dresseur par exemple. Vide : celle qu'il a d'habitude. */
+    public String guise = "";
     public double x, y, z;
     public float yaw, scale = 1;
     /** La tête, par rapport au corps. */

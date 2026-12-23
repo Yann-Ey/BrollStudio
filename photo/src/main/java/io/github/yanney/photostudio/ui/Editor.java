@@ -25,7 +25,7 @@ public final class Editor implements Rows.Host {
         }
     }
 
-    enum Window { NONE, ASK, FOUND, SETTINGS, VERSIONS, SERIES, PHOTO, COMPARE }
+    enum Window { NONE, ASK, FOUND, LEAVE, SETTINGS, VERSIONS, SERIES, PHOTO, COMPARE, REELS }
 
     /** Temps laissé pour lire un message, en millisecondes. */
     private static final long NOTICE = 7000;
@@ -44,6 +44,8 @@ public final class Editor implements Rows.Host {
     private Tab tab = Tab.ACTOR;
     private Window window = Window.NONE;
     private boolean panels = true;
+    /** Vrai sur l'écran titre : sans monde, il n'y a que la liste des temps forts. */
+    private boolean lobby;
     private final int[] scroll = new int[Tab.values().length];
     private int castScroll, content, frame;
     private String told = "";
@@ -60,6 +62,15 @@ public final class Editor implements Rows.Host {
         actor = new ActorTab(this);
         world = new WorldTab(this);
         camera = new CameraTab(this);
+    }
+
+    /** Le studio sans monde : la liste des temps forts, seule. */
+    public static Editor lobby(Studio studio) {
+        Editor e = new Editor(studio);
+        e.lobby = true;
+        e.panels = false;
+        e.window = Window.REELS;
+        return e;
     }
 
     private static int left(int width) {
@@ -82,7 +93,7 @@ public final class Editor implements Rows.Host {
 
     public void release() {
         kit.release();
-        studio.commit();
+        if (!lobby) studio.commit();
     }
 
     public void fine(boolean shift) {
@@ -129,7 +140,7 @@ public final class Editor implements Rows.Host {
         else if (escape) {
             if (kit.popped()) kit.shut();
             else if (studio.asking()) studio.answered();
-            else if (!studio.found.isEmpty()) studio.answerFound(false);
+            else if (studio.lost()) studio.answerFound(false);
             else if (window != Window.NONE) window(Window.NONE);
             else if (picker.open) picker.close();
             else if (editing) kit.blur();
@@ -293,7 +304,7 @@ public final class Editor implements Rows.Host {
     }
 
     Window window() {
-        return studio.asking() ? Window.ASK : !studio.found.isEmpty() ? Window.FOUND : window;
+        return lobby ? window : studio.asking() ? Window.ASK : studio.lost() ? Window.FOUND : window;
     }
 
     void window(Window to) {
@@ -377,7 +388,7 @@ public final class Editor implements Rows.Host {
         if (!f.isPlayer() || !role.startsWith(Figure.PLAYER)) {
             f.limbs.clear();
             f.hooks = new Figure().hooks;
-            f.stance = f.action = f.coat = "";
+            f.stance = f.action = f.coat = f.guise = "";
         }
         f.role = role;
         studio.part = "";
@@ -398,9 +409,20 @@ public final class Editor implements Rows.Host {
     public void draw(Board c, Pane pane, int mx, int my) {
         kit.accent = 0xFF000000 | studio.settings.accent;
         kit.begin(c, mx, my);
+        if (lobby) {
+            windows.draw(window);
+            kit.popups();
+            kit.end();
+            return;
+        }
         frame++;
         if (studio.compared) window(Window.COMPARE);
         studio.compared = false;
+        if (studio.reels.landed) {
+            show(Tab.SAVED);
+            saved.reels();
+        }
+        studio.reels.landed = false;
         int w = c.width(), h = c.height();
         frame(c, pane, w, h);
         Window over = window();

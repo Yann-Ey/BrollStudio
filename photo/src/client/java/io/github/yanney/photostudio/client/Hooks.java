@@ -16,6 +16,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.model.ElytraModel;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.particle.Particle;
@@ -31,9 +32,12 @@ import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.nio.file.Path;
+
 /** Ce que les mixins ont le droit de demander au studio. */
 public final class Hooks {
     private static Limbs posed;
+    private static Path opening;
 
     private Hooks() {}
 
@@ -44,6 +48,29 @@ public final class Hooks {
     private static Figure figure(Entity e) {
         // Les personnages du studio ont tous un numéro négatif : le test ne coûte rien aux autres.
         return e.getId() < 0 && stage() != null ? stage().cast.figure(e) : null;
+    }
+
+    /** Flashback commence à ouvrir cette partie filmée, ou {@code null} quand c'est fait. */
+    public static void replayOpening(Path replay) {
+        opening = replay;
+    }
+
+    /** Entre deux mondes. */
+    public static void worldOpening() {
+        if (opening != null) Order.restore(opening);
+        opening = null;
+    }
+
+    /** Vrai si un écran du studio est ouvert : il a besoin de la souris. */
+    public static boolean pointing() {
+        return Minecraft.getInstance().screen instanceof BoardScreen;
+    }
+
+    /** Vrai si l'écran du studio doit rester comme il est : on lui demande de se remplacer lui-même, ou on le fait hors du jeu. */
+    public static boolean stays(Screen next) {
+        Minecraft mc = Minecraft.getInstance();
+        // Tout au début, le jeu ouvre un écran avant d'exister pour les autres.
+        return mc != null && mc.screen instanceof BoardScreen && (next == mc.screen || !mc.isSameThread());
     }
 
     /** Au tout début de chaque image. */
