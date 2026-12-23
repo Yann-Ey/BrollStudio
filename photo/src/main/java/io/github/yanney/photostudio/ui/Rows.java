@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.function.IntPredicate;
 import java.util.function.UnaryOperator;
 
 /** Des réglages les uns sous les autres : le nom à gauche, ce qu'on règle à droite. */
@@ -161,15 +162,20 @@ final class Rows {
         return k.shows(ry, TALL + 2) && k.strong(s, x, ry, w, TALL + 2, enabled);
     }
 
-    /** Plusieurs boutons côte à côte. @param on celui qui est allumé, ou -1. @return celui qu'on vient de cliquer, ou -1 */
-    int buttons(int on, Sign[] signs, String... labels) {
+    /** Plusieurs boutons côte à côte. @param on ceux qui sont allumés. @return celui qu'on vient de cliquer, ou -1 */
+    int buttons(IntPredicate on, Sign[] signs, String... labels) {
         int ry = next(STEP), hit = -1, n = labels.length;
         if (!k.shows(ry, TALL)) return -1;
         for (int i = 0; i < n; i++) {
             int a = x + (w + 2) * i / n, b = x + (w + 2) * (i + 1) / n - 2;
-            if (k.button(signs == null ? null : signs[i], labels[i], a, ry, b - a, TALL, i == on, true)) hit = i;
+            if (k.button(signs == null ? null : signs[i], labels[i], a, ry, b - a, TALL, on.test(i), true)) hit = i;
         }
         return hit;
+    }
+
+    /** @param on le seul allumé, ou -1 */
+    int buttons(int on, Sign[] signs, String... labels) {
+        return buttons(i -> i == on, signs, labels);
     }
 
     int buttons(int on, String... labels) {

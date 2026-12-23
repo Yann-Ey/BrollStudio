@@ -151,9 +151,11 @@ public final class Studio {
         commit();
         String json = back ? history.undo() : history.redo();
         if (json == null) return;
-        PhotoScene.Shot camera = scene.camera;
+        PhotoScene old = scene;
         scene = PhotoScene.fromJson(json);
-        scene.camera = camera;
+        // Annuler un changement de version rend aussi à l'autre version son propre cadrage.
+        PhotoScene other = scene.sameCamera || scene.variant == old.variant || scene.variant >= old.variants.size() ? null : old.variants.get(scene.variant).scene;
+        scene.camera = other == null ? old.camera : other.camera;
         if (figure() == null) select(0);
         also.removeIf(id -> scene.find(id) == null);
         if (crowdMade.isEmpty()) crowdMissing = 0;
@@ -180,8 +182,9 @@ public final class Studio {
         settled();
     }
 
-    /** Un personnage choisi peut ne pas exister dans l'autre version. */
+    /** Un personnage choisi peut ne pas exister dans l'autre version, et « revenir à la vue d'avant » parlait de la première. */
     private void settled() {
+        if (!scene.sameCamera) before = framed = null;
         also.removeIf(id -> scene.find(id) == null);
         if (figure() == null) select(also.isEmpty() ? 0 : also.iterator().next());
         commit();

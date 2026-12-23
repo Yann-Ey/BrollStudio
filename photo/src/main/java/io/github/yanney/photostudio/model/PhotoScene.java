@@ -101,8 +101,8 @@ public final class PhotoScene {
      */
     public List<Variant> variants = new ArrayList<>();
     public int variant;
-    /** Ce que toutes les versions ont en commun. */
-    public boolean sameCast, sameShots = true, sameCracks = true;
+    /** Ce que toutes les versions ont en commun. Un cadrage commun ne saute pas en passant de l'une à l'autre. */
+    public boolean sameCast, sameShots = true, sameCracks = true, sameCamera = true;
 
     /** Une version mise de côté. */
     public static final class Variant {
@@ -197,7 +197,6 @@ public final class PhotoScene {
         if (to < 0 || to >= variants.size() || to == variant) return;
         PhotoScene next = variants.get(to).scene;
         variants.get(variant).scene = aside();
-        // Le cadrage ne saute pas en passant d'une version à l'autre.
         if (next != null) take(next);
         variants.get(to).scene = null;
         variant = to;
@@ -229,7 +228,8 @@ public final class PhotoScene {
         for (var field : PhotoScene.class.getFields()) {
             if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
             boolean mine = switch (field.getName()) {
-                case "variants", "variant", "sameCast", "sameShots", "sameCracks", "camera" -> true;
+                case "variants", "variant", "sameCast", "sameShots", "sameCracks", "sameCamera" -> true;
+                case "camera" -> sameCamera;
                 case "figures" -> sameCast;
                 case "shots" -> sameShots;
                 case "cracks" -> sameCracks;
@@ -285,18 +285,27 @@ public final class PhotoScene {
         return day * 24000 + (hour >= 0 ? hour : Math.floorMod(real, 24000L));
     }
 
+    /** Rien de monté ni de réglé : l'endroit où se trouve la caméra ne compte pas. */
+    public boolean blank() {
+        PhotoScene none = new PhotoScene();
+        none.camera = camera;
+        return none.toJson().equals(toJson());
+    }
+
     /** Déplace toute la scène, caméras comprises, comme si on l'avait montée depuis ce cadrage. */
     public void moveTo(Shot to) {
-        for (Variant v : variants) if (v.scene != null) {
-            v.scene.camera = camera.copy();
-            v.scene.moveTo(to);
-        }
-        double turn = to.yaw - camera.yaw;
+        Shot from = camera.copy();
+        for (Variant v : variants) if (v.scene != null) v.scene.move(from, to);
+        move(from, to);
+    }
+
+    private void move(Shot start, Shot to) {
+        double turn = to.yaw - start.yaw;
         // Une lumière réglée à la main reste du même côté des personnages. Le ciel tourne dans l'autre sens que les regards.
         if (sunTurn != 0) sunTurn = (float) Ease.wrap(sunTurn - turn);
         // Ces fissures sont sur des blocs du monde : ailleurs, elles tomberaient n'importe où.
         cracks.clear();
-        Vec from = camera.position(), at = to.position();
+        Vec from = start.position(), at = to.position();
         for (Figure f : figures) {
             Vec p = turned(new Vec(f.x, f.y, f.z).sub(from), turn).add(at);
             f.x = p.x();

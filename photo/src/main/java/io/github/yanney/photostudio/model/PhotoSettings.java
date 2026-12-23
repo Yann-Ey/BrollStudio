@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +28,10 @@ public final class PhotoSettings {
     public boolean versions;
     /** Heures et angles de vue à essayer, comme « 7h 12h 18h30 » et « 30 50 70 ». Vide : ceux de la scène. */
     public String hours = "", fovs = "";
+    /** Les côtés d'où faire venir la lumière, une photo pour chacun. Aucun : la lumière de la scène. */
+    public Set<Sunlight.Side> lights = EnumSet.noneOf(Sunlight.Side.class);
+    /** Garder chaque image en PNG, et les ranger en calques dans un fichier Photoshop. */
+    public boolean png = true, psd = true;
     /** Image posée sur la vue pour cadrer, dans le dossier « guides ». */
     public String guide = "";
     public float guideStrength = .5f;
@@ -127,6 +132,11 @@ public final class PhotoSettings {
             if (s.looks == null) s.looks = new LinkedHashSet<>(Set.of(PLAIN));
             if (s.hours == null) s.hours = "";
             if (s.fovs == null) s.fovs = "";
+            Set<Sunlight.Side> lights = EnumSet.noneOf(Sunlight.Side.class);
+            // Un nom inconnu est lu comme null, ici aussi.
+            if (s.lights != null) for (Sunlight.Side side : s.lights) if (side != null) lights.add(side);
+            s.lights = lights;
+            if (!s.psd) s.png = true;
             if (s.guide == null) s.guide = "";
             Map<Shortcut, Integer> keys = new EnumMap<>(Shortcut.class);
             // Un raccourci inconnu, venu d'une autre version, est lu comme null.

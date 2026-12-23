@@ -182,6 +182,13 @@ public final class Pixels {
         return out;
     }
 
+    /** Une image en 65536 gris, ramenée aux 256 d'un calque. */
+    public static int[] opaque(short[] gray) {
+        int[] out = new int[gray.length];
+        for (int i = 0; i < out.length; i++) out[i] = 0xFF000000 | (gray[i] >> 8 & 255) * 0x010101;
+        return out;
+    }
+
     /** Rien de visible dans cette image. */
     public static boolean empty(int[] argb) {
         for (int c : argb) if (c >>> 24 != 0) return false;
