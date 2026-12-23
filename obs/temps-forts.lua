@@ -1,6 +1,7 @@
 -- Temps forts : pose des repères nommés sur la vidéo pendant l'enregistrement. Il ne coupe et ne monte rien.
 -- OBS > Outils > Scripts > + > ce fichier, puis OBS > Paramètres > Raccourcis clavier > « Temps forts ».
 -- À côté de la vidéo : « ... - repères.xml » pour Premiere (Fichier > Importer) et « ... - repères.txt » à lire ou à donner à une IA.
+-- Avec le mod B-roll, il note aussi l'heure exacte de la vidéo : le mod s'en sert pour poser ses plans en face, dans « ... - montage.xml ».
 
 local obs = obslua
 
@@ -152,6 +153,17 @@ function M.join(marks, m, gap)
   end
 end
 
+-- Pour le mod B-roll, une ligne par morceau sans pause : heures de début et de fin en millisecondes, première et dernière image, fichier des repères.
+function M.rush(parts, v, file)
+  local lines, frame = {}, v.first or 0
+  for _, p in ipairs(parts) do
+    local last = frame + (p.to - p.from) * v.fps_num / v.fps_den / 1000
+    lines[#lines + 1] = string.format("%.0f\t%.0f\t%.0f\t%.0f\t%s\n", p.from, p.to, frame, last, file)
+    frame = last
+  end
+  return table.concat(lines)
+end
+
 if not obs then return M end -- lancé par les tests
 
 ---------------------------------------------------------------- OBS
@@ -178,6 +190,39 @@ local function frame()
   return with_output(obs.obs_output_get_total_frames) or 0
 end
 
+-- Lua ne donne l'heure qu'à la seconde : on guette plusieurs passages à la seconde suivante avec l'horloge précise d'OBS.
+local gap, best, stop
+
+local function precise()
+  return obs.os_gettime_ns() / 1e6
+end
+
+local function listen()
+  best = math.max(best, os.time() * 1000 - precise())
+  if precise() < stop then return end
+  gap = best
+  obs.remove_current_callback()
+end
+
+local function tune()
+  best, stop = -math.huge, precise() + 3100
+  obs.timer_add(listen, 1)
+end
+
+-- L'heure de l'ordinateur en millisecondes.
+local function now_ms()
+  return gap and precise() + gap or os.time() * 1000
+end
+
+local function resume()
+  rec.parts[#rec.parts + 1] = { from = now_ms() }
+end
+
+local function pause()
+  local part = rec.parts[#rec.parts]
+  part.to = part.to or now_ms()
+end
+
 local function begin()
   local video = obs.obs_video_info()
   obs.obs_get_video_info(video)
@@ -192,9 +237,11 @@ local function begin()
     end
   end)
   rec = { path = path, fps_num = video.fps_num, fps_den = video.fps_den, width = video.output_width, height = video.output_height,
-    tracks = math.max(1, tracks), marks = {}, open = {}, count = {}, total = 0, started = os.date("%Y-%m-%d %H:%M:%S") }
+    tracks = math.max(1, tracks), marks = {}, open = {}, count = {}, parts = {}, first = frame(), total = 0, started = os.date("%Y-%m-%d %H:%M:%S") }
+  resume()
 end
 
+-- Rend le fichier des repères, ou rien s'il n'y en a pas.
 local function save()
   if not rec or #rec.marks == 0 then return end
   local folder, base, ext = M.split(rec.path)
@@ -208,12 +255,10 @@ local function save()
   local v = { path = folder .. name, name = name, base = base, fps_num = rec.fps_num, fps_den = rec.fps_den,
     width = rec.width, height = rec.height, tracks = rec.tracks, total = math.max(1, rec.total), started = rec.started }
   local target = folder .. base .. " - repères"
-  if write(target .. ".xml", M.build(v, rec.marks)) and write(target .. ".txt", M.text(v, rec.marks)) then
-    last = string.format("%d repère(s) dans : %s.xml et .txt", #rec.marks, target)
-  else
-    last = "Impossible d'écrire : " .. target
-  end
+  local done = write(target .. ".xml", M.build(v, rec.marks)) and write(target .. ".txt", M.text(v, rec.marks))
+  last = done and string.format("%d repère(s) dans : %s.xml et .txt", #rec.marks, target) or "Impossible d'écrire : " .. target
   obs.script_log(obs.LOG_INFO, last)
+  return done and target .. ".xml"
 end
 
 local function active()
@@ -245,7 +290,8 @@ end
 
 -- Le mod B-roll ajoute une ligne à ce fichier à chaque moment important du jeu.
 local appdata, home = os.getenv("APPDATA"), os.getenv("HOME")
-local GAME = appdata and appdata .. "\\brollstudio\\reperes.txt" or (home or "") .. "/.brollstudio/reperes.txt"
+local SHARED = appdata and appdata .. "\\brollstudio\\" or (home or "") .. "/.brollstudio/"
+local GAME, RUSHES = SHARED .. "reperes.txt", SHARED .. "rushs.txt"
 local read_to = 0
 
 local function read_game()
@@ -295,13 +341,26 @@ end
 local function on_event(event)
   if event == obs.OBS_FRONTEND_EVENT_RECORDING_STARTED then
     begin()
-  elseif event == obs.OBS_FRONTEND_EVENT_RECORDING_STOPPED and rec then
+  elseif not rec then
+    return
+  elseif event == obs.OBS_FRONTEND_EVENT_RECORDING_PAUSED or event == obs.OBS_FRONTEND_EVENT_RECORDING_STOPPING then
+    pause()
+  elseif event == obs.OBS_FRONTEND_EVENT_RECORDING_UNPAUSED then
+    resume()
+  elseif event == obs.OBS_FRONTEND_EVENT_RECORDING_STOPPED then
+    pause()
     rec.total = math.max(frame() - 1, 1) -- la dernière image comptée n'est pas toujours écrite
     -- Un passage jamais refermé va jusqu'à la fin de la vidéo.
     for _, kind in ipairs({ KEEP, CUT }) do
       if rec.open[kind] then mark(kind, rec.open[kind], rec.total) end
     end
-    save()
+    local file = save()
+    -- Sans le mod B-roll, ce dossier n'existe pas et rien n'est écrit.
+    local rushes = file and io.open(RUSHES, "ab")
+    if rushes then
+      rushes:write(M.rush(rec.parts, rec, file))
+      rushes:close()
+    end
     rec = nil
   end
 end
@@ -349,6 +408,8 @@ function script_load(s)
   obs.obs_frontend_add_event_callback(on_event)
   read_game() -- ce qui date d'avant ne concerne pas cette vidéo
   obs.timer_add(read_game, 250)
+  tune()
+  obs.timer_add(tune, 60000)
   if obs.obs_frontend_recording_active() then begin() end
 end
 

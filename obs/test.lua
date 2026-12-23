@@ -31,6 +31,9 @@ local text = M.text(v, marks)
 assert(text:find("Début de l'enregistrement : 2026-12-22 21:35:10\n", 1, true), text)
 assert(text:find("00:00:00 à 00:00:35 | GARDER | Capture Évoli + Succès | action à 00:00:17", 1, true), text)
 assert(text:find("00:00:03 à 00:00:05 | JETER  | À couper 1\n", 1, true), text)
+-- Cinq secondes, une pause, puis deux secondes : la vidéo reprend à l'image où elle s'était arrêtée.
+eq(M.rush({ { from = 1766420000250, to = 1766420005250 }, { from = 1766420065000, to = 1766420067000 } }, v, "/tmp/a - repères.xml"),
+  "1766420000250\t1766420005250\t0\t300\t/tmp/a - repères.xml\n1766420065000\t1766420067000\t300\t420\t/tmp/a - repères.xml\n")
 if arg[1] then
   local f = assert(io.open(arg[1], "wb"))
   f:write(xml)

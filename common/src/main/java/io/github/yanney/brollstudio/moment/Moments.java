@@ -36,6 +36,8 @@ public final class Moments {
     /** Début d'un passage à garder ou à couper, en ticks de l'enregistrement, ou -1. */
     private int keepFrom = -1, cutFrom = -1;
     private int clock, lastSample;
+    /** Le dernier tick commencé pendant un enregistrement. */
+    private Journal.Clock begun;
     /** Le combat en cours, ou {@code null}, et le tick de l'enregistrement où il a commencé. */
     private Fight fight;
     private int fightFrom;
@@ -81,6 +83,17 @@ public final class Moments {
     private void around(Kind kind, String name) {
         Flashback.Recording now = flashback.recording();
         if (now != null && journal != null) journal.moment(new Journal.Moment(kind, name, now.tick(), -1, -1));
+    }
+
+    /**
+     * Au tout début d'un tick : Flashback ne l'a pas encore compté, alors qu'à la fin cela dépend de l'ordre des mods. En pause,
+     * le même tick recommence sans être écrit : seul son dernier début compte.
+     */
+    public void starting() {
+        Flashback.Recording now = flashback.recording();
+        int next = now == null ? 0 : now.tick() + 1;
+        if (begun != null && begun.tick() != next && journal != null) journal.clock(begun.tick(), begun.time());
+        begun = now == null ? null : new Journal.Clock(next, System.currentTimeMillis());
     }
 
     /** À chaque tick, dans un monde. */
@@ -188,11 +201,11 @@ public final class Moments {
             recording = now.id();
             journal = new Journal(file(recording));
             journal.owner(game.player());
+            begun = null;
             lastSample = -SECOND;
         }
         if (jumped && now.tick() > lastSample || now.tick() - lastSample >= SECOND) {
             lastSample = now.tick();
-            journal.clock(now.tick(), System.currentTimeMillis());
             journal.sample(OutsideShot.look(now.tick(), dimension, game.self(1), game.watched(), ((OutsideShot.Sight) game::clear).past(game.crowd())));
             beat(now.tick());
         }

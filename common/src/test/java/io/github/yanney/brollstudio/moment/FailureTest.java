@@ -68,14 +68,32 @@ class FailureTest {
         assertEquals(2, read.clocks.size());
         assertEquals(start + 5_030, read.time(100));
         assertEquals(start + 600_000 + 15_000, read.time(300));
+        assertEquals(List.of(new Journal.Span(100, 200, start + 5_030)), read.spans(100, 200));
+        assertEquals(List.of(new Journal.Span(100, 220, start + 5_030), new Journal.Span(220, 400, start + 600_000 + 11_000)), read.spans(100, 400), "coupé à la pause");
         assertFalse(read.exported);
         read.exported();
         assertTrue(Journal.read(file).exported);
     }
 
     @Test
+    void aHiccupIsNotAPause(@TempDir Path folder) {
+        Journal j = new Journal(folder.resolve("a.jsonl"));
+        long start = 1_766_430_000_000L;
+        for (int t = 0; t < 200; t++) {
+            // Au tick 50, l'image se fige 300 ms puis le jeu rattrape ; au 100, il se fige 800 ms et en perd 300 pour de bon.
+            long due = start + t * 50L + (t >= 100 ? 300 : 0), stuck = t >= 100 ? start + 100 * 50 + 750 : t >= 50 ? start + 50 * 50 + 300 : 0;
+            j.clock(t, Math.max(due, stuck) + t * 7 % 12);
+        }
+        assertEquals(List.of(0, 100), j.clocks.stream().map(Journal.Clock::tick).toList());
+        assertEquals(start + 150 * 50 + 300, j.time(150), 12);
+        assertEquals(2, j.spans(0, 199).size());
+    }
+
+    @Test
     void oldGamesHaveNoRealTime(@TempDir Path folder) {
-        assertEquals(-1, new Journal(folder.resolve("a.jsonl")).time(100));
+        Journal old = new Journal(folder.resolve("a.jsonl"));
+        assertEquals(-1, old.time(100));
+        assertEquals(List.of(), old.spans(100, 300));
     }
 
     @Test

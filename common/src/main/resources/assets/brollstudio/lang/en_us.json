@@ -169,6 +169,7 @@
   "brollstudio.menu.plan.nothing": "No shots",
   "brollstudio.export.done": "All shots are in brollstudio/videos",
   "brollstudio.export.stopped": "Export stopped",
+  "brollstudio.premiere.done": "Premiere file ready, next to the OBS video",
   "brollstudio.menu.mark.fall": "My falls",
   "brollstudio.menu.mark.miss": "Missed balls",
   "brollstudio.menu.mark.try": "New tries",

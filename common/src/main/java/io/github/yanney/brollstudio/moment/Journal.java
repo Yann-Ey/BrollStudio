@@ -9,6 +9,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
  * Ce qui s'est passé pendant un enregistrement Flashback, une ligne à la fois : si le jeu plante, tout ce qui précède est
@@ -34,13 +35,20 @@ public final class Journal {
         }
     }
 
+    /** Un passage du replay joué d'une traite, de tick à tick, et l'heure réelle de son début en millisecondes. */
+    public record Span(int from, int to, long time) {}
+
     private static final int SECOND = 20;
+    /** En millisecondes : l'avance ou le retard normal d'un tick, et le retard à partir duquel un plan est coupé en deux. */
+    private static final int SLACK = 15, CUT = 200;
 
     public final List<OutsideShot.Sample> samples = new ArrayList<>();
     public final List<Moment> moments = new ArrayList<>();
     final List<BattleShot.Beat> beats = new ArrayList<>();
     final List<Referee.Blow> blows = new ArrayList<>();
     final List<Clock> clocks = new ArrayList<>();
+    /** Le premier tick en retard, à l'heure la plus tôt vue depuis, ou {@code null} si le jeu suit. */
+    private Clock slip;
     /** Le joueur qui enregistre : son pseudo est caché sur les plans. */
     UUID who;
     /** Les plans ont déjà été ajoutés : ceux qu'on efface dans Flashback ne reviennent pas. */
@@ -107,10 +115,21 @@ public final class Journal {
         save();
     }
 
-    /** Ne garde une heure que si la précédente ne la donne plus à une demi-seconde près. */
+    /**
+     * À appeler à chaque tick. Le jeu rattrape aussitôt un simple à-coup : un retard ne compte que s'il dure une seconde, parce
+     * que la partie a été en pause ou s'est vraiment figée.
+     */
     void clock(int tick, long time) {
-        if (!clocks.isEmpty() && Math.abs(clocks.getLast().at(tick) - time) < 500) return;
         Clock now = new Clock(tick, time);
+        long late = clocks.isEmpty() ? -SLACK - 1 : time - clocks.getLast().at(tick);
+        if (late > SLACK) {
+            if (slip == null) slip = now;
+            else if (time < slip.at(tick)) slip = new Clock(slip.tick, now.at(slip.tick));
+            if (tick - slip.tick < SECOND) return;
+            now = slip;
+        }
+        slip = null;
+        if (Math.abs(late) <= SLACK) return;
         clocks.add(now);
         write(Line.of(now));
     }
@@ -120,6 +139,27 @@ public final class Journal {
         Clock before = null;
         for (Clock c : clocks) if (before == null || c.tick <= tick) before = c;
         return before == null ? -1 : before.at(tick);
+    }
+
+    /** Ce plan, coupé partout où le jeu s'est arrêté : pendant une pause la vidéo d'OBS avance, le replay non. Vide sans heure connue. */
+    public List<Span> spans(int from, int to) {
+        List<Span> all = new ArrayList<>();
+        if (clocks.isEmpty()) return all;
+        int start = from;
+        for (int i = 1; i < clocks.size(); i++) {
+            Clock c = clocks.get(i);
+            if (c.tick <= start || c.tick >= to || Math.abs(c.time - clocks.get(i - 1).at(c.tick)) < CUT) continue;
+            all.add(span(start, c.tick));
+            start = c.tick;
+        }
+        all.add(span(start, to));
+        return all;
+    }
+
+    /** Un petit retard en route ne coupe pas le plan : l'heure retenue est celle qui convient à sa plus grande partie. */
+    private Span span(int from, int to) {
+        long[] starts = IntStream.rangeClosed(0, (to - from) / SECOND).mapToLong(s -> time(from + s * SECOND) - s * 1000L).sorted().toArray();
+        return new Span(from, to, starts[starts.length / 2]);
     }
 
     public void exported() {

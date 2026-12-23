@@ -10,6 +10,7 @@ import io.github.yanney.brollstudio.film.Shaders;
 import io.github.yanney.brollstudio.link.Rpc.Refused;
 import io.github.yanney.brollstudio.link.Rpc.Tool;
 import io.github.yanney.brollstudio.math.Vec;
+import io.github.yanney.brollstudio.montage.Premiere;
 import io.github.yanney.brollstudio.moment.Journal;
 import io.github.yanney.brollstudio.moment.OutsideShot;
 import io.github.yanney.brollstudio.moment.Plan;
@@ -52,19 +53,26 @@ final class Tools {
     private static final int WIDTH = 640, SECOND = 20;
     private static final DateTimeFormatter FOLDER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss"), HOUR = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    /** @param all demandé avec tous les autres depuis le menu */
-    private record Export(int scene, String name, Path file, boolean full, boolean all) {}
+    /**
+     * @param all demandé avec tous les autres depuis le menu
+     * @param spans l'heure réelle de chaque passage du plan, vide si la partie a été enregistrée sans
+     */
+    private record Export(int scene, String name, Path file, boolean full, boolean all, List<Journal.Span> spans) {}
 
     private final Studio studio;
+    private final Premiere premiere;
     private final Map<String, Tool> tools = new LinkedHashMap<>();
     private final Deque<Export> waiting = new ArrayDeque<>();
     private final List<Export> done = new ArrayList<>();
     private volatile Export current;
+    /** L'export de Flashback qui fait {@code current}, ou {@code null} s'il n'a pas pu partir. */
+    private Object job;
     /** Le dernier export de tous les plans a été annulé. */
     private boolean stopped;
 
-    Tools(Studio studio) {
+    Tools(Studio studio, Premiere premiere) {
         this.studio = studio;
+        this.premiere = premiere;
         add("etat", "Où en est le jeu : replays disponibles, replay ouvert, moments marqués, plans, préréglages, shaders, exports.", "{}", true, a -> List.of(state()));
         add("ouvrir_replay", "Ouvre un replay. Impossible pendant une partie normale. Rappeler « etat » pour savoir quand il est prêt.", """
                 {"nom": {"type": "string", "description": "Nom du fichier donné par « etat »"}}""", false, this::open, "nom");
@@ -162,6 +170,8 @@ final class Tools {
             }
         }
         if (!files.isEmpty()) o.add("exports_finis", files);
+        List<Path> montages = premiere.made();
+        if (!montages.isEmpty()) o.add("fichiers_premiere", Json.COMPACT.toJsonTree(montages.stream().map(Path::toString).toList()));
         // Pendant un export, le fil du jeu est occupé : on répond avec ce qu'on sait déjà.
         if (now != null || Replays.exporting()) return Json.GSON.toJson(o);
         return inGame(() -> {
@@ -433,9 +443,8 @@ final class Tools {
             Path folder = Files.createDirectories(studio.game.folder().resolve("videos").toAbsolutePath());
             List<Export> asked = new ArrayList<>();
             for (int n : numbers) {
-                String name = scene(n).name();
-                Path file = file(folder, name + (full ? "" : " (aperçu)"), asked.stream().map(Export::file).toList());
-                asked.add(new Export(n, name, file, full, false));
+                Replays.Scene s = scene(n);
+                asked.add(export(n, s, file(folder, s.name() + (full ? "" : " (aperçu)"), asked.stream().map(Export::file).toList()), full, false));
             }
             synchronized (waiting) {
                 waiting.addAll(asked);
@@ -476,7 +485,7 @@ final class Tools {
                 if (!scenes.get(i).ready()) continue;
                 String name = scenes.get(i).name();
                 // Le numéro garde l'ordre du replay dans le dossier.
-                asked.add(new Export(i, name, file(folder, "%02d ".formatted(asked.size() + 1) + name, List.of()), true, true));
+                asked.add(export(i, scenes.get(i), file(folder, "%02d ".formatted(asked.size() + 1) + name, List.of()), true, true));
             }
             Journal j = studio.moments.journal();
             if (j != null && !asked.isEmpty()) Files.writeString(folder.resolve("plans.txt"), list(j, asked, scenes));
@@ -490,9 +499,14 @@ final class Tools {
         }
     }
 
-    /** De quoi poser chaque plan en face du rush : la vidéo d'OBS a son heure de début dans son propre fichier de repères. */
+    private Export export(int scene, Replays.Scene s, Path file, boolean full, boolean all) {
+        Journal j = studio.moments.journal();
+        return new Export(scene, s.name(), file, full, all, j == null ? List.of() : j.spans(s.start(), s.end()));
+    }
+
+    /** De quoi retrouver chaque plan dans le rush sans Premiere : la vidéo d'OBS a son heure de début dans son propre fichier de repères. */
     private static String list(Journal j, List<Export> asked, List<Replays.Scene> scenes) {
-        StringBuilder out = new StringBuilder("PLANS EXTÉRIEURS DE CETTE PARTIE\n\nHeure réelle du début et de la fin de l'action filmée | fichier\n\n");
+        StringBuilder out = new StringBuilder("PLANS EXTÉRIEURS DE CETTE PARTIE\n\nDans Premiere, importez « ... - montage.xml », à côté de la vidéo d'OBS : le rush, les repères et ces plans y sont déjà posés.\n\nHeure réelle du début et de la fin de l'action filmée | fichier\n\n");
         for (Export e : asked) {
             Replays.Scene s = scenes.get(e.scene);
             out.append(hour(j, s.start())).append(" à ").append(hour(j, s.end())).append(" | ").append(e.file.getFileName()).append('\n');
@@ -534,11 +548,18 @@ final class Tools {
         try {
             if (Replays.exporting()) return;
             if (next != null) {
+                current = null;
+                boolean made = Files.exists(next.file), whole = made && job != null && Replays.whole(job);
+                job = null;
                 synchronized (done) {
                     done.add(next);
                 }
-                current = null;
-                if (next.all) follow(next);
+                if (whole && next.full) premiere.add(next.file, next.name, next.spans);
+                boolean cut = made && !whole;
+                if (cut) drop();
+                if (next.all) follow(whole);
+                // Plus courte que demandé : on la prendrait pour la bonne.
+                if (cut) Files.move(next.file, file(next.file.getParent(), next.file.getFileName().toString().replace(".mp4", " (coupé)"), List.of()));
                 return;
             }
             synchronized (waiting) {
@@ -549,16 +570,28 @@ final class Tools {
                 current = next = waiting.poll();
             }
             Vec from = studio.game.self(1).feet();
-            if (next.full) Replays.export(next.scene, next.file, 3840, 2160, 60, 80_000_000, studio.settings.replaySound, from);
-            else Replays.export(next.scene, next.file, 960, 540, 30, 4_000_000, false, from);
-        } catch (ReflectiveOperationException | RuntimeException e) {
+            if (next.full) job = Replays.export(next.scene, next.file, 3840, 2160, 60, 80_000_000, studio.settings.replaySound, from);
+            else job = Replays.export(next.scene, next.file, 960, 540, 30, 4_000_000, false, from);
+        } catch (ReflectiveOperationException | IOException | RuntimeException e) {
             System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
         }
     }
 
-    /** Annuler un export dans Flashback annule aussi ceux qui le suivent. */
-    private void follow(Export last) {
-        boolean made = Files.exists(last.file), over;
+    /** Arrêter un export dans Flashback arrête aussi ceux qui le suivent : le joueur veut reprendre son jeu. */
+    private void drop() {
+        List<Export> left;
+        synchronized (waiting) {
+            left = List.copyOf(waiting);
+            waiting.clear();
+        }
+        synchronized (done) {
+            done.addAll(left);
+        }
+    }
+
+    /** Un plan de « Tout exporter » qui échoue arrête les suivants, et le dernier prévient le joueur. */
+    private void follow(boolean made) {
+        boolean over;
         synchronized (waiting) {
             if (!made) waiting.removeIf(Export::all);
             stopped |= !made;

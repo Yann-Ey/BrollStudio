@@ -4,6 +4,7 @@ import com.google.gson.JsonNull;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.github.yanney.brollstudio.Studio;
+import io.github.yanney.brollstudio.montage.Premiere;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,8 +29,10 @@ public final class Link {
 
     private final Studio studio;
     private final Path folder;
+    private final Premiere premiere;
     private final Tools tools;
     private final AutoExport auto;
+    private int clock;
     private HttpServer server;
     private ExecutorService worker;
     private byte[] key;
@@ -38,13 +41,15 @@ public final class Link {
     public Link(Studio studio, Path folder) {
         this.studio = studio;
         this.folder = folder;
-        tools = new Tools(studio);
+        premiere = new Premiere(folder, () -> studio.game.onGameThread(() -> studio.game.toast("brollstudio.premiere.done")));
+        tools = new Tools(studio, premiere);
         auto = new AutoExport(studio, tools);
     }
 
     /** À chaque tick, même dans les menus. */
     public void always() {
         auto.tick(System.currentTimeMillis());
+        if (clock++ % 100 == 0 && !tools.busy()) premiere.watch();
     }
 
     /** À chaque tick, dans un monde ou un replay : suit le réglage et fait avancer les exports. */
