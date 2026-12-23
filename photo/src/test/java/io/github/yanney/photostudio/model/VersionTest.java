@@ -38,6 +38,31 @@ class VersionTest {
     }
 
     @Test
+    void aVersionCanHaveItsOwnFraming() {
+        PhotoScene s = scene();
+        s.camera.fov = 30;
+        s.camera.x = 10;
+        s.addVariant();
+        s.sameCamera = false;
+        s.camera.fov = 80;
+        s.camera.x = 20;
+        s.toVariant(0);
+        assertEquals(30, s.camera.fov);
+        PhotoSettings o = new PhotoSettings();
+        o.versions = true;
+        o.whole = true;
+        o.empty = o.group = o.each = false;
+        assertEquals(List.of(30f, 80f), Shoot.plan(o, s, List.of(PhotoSettings.PLAIN), Figure::title).stream().map(x -> x.batch().camera().fov).toList());
+        // La scène déménage d'un bloc : l'écart entre les deux cadrages reste le même.
+        PhotoScene.Shot to = new PhotoScene.Shot();
+        to.x = 1000;
+        s.moveTo(to);
+        assertEquals(1000, s.camera.x, 1e-6);
+        s.toVariant(1);
+        assertEquals(1010, s.camera.x, 1e-6);
+    }
+
+    @Test
     void sharedCastFollowsEverywhere() {
         PhotoScene s = scene();
         s.addVariant();

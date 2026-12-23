@@ -7,6 +7,7 @@ import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Pixels;
+import io.github.yanney.photostudio.model.Sheet;
 import io.github.yanney.photostudio.model.Shoot;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11C;
@@ -55,6 +56,10 @@ final class Shooting {
     private final PhotoScene original;
     /** Le clip en cours d'écriture. Ne sert que dans le fil d'écriture. */
     private Clip clip;
+    /** Le fichier Photoshop en préparation, et combien sont déjà écrits. Ne servent que dans le fil d'écriture. */
+    private Sheet sheet;
+    private int sheets;
+    private final boolean png, psd;
     /** Le décor sans personne, pour en déduire leur ombre. Ne sert que dans le fil d'écriture. */
     private int[] bare;
     private int at = -1, done, wait, waited, factor = 1, maskFactor = 1;
@@ -69,10 +74,12 @@ final class Shooting {
         this.stage = stage;
         this.folder = folder;
         total = wanted.size();
+        png = stage.studio.settings.png;
+        psd = stage.studio.settings.psd;
         for (Shoot s : wanted) {
             boolean first = list.stream().noneMatch(o -> same(o, s));
             if (first && s.kind() != Shoot.Kind.EMPTY && wanted.stream().anyMatch(o -> same(o, s) && (cutOut(o) && !plain(o) || o.kind() == Shoot.Kind.SHADOW))) {
-                list.add(new Shoot(s.look(), Shoot.Kind.EMPTY, 0, s.batch(), ""));
+                list.add(new Shoot(s.look(), Shoot.Kind.EMPTY, Shoot.Who.ALL, s.batch(), ""));
             }
             list.add(s);
         }
@@ -169,6 +176,10 @@ final class Shooting {
         if (other) scene.toVariant(s.batch().version());
         scene.camera = s.batch().camera().copy();
         scene.hour = s.batch().hour();
+        if (s.batch().light() != null) {
+            scene.sunTied = true;
+            scene.sunAt = s.batch().light().at;
+        }
         wait = plain(s) ? 3 : stage.studio.settings.settle + (look ? 20 : 0);
         if (s.kind() == Shoot.Kind.CLIP) {
             Shoot.advance(original, scene, stage.studio.settings, s.frame());
@@ -288,7 +299,8 @@ final class Shooting {
                     empty.incrementAndGet();
                     return;
                 }
-                if (!ImageIO.write(made, "png", folder.resolve(s.file() + ".png").toFile())) throw new IOException("Format PNG absent");
+                if (png && !ImageIO.write(made, "png", folder.resolve(s.file() + ".png").toFile())) throw new IOException("Format PNG absent");
+                if (psd) layer(s, made);
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 System.getLogger("photostudio").log(System.Logger.Level.ERROR, "Image non enregistrée : " + s.file(), e);
                 error = stage.text("photostudio.error.write", s.file());
@@ -297,6 +309,22 @@ final class Shooting {
                 pending.decrementAndGet();
             }
         });
+    }
+
+    /** Toutes les images d'un même fichier Photoshop se suivent : dès qu'une autre commence, il est complet. */
+    private void layer(Shoot s, BufferedImage image) throws IOException {
+        if (sheet != null && !sheet.name.equals(s.sheet())) closeSheet(true);
+        if (sheet == null) sheet = new Sheet(folder, s.sheet(), image.getWidth(), image.getHeight());
+        sheet.add(s, image.getRaster().getDataBuffer() instanceof DataBufferUShort gray ? Pixels.opaque(gray.getData()) : pixels(image));
+    }
+
+    private void closeSheet(boolean whole) throws IOException {
+        try (Sheet done = sheet) {
+            sheet = null;
+            if (!whole) return;
+            done.finish(stage::text);
+            sheets++;
+        }
     }
 
     private void film(Shoot s, BufferedImage image) throws IOException {
@@ -324,6 +352,16 @@ final class Shooting {
         return i;
     }
 
+    /** Ce qui a été gardé, et où. */
+    private String report() {
+        List<String> all = new ArrayList<>();
+        int none = empty.get();
+        if (png) all.add(stage.text("photostudio.done.png", total - none));
+        if (psd) all.add(stage.text("photostudio.done.psd", sheets));
+        if (none > 0) all.add(stage.text("photostudio.done.empty", none));
+        return stage.text("photostudio.done", String.join(". ", all), folder.getFileName());
+    }
+
     private void end(String notice) {
         if (decor != null) decor.destroyBuffers();
         decor = null;
@@ -344,9 +382,16 @@ final class Shooting {
                     error = stage.text("photostudio.error.write", clip.name);
                 }
             }
-            int none = empty.get();
-            String name = folder.getFileName().toString();
-            String done = made != null ? made : none > 0 ? stage.text("photostudio.done.empty", total - none, none, name) : stage.text("photostudio.done", total, name);
+            if (sheet != null) {
+                String name = sheet.name;
+                try {
+                    closeSheet(notice == null && error == null);
+                } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                    System.getLogger("photostudio").log(System.Logger.Level.ERROR, "Calques non enregistrés : " + name, e);
+                    error = stage.text("photostudio.error.write", name);
+                }
+            }
+            String done = made != null ? made : report();
             mc.execute(() -> stage.finished(notice != null ? notice : error != null ? error : done));
         });
         writer.shutdown();

@@ -6,12 +6,15 @@ import io.github.yanney.photostudio.math.Ease;
 public final class Sunlight {
     /** Le côté d'où vient la lumière. 0 : droit devant la caméra, donc derrière le sujet. */
     public enum Side {
-        BEHIND(0), LEFT(-120), RIGHT(120), FRONT(180);
+        BEHIND(0, "derriere"), LEFT(-120, "gauche"), RIGHT(120, "droite"), FRONT(180, "devant");
 
         public final float at;
+        /** Son nom dans celui des photos. */
+        final String file;
 
-        Side(float at) {
+        Side(float at, String file) {
             this.at = at;
+            this.file = file;
         }
     }
 

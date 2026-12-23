@@ -133,7 +133,7 @@ final class Stage implements Game {
     }
 
     void enter() {
-        PhotoScene last = studio.scene.figures.isEmpty() ? studio.last() : studio.scene;
+        PhotoScene last = studio.scene.blank() ? studio.last() : studio.scene;
         PhotoScene.Shot eye = new PhotoScene.Shot();
         Vec3 at = mc.player.getEyePosition();
         eye.x = at.x;
@@ -141,8 +141,11 @@ final class Stage implements Game {
         eye.z = at.z;
         eye.yaw = mc.player.getYRot();
         eye.pitch = mc.player.getXRot();
-        if (last != null && !last.figures.isEmpty()) {
-            if (at.distanceTo(new Vec3(last.camera.x, last.camera.y, last.camera.z)) > FAR) {
+        if (last != null && !last.blank()) {
+            if (last.versions() == 1 && last.figures.isEmpty()) {
+                // Un ciel et des vues gardées, sans personnage : ils restent où ils sont, et on part de ses yeux.
+                last.camera = eye;
+            } else if (at.distanceTo(new Vec3(last.camera.x, last.camera.y, last.camera.z)) > FAR) {
                 eye.pitch = last.camera.pitch;
                 eye.fov = last.camera.fov;
                 last.moveTo(eye);

@@ -4,6 +4,7 @@ import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Shortcut;
+import io.github.yanney.photostudio.model.Sunlight;
 
 import java.util.Locale;
 
@@ -161,6 +162,7 @@ final class Windows {
         s.sameCast = r.check(e.t("versions.cast"), s.sameCast);
         s.sameShots = r.check(e.t("shots"), s.sameShots);
         s.sameCracks = r.check(e.t("cracks.title"), s.sameCracks);
+        s.sameCamera = r.check(e.t("versions.camera"), s.sameCamera);
     }
 
     // Série
@@ -186,11 +188,23 @@ final class Windows {
         o.shadow = r.check(e.t("image.shadow"), o.shadow);
         o.skyless = r.check(e.t("image.skyless"), o.skyless);
         o.depth = r.check(e.t("image.depth"), o.depth);
+        r.title(e.t("files"));
+        int files = r.buttons(!o.psd ? 0 : o.png ? 2 : 1, e.t("files.0"), e.t("files.1"), e.t("files.2"));
+        if (files >= 0) {
+            o.png = files != 1;
+            o.psd = files != 0;
+        }
+        if (o.psd) r.text(e.t("files.psd"));
         r.title(e.t("batch"));
         o.views = r.check(e.t("batch.views", studio.scene.shots.size()), o.views);
         o.versions = r.check(e.t("batch.versions", studio.scene.versions()), o.versions);
         o.hours = r.field("hours", e.t("hour"), o.hours, e.t("batch.hours"));
         o.fovs = r.field("fovs", e.t("fov"), o.fovs, e.t("batch.fovs"));
+        r.title(e.t("batch.lights"));
+        Sunlight.Side[] sides = Sunlight.Side.values();
+        int side = r.buttons(i -> o.lights.contains(sides[i]), null, e.t("sun.side.0"), e.t("sun.side.1"), e.t("sun.side.2"), e.t("sun.side.3"));
+        if (side >= 0 && !o.lights.remove(sides[side])) o.lights.add(sides[side]);
+        r.text(e.t(o.lights.isEmpty() ? "batch.lights.none" : o.lights.size() > 1 && o.psd ? "batch.lights.psd" : "batch.lights.some"));
         r.title(e.t("looks"));
         look(r, PhotoSettings.PLAIN);
         for (String pack : studio.game.shaders()) look(r, pack);

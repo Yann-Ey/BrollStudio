@@ -112,12 +112,14 @@ Les personnages et les scènes gardés. **Reprendre ce moment** transforme les j
 
 - **Cadrer** (touche **F**) : la caméra se place pour que les personnages choisis remplissent la photo, de face, de profil, de dos ou de trois quarts, d'en bas ou d'en haut. Sa place (gauche, milieu, droite) et la marge autour se règlent, et un bouton revient à la vue d'avant.
 - **Vues gardées** sur les touches 1 à 9, angle de vue, règle des tiers, aperçu à la taille où YouTube affichera la miniature. Un moniteur montre une autre vue dans un coin, et un écran posé dans le monde peut en montrer une, jusque dans la photo.
-- **Photo** : jusqu'en 4K. **Série de photos** en prend une par vue, version, heure et rendu cochés, avec l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, son **ombre au sol** sur fond transparent, la profondeur ou l'image sans ciel. Dans Photoshop, l'ombre se glisse entre le décor et le sujet, à la même place. Une image vide n'est pas gardée : personnage hors du cadre, ou ombre cachée par l'herbe.
+- **Photo** : jusqu'en 4K. **Série de photos** en prend une par vue, version, heure, lumière et rendu cochés, avec l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, son **ombre au sol** sur fond transparent, la profondeur ou l'image sans ciel. Une image vide n'est pas gardée : personnage hors du cadre, ou ombre cachée par l'herbe. Sans personnage, la photo est celle du ciel ou du décor.
+- **Fichier Photoshop** : en plus des images PNG, ou à leur place, chaque photo donne un fichier `.psd` où tout est déjà empilé : le décor, les ombres, puis chaque personnage, le plus proche au-dessus. Les images qui feraient double emploi y sont aussi, mais éteintes.
+- **Lumières** : la même photo, sans que rien ne bouge, avec le soleil devant, à gauche, à droite ou derrière. Dans le fichier Photoshop, chaque élément devient un dossier avec un calque par lumière. Seule la première est allumée ; allumer l'œil d'une autre l'ajoute, comme une lampe, et un masque la garde là où on la veut. Avec un shader, au coucher du soleil, on garde ainsi des visages éclairés devant un ciel en contre-jour.
 - **Clip sur fond transparent** : la scène s'anime pendant quelques secondes, avec ou sans tour complet, et sort en `.mov` ProRes 4444 à poser directement sur un montage. Il faut ffmpeg, sinon le clip sort en suite d'images PNG.
 
 ### Versions
 
-**+** en haut à droite copie la scène dans une version B, avec ses propres réglages. Le cadrage reste le même d'une version à l'autre, pour les comparer.
+**+** en haut à droite copie la scène dans une version B, avec ses propres réglages. Le cadrage reste le même d'une version à l'autre, pour les comparer ; décocher **Le cadrage** dans la fenêtre des versions donne le sien à chacune.
 
 ### Éclairer dans Blockbench
 

@@ -2,22 +2,44 @@ package io.github.yanney.photostudio.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
-/** Les variantes d'une même photo : chaque vue gardée, à chaque heure et avec chaque angle demandés. */
-public record Batch(PhotoScene.Shot camera, int hour, String suffix, int version) {
+/**
+ * Les variantes d'une même photo : chaque vue gardée, à chaque heure, avec chaque angle et chaque lumière demandés.
+ * @param name    ce qui distingue ses fichiers, sans parler de la lumière
+ * @param light   le côté d'où vient la lumière, ou {@code null} pour celle de la scène
+ * @param lights  vrai si la même photo est prise avec d'autres lumières
+ * @param version -1 : celle qu'on est en train de régler
+ */
+public record Batch(PhotoScene.Shot camera, int hour, String name, Sunlight.Side light, boolean lights, int version) {
     public static final int MOST = 60;
 
-    /** La version de la scène qu'on est en train de régler. */
-    public Batch(PhotoScene.Shot camera, int hour, String suffix) {
-        this(camera, hour, suffix, -1);
+    /** Une photo toute seule, comme on la voit. */
+    public Batch(PhotoScene.Shot camera, int hour) {
+        this(camera, hour, "", null, false, -1);
+    }
+
+    /** La même pour une version de la scène. */
+    Batch of(int version, String label) {
+        return new Batch(camera, hour, "_version-" + label + name, light, lights, version);
+    }
+
+    /** Ce qui distingue ses fichiers de ceux des autres variantes. */
+    public String suffix() {
+        return lights ? name + "_lumiere-" + light.file : name;
     }
 
     /**
-     * @param views faux : seulement la vue actuelle
-     * @param hours heures du monde, vide pour garder celle de la scène
-     * @param fovs  angles de vue, vide pour garder celui de chaque vue
+     * @param views  faux : seulement la vue actuelle
+     * @param hours  heures du monde, vide pour garder celle de la scène
+     * @param fovs   angles de vue, vide pour garder celui de chaque vue
+     * @param lights côtés d'où faire venir la lumière, vide pour garder celle de la scène
      */
-    public static List<Batch> all(PhotoScene scene, boolean views, List<Integer> hours, List<Integer> fovs) {
+    public static List<Batch> all(PhotoScene scene, boolean views, List<Integer> hours, List<Integer> fovs, Set<Sunlight.Side> lights) {
+        // Celle de devant en premier : elle montre les visages, les autres s'ajoutent par-dessus.
+        List<Sunlight.Side> sides = new ArrayList<>(List.of(Sunlight.Side.values()).reversed());
+        sides.retainAll(lights);
+        if (sides.isEmpty()) sides.add(null);
         List<Batch> all = new ArrayList<>();
         List<PhotoScene.Shot> shots = views && !scene.shots.isEmpty() ? scene.shots : List.of(scene.camera);
         for (int i = 0; i < shots.size(); i++) {
@@ -28,7 +50,8 @@ public record Batch(PhotoScene.Shot camera, int hour, String suffix, int version
                 for (int v : fovs.isEmpty() ? List.of(-1) : fovs) {
                     PhotoScene.Shot c = s.copy();
                     if (v > 0) c.fov = v;
-                    if (all.size() < MOST) all.add(new Batch(c, h, view + time + (fovs.size() < 2 ? "" : "_fov" + v)));
+                    String name = view + time + (fovs.size() < 2 ? "" : "_fov" + v);
+                    for (Sunlight.Side side : sides) if (all.size() < MOST) all.add(new Batch(c, h, name, side, sides.size() > 1, -1));
                 }
             }
         }

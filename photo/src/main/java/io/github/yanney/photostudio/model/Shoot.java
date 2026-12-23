@@ -1,11 +1,20 @@
 package io.github.yanney.photostudio.model;
 
+import io.github.yanney.photostudio.math.Vec;
+
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 
 /** La liste des images d'une photo, dans l'ordre où elles sont prises. */
-public record Shoot(String look, Kind kind, int figure, Batch batch, String file, int frame) {
+public record Shoot(String look, Kind kind, Who who, Batch batch, String file, int frame) {
+    /** Qui est sur l'image : son numéro, ou 0 pour tout le monde, son nom, et à combien de blocs de la caméra il est. */
+    public record Who(int id, String name, double far) {
+        public static final Who ALL = new Who(0, "", 0);
+    }
+
     public enum Kind {
         /** Tout ensemble. */
         WHOLE,
@@ -25,8 +34,18 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
         CLIP
     }
 
-    public Shoot(String look, Kind kind, int figure, Batch batch, String file) {
-        this(look, kind, figure, batch, file, 0);
+    public Shoot(String look, Kind kind, Who who, Batch batch, String file) {
+        this(look, kind, who, batch, file, 0);
+    }
+
+    /** Le numéro du seul personnage montré, ou 0 pour tous. */
+    public int figure() {
+        return who.id;
+    }
+
+    /** Le nom du fichier Photoshop où cette image devient un calque. Les lumières d'une même photo y sont ensemble. */
+    public String sheet() {
+        return label(look) + batch.name() + "_calques";
     }
 
     /** Au-delà, c'est une foule : une image par personne ne sert à rien. */
@@ -45,30 +64,37 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
         List<String> order = new ArrayList<>(looks);
         order.sort(java.util.Comparator.comparing(l -> !l.equals(PhotoSettings.PLAIN)));
         List<Shoot> all = new ArrayList<>();
+        Set<String> measured = new HashSet<>();
         // Changer de shader est lent : toutes les variantes d'un rendu se suivent.
-        for (String look : order) for (PhotoScene version : versions) for (Batch one : Batch.all(version, s.views, Batch.hours(s.hours), Batch.numbers(s.fovs, 5, 110))) {
-            List<Figure> cast = version.figures.stream().filter(f -> !f.hidden).toList();
-            Batch batch = version == scene ? one : new Batch(one.camera(), one.hour(), "_version-" + label(version) + one.suffix(), version.variant);
-            String prefix = (look.equals(PhotoSettings.PLAIN) ? "sans-shader" : slug(look)) + batch.suffix();
+        for (String look : order) for (PhotoScene version : versions) for (Batch one : Batch.all(version, s.views, Batch.hours(s.hours), Batch.numbers(s.fovs, 5, 110), s.lights)) {
+            Batch batch = version == scene ? one : one.of(version.variant, label(version));
+            List<Who> cast = new ArrayList<>();
+            for (Figure f : version.figures) if (!f.hidden) cast.add(new Who(f.id, name.apply(f), new Vec(f.x, f.y, f.z).sub(batch.camera().position()).length()));
+            String prefix = label(look) + batch.suffix();
             // Le décor avant les personnages : il sert à savoir ce qui passe devant eux.
-            if (s.empty) all.add(new Shoot(look, Kind.EMPTY, 0, batch, prefix + "_2-decor"));
-            if (s.whole) all.add(new Shoot(look, Kind.WHOLE, 0, batch, prefix + "_1-tout"));
-            if (s.skyless) all.add(new Shoot(look, Kind.SKYLESS, 0, batch, prefix + "_5-sans-ciel"));
-            // La profondeur ne dépend pas des couleurs : une seule par vue suffit.
-            if (s.depth && look.equals(order.getFirst())) all.add(new Shoot(look, Kind.DEPTH, 0, batch, "profondeur" + batch.suffix()));
-            if (s.group && !cast.isEmpty()) all.add(new Shoot(look, Kind.GROUP, 0, batch, prefix + "_3-sujet"));
+            if (s.empty) all.add(new Shoot(look, Kind.EMPTY, Who.ALL, batch, prefix + "_2-decor"));
+            // Sans personne, ce serait deux fois la même image.
+            if (s.whole && !(s.empty && cast.isEmpty())) all.add(new Shoot(look, Kind.WHOLE, Who.ALL, batch, prefix + "_1-tout"));
+            if (s.skyless) all.add(new Shoot(look, Kind.SKYLESS, Who.ALL, batch, prefix + "_5-sans-ciel"));
+            // La profondeur ne dépend ni des couleurs ni de la lumière : une seule par vue suffit.
+            if (s.depth && look.equals(order.getFirst()) && measured.add(batch.name())) all.add(new Shoot(look, Kind.DEPTH, Who.ALL, batch, "profondeur" + batch.name()));
+            if (s.group && !cast.isEmpty()) all.add(new Shoot(look, Kind.GROUP, cast.size() > 1 ? Who.ALL : new Who(0, cast.getFirst().name, 0), batch, prefix + "_3-sujet"));
             // Avec un seul personnage, son image serait la même que celle du sujet.
             if (s.each && (cast.size() > 1 || !s.group) && cast.size() <= EACH) {
                 int n = 0;
-                for (Figure f : cast) all.add(new Shoot(look, Kind.ONE, f.id, batch, prefix + "_4-" + ++n + "-" + slug(name.apply(f))));
+                for (Who who : cast) all.add(new Shoot(look, Kind.ONE, who, batch, prefix + "_4-" + ++n + "-" + slug(who.name)));
             }
-            if (s.shadow && !cast.isEmpty()) all.add(new Shoot(look, Kind.SHADOW, 0, batch, prefix + "_6-ombre"));
+            if (s.shadow && !cast.isEmpty()) all.add(new Shoot(look, Kind.SHADOW, Who.ALL, batch, prefix + "_6-ombre"));
             if (s.shadow && s.each && cast.size() > 1 && cast.size() <= EACH) {
                 int n = 0;
-                for (Figure f : cast) all.add(new Shoot(look, Kind.SHADOW, f.id, batch, prefix + "_6-ombre-" + ++n + "-" + slug(name.apply(f))));
+                for (Who who : cast) all.add(new Shoot(look, Kind.SHADOW, who, batch, prefix + "_6-ombre-" + ++n + "-" + slug(who.name)));
             }
         }
         return all;
+    }
+
+    private static String label(String look) {
+        return look.equals(PhotoSettings.PLAIN) ? "sans-shader" : slug(look);
     }
 
     private static String label(PhotoScene version) {
@@ -80,11 +106,8 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
     public static List<Shoot> clip(PhotoSettings s, PhotoScene scene, List<String> looks, String name) {
         List<Shoot> all = new ArrayList<>();
         if (scene.figures.stream().allMatch(f -> f.hidden)) return all;
-        Batch batch = new Batch(scene.camera.copy(), scene.hour, "");
-        for (String look : looks) {
-            String file = name + "_" + (look.equals(PhotoSettings.PLAIN) ? "sans-shader" : slug(look));
-            for (int i = 0; i < Math.round(s.clip * s.clipRate); i++) all.add(new Shoot(look, Kind.CLIP, 0, batch, file, i));
-        }
+        Batch batch = new Batch(scene.camera.copy(), scene.hour);
+        for (String look : looks) for (int i = 0; i < Math.round(s.clip * s.clipRate); i++) all.add(new Shoot(look, Kind.CLIP, Who.ALL, batch, name + "_" + label(look), i));
         return all;
     }
 

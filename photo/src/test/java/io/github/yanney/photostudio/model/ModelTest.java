@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -253,7 +254,7 @@ class ModelTest {
         o.views = true;
         PhotoScene s = scene(Shoot.EACH + 1);
         for (int i = 0; i < 100; i++) s.shots.add(new PhotoScene.Shot());
-        assertEquals(Batch.MOST, Batch.all(s, true, List.of(), List.of()).size());
+        assertEquals(Batch.MOST, Batch.all(s, true, List.of(), List.of(), Set.of()).size());
         assertTrue(files(o, s, PhotoSettings.PLAIN).stream().noneMatch(f -> f.contains("_4-")));
     }
 
