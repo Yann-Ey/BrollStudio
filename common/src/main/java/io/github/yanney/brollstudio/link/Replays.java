@@ -173,8 +173,8 @@ final class Replays {
         return before;
     }
 
-    /** Lance l'export d'une scène. Les réglages sont remplis par leur nom : leur liste change d'une version de Flashback à l'autre. */
-    static void export(int scene, Path file, int width, int height, int fps, int bitrate, boolean sound, Vec from) throws ReflectiveOperationException {
+    /** Lance l'export d'une scène. Les réglages sont remplis par leur nom : leur liste change d'une version de Flashback à l'autre. @return l'export, pour {@link #whole} */
+    static Object export(int scene, Path file, int width, int height, int fps, int bitrate, boolean sound, Vec from) throws ReflectiveOperationException {
         Scene s = scenes().get(scene);
         edit((state, scenes, stamp) -> call(state, "setSceneIndex", scene, stamp));
         Object codec = constant("combo_options.VideoCodec", "H264");
@@ -198,7 +198,20 @@ final class Replays {
             else values[i] = wanted.containsKey(name) ? wanted.get(name) : neutral(types[i]);
         }
         Constructor<?> settings = type.getDeclaredConstructor(types);
-        main().getField("EXPORT_JOB").set(null, job.getConstructor(type).newInstance(settings.newInstance(values)));
+        Object running = job.getConstructor(type).newInstance(settings.newInstance(values));
+        main().getField("EXPORT_JOB").set(null, running);
+        return running;
+    }
+
+    /** Toutes les images demandées sont-elles dans la vidéo ? Un export annulé en laisse une plus courte. */
+    static boolean whole(Object job) {
+        try {
+            var written = job.getClass().getDeclaredField("writtenFrames");
+            written.setAccessible(true);
+            return written.getInt(job) >= job.getClass().getField("progressOutOf").getInt(job);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return true; // une version de Flashback qui compte autrement
+        }
     }
 
     private static Object constant(String type, String name) throws ReflectiveOperationException {

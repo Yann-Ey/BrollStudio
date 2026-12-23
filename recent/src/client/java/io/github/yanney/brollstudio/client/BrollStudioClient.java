@@ -43,6 +43,7 @@ public final class BrollStudioClient implements ClientModInitializer {
         studio = new Studio(game);
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
             if (mc.level == null || mc.player == null) return;
+            studio.moments.starting();
             if (studio.director.filming()) Gate.clientTick();
             studio.director.tick();
         });
