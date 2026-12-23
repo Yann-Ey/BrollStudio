@@ -3,8 +3,11 @@ package io.github.yanney.photostudio.ui;
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.actor.Costume;
+import io.github.yanney.photostudio.model.BallState;
 import io.github.yanney.photostudio.model.Crowd;
+import io.github.yanney.photostudio.model.Effects;
 import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Layouts;
 import io.github.yanney.photostudio.model.ItemText;
 import io.github.yanney.photostudio.model.Stance;
 
@@ -49,6 +52,7 @@ final class ActorTab {
             add = r.buttons(-1, new Sign[] {Sign.CHICK, Sign.BOX}, e.t("kind.mob"), e.t("kind.entity"));
             if (add == 0) e.picker.show(Figure.MOB, 0);
             if (add == 1) e.picker.show(Figure.BLOCK, 0);
+            if (r.button(Sign.COMPARE, e.t("layout.pick"))) e.picker.show(Layouts.KIND, 0);
             if (r.button(Sign.CAMERA, e.t("capture"))) studio.capture();
             r.text(e.t("capture.hint"));
             return;
@@ -80,10 +84,14 @@ final class ActorTab {
 
     private void attack(Rows r, Figure f) {
         Game.Attack what = studio.game.attack(f);
-        if (r.section(Sign.SWORD, "part.attack", true, null)) {
-            if (chosen(r, e.t("attack"), f.role, studio.name(f), false) == 1) e.picker.show(Figure.ATTACK, f.id);
-            // Un impact se voit surtout sur celui qui le reçoit : on le demande d'abord.
-            if (f.isImpact()) {
+        boolean effect = what != null && what.effect();
+        if (r.section(effect ? Sign.STAR : Sign.SWORD, effect ? "part.effect" : "part.attack", true, null)) {
+            if (chosen(r, e.t(effect ? "effect" : "attack"), f.role, studio.name(f), false) == 1) e.picker.show(effect ? Effects.KIND : Figure.ATTACK, f.id);
+            if (effect) {
+                fighter(r, "effect.on", f.from, List.of(0), id -> studio.link(f, id, 0));
+                if (Effects.balls(f.subject())) colors(r, f);
+            } else if (f.isImpact()) {
+                // Un impact se voit surtout sur celui qui le reçoit : on le demande d'abord.
                 fighter(r, "attack.on", f.to, List.of(0), id -> studio.link(f, f.from, id));
                 fighter(r, "attack.by", f.from, List.of(0), id -> studio.link(f, id, f.to));
             } else {
@@ -98,7 +106,7 @@ final class ActorTab {
                 f.aimX = r.number("aimX", e.t("attack.spot") + " X", f.aimX, .1, 2);
                 f.aimY = r.number("aimY", "Y", f.aimY, .1, 2);
                 f.aimZ = r.number("aimZ", "Z", f.aimZ, .1, 2);
-            } else if (f.to == 0 && !f.isImpact()) {
+            } else if (f.to == 0 && !f.isImpact() && !effect) {
                 f.reach = Math.max(.1f, r.slider("reach", e.t("attack.reach"), f.reach, .5f, 30, 6, .5, 1));
             }
             r.title(e.t("moment"));
@@ -108,11 +116,12 @@ final class ActorTab {
                 if (r.button(Sign.WHEEL, e.t("attack.strongest"), what != null)) studio.strongest(f);
             }
             f.seed += r.step(e.t("attack.seed"), String.valueOf(f.seed));
+            f.count = Math.clamp(Math.round(r.slider("count", e.t("attack.amount"), f.density(), 1, Figure.DENSE, 1, 1, 0)), 1, Figure.DENSE);
             if (what != null && what.acts()) f.acted = r.check(e.t("attack.acted"), f.acted);
             if (what != null && what.hits() && !f.isImpact()) f.impact = r.check(e.t("attack.hits"), f.impact);
         }
         if (r.section(Sign.AXES, "part.place", true, null)) {
-            if (studio.away(f) && r.button(Sign.BACK, e.t(f.isImpact() ? "attack.home.target" : "attack.home"))) studio.home(f);
+            if (studio.away(f) && r.button(Sign.BACK, e.t(effect ? "effect.home" : f.isImpact() ? "attack.home.target" : "attack.home"))) studio.home(f);
             r.title(e.t("position"));
             f.x = r.number("x", "X", f.x, .1, 2);
             f.y = r.number("y", "Y", f.y, .1, 2);
@@ -120,7 +129,7 @@ final class ActorTab {
             // Avec une cible, sa direction est déjà donnée.
             if (f.to == 0 || f.isImpact() && f.from == 0) {
                 f.yaw = r.slider("yaw", e.t("yaw"), Editor.wrap(f.yaw), -180, 180, 0, 5, 0);
-                if (!f.isImpact()) f.leanForward = r.slider("leanF", e.t("attack.pitch"), f.leanForward, -90, 90, 0, 5, 0);
+                if (!f.isImpact() && !effect) f.leanForward = r.slider("leanF", e.t("attack.pitch"), f.leanForward, -90, 90, 0, 5, 0);
             }
             f.scale = size(r, "scale", e.t("scale"), f.scale);
         }
@@ -130,7 +139,15 @@ final class ActorTab {
             f.hidden = r.check(e.t("hidden"), f.hidden);
             if (r.button(Sign.TWO, e.t("copy.one"))) studio.duplicate();
         }
-        keep(r, "part.keep.attack");
+        keep(r, effect ? "part.keep.effect" : "part.keep.attack");
+    }
+
+    /** Une sortie de Ball a les couleurs de cette Ball. En combat, elle lance aussi des étincelles. */
+    private void colors(Rows r, Figure f) {
+        ItemText text = new ItemText(f.subject());
+        String ball = Figure.BALL + Effects.ball(text);
+        if (chosen(r, e.t("effect.ball"), ball, studio.game.roleName(ball), false) == 1) e.picker.choose(Figure.BALL, b -> f.role = Figure.ATTACK + text.with(Effects.BALL, b));
+        r.choice("style", e.t("effect.style"), Effects.style(text), Effects.STYLES, s -> e.t("effect.style." + s), null, s -> f.role = Figure.ATTACK + text.with(Effects.STYLE, s));
     }
 
     /** Le choix d'un personnage de la scène. @param others ce qu'on peut choisir d'autre : 0 pour personne, {@link Figure#SPOT} pour la caméra */
@@ -148,15 +165,17 @@ final class ActorTab {
         r.choice(key, e.t(key), String.valueOf(now), all, id -> names.getOrDefault(id, names.get("0")), null, id -> use.accept(Integer.parseInt(id)));
     }
 
-    /** Les attaques qu'un personnage lance, ou qu'il reçoit s'il n'y a pas de lanceur. */
+    /** Les attaques qu'un personnage lance, ou qu'il reçoit s'il n'y a pas de lanceur, et les effets autour de lui. */
     private void attacks(Rows r, Figure f) {
         for (Figure a : List.copyOf(studio.scene.figures)) {
             if (!a.isAttack() || studio.scene.anchor(a) != f) continue;
-            int hit = r.item(Sign.SWORD, studio.name(a), Sign.BIN, e.t("clear"));
+            Game.Attack what = studio.game.attack(a);
+            int hit = r.item(what != null && what.effect() ? Sign.STAR : Sign.SWORD, studio.name(a), Sign.BIN, e.t("clear"));
             if (hit == 1) studio.select(a.id);
             if (hit == 2) studio.remove(a);
         }
-        if (r.button(Sign.SWORD, e.t("attack.throw"))) e.picker.show(Figure.ATTACK, 0);
+        if (f.isBody() && r.button(Sign.SWORD, e.t("attack.throw"))) e.picker.show(Figure.ATTACK, 0);
+        if (r.button(Sign.STAR, e.t("effect.add"))) e.picker.show(Effects.KIND, 0);
     }
 
     // Qui
@@ -170,6 +189,7 @@ final class ActorTab {
         if (to == 3) e.picker.show(Figure.BLOCK, f.id);
         if (f.isPlayer()) player(r, f);
         else if (f.kind().equals(Figure.SCREEN)) screen(r, f);
+        else if (f.isBall()) ball(r, f);
         else other(r, f);
         for (Game.Trait trait : studio.game.traits(f)) {
             String key = "trait." + trait.name();
@@ -184,9 +204,24 @@ final class ActorTab {
             f.spread = Math.max(0, r.slider("spread", e.t("spread"), f.spread, 0, 8, 1, .1, 1));
         }
         if (studio.game.opens(f)) f.open = r.percent("open", e.t("open"), f.open, 0, 0);
-        if (!f.isBody()) return;
-        name(r, f);
-        moment(r, f);
+        if (f.isBody()) {
+            name(r, f);
+            moment(r, f);
+        }
+        attacks(r, f);
+    }
+
+    /** Laquelle, ce qu'elle fait, et à quel instant. */
+    private void ball(Rows r, Figure f) {
+        if (chosen(r, e.t("effect.ball"), f.role, studio.name(f), false) == 1) e.picker.show(Figure.BALL, f.id);
+        BallState now = BallState.of(f.stance);
+        r.choice("stance", e.t("ball.state"), now.id, BallState.IDS, id -> e.named("ball", id), null, id -> {
+            f.stance = id;
+            f.moment = BallState.of(id).best;
+        });
+        if (now.length == 0) return;
+        f.alive = r.check(e.t("attack.loop"), f.alive);
+        if (!f.alive) f.moment = Math.max(0, r.slider("moment", e.t("attack.moment"), f.moment, 0, now.length, now.best, .05, 2));
     }
 
     private void player(Rows r, Figure f) {
@@ -239,13 +274,20 @@ final class ActorTab {
     private void other(Rows r, Figure f) {
         String kind = f.kind();
         if (chosen(r, e.t("kind." + kind.substring(0, kind.length() - 1)), f.role, studio.name(f), false) == 1) e.picker.show(kind, f.id);
+        String before = first(f);
         f.role = kind + r.field("role", e.t("role"), f.subject(), e.t(f.isPokemon() ? "species.hint" : "mob.hint"));
         if (k.focused("role")) suggest(r, studio.game.suggestRole(f.role), s -> f.role = kind + s);
+        // Une forme ou une couleur ne change pas de personnage, un autre nom si.
+        if (!first(f).equals(before)) studio.refill(f);
         if (!f.isPokemon()) return;
         String[] words = f.subject().trim().split(" +");
         boolean shiny = List.of(words).contains("shiny"), wanted = r.check(e.t("shiny"), shiny);
         if (wanted && !shiny) f.role = f.role.trim() + " shiny";
         if (!wanted && shiny) f.role = kind + String.join(" ", java.util.Arrays.stream(words).filter(s -> !s.equals("shiny")).toList());
+    }
+
+    private static String first(Figure f) {
+        return f.subject().trim().split(" +", 2)[0];
     }
 
     /** Une image du joueur à la place de celle du jeu, comme le skin d'un joueur. */
@@ -284,7 +326,6 @@ final class ActorTab {
         f.alive = r.check(e.t("alive"), f.alive);
         if (!f.alive) f.moment = Math.max(0, r.slider("moment", e.t("moment"), f.moment, 0, 10, 0, .05, 2));
         f.stride = r.percent("stride", e.t("stride"), f.stride, 0, 0);
-        attacks(r, f);
     }
 
     private String action(String id) {
@@ -381,6 +422,8 @@ final class ActorTab {
         if (r.button(Sign.TURN, e.t("flip"))) f.yaw += 180;
         r.title(e.t("scale"));
         f.scale = size(r, "scale", e.t("scale"), f.scale);
+        boolean keep = r.check(e.t("room"), f.room != null);
+        if (keep != (f.room != null)) studio.keepRoom(f, keep);
         together = r.check(e.t("together"), together);
         float wide = size(r, "wide", e.t("limb.sx"), f.wide), tall = size(r, "tall", e.t("height"), f.tall), deep = size(r, "deep", e.t("limb.sz"), f.deep);
         if (together) {

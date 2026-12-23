@@ -2,6 +2,7 @@ package io.github.yanney.photostudio.client;
 
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.mojang.blaze3d.systems.RenderSystem;
+import io.github.yanney.photostudio.model.Effects;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Strike;
@@ -172,7 +173,7 @@ final class Attacks {
         // Un coup reçu sans personne en face vient de devant.
         Fighter launcher = new Fighter(stage, from, source, heading, a.acted ? strike : null, false);
         Fighter target = new Fighter(stage, to, goal, apart ? heading(goal, source) : a.isImpact() ? a.yaw : a.yaw + 180, a.acted && a.impact ? strike : null, true);
-        return new Blast(strike, launcher, target, a.impact, a.seed);
+        return new Blast(strike, launcher, target, a.impact, a.density(), a.seed);
     }
 
     private static Vec3 place(Figure f) {
@@ -185,7 +186,7 @@ final class Attacks {
 
     /** Tout ce qui change les particules : tant que rien ne bouge, on ne les recalcule pas. */
     private List<Object> key(Figure a, PhotoScene s) {
-        List<Object> key = new ArrayList<>(Arrays.asList(a.role, a.seed, a.from, a.to, a.x, a.y, a.z, a.yaw, a.leanForward, a.reach, a.aimX, a.aimY, a.aimZ, a.acted, a.impact, s.anchor(a) == null ? a.scale : 0));
+        List<Object> key = new ArrayList<>(Arrays.asList(a.role, a.seed, a.from, a.to, a.x, a.y, a.z, a.yaw, a.leanForward, a.reach, a.aimX, a.aimY, a.aimZ, a.acted, a.impact, a.density(), s.anchor(a) == null ? a.scale : 0));
         for (int id : new int[] {a.from, a.to}) {
             Figure f = id > 0 ? s.find(id) : null;
             Entity e = f == null ? null : stage.cast.entity(f);
@@ -196,7 +197,7 @@ final class Attacks {
         return key;
     }
 
-    /** La joue en entier d'un coup. @return l'instant où elle remplit le plus l'image */
+    /** La joue en entier d'un coup. @return l'instant où elle remplit le plus l'image, ou le plus parlant d'un effet du studio */
     float strongest(Figure a) {
         Strike strike = strike(a);
         if (strike == null) return 0;
@@ -209,6 +210,8 @@ final class Attacks {
         }
         settle(a, stage.studio.scene);
         ends.put(a.role, b.tick / 20f);
+        float known = Effects.best(a.subject());
+        if (known > 0) return known;
         int best = 0;
         double most = -1;
         for (int i = 0; i < weights.size(); i++) {

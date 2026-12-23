@@ -57,6 +57,24 @@ class LiftTest {
     }
 
     @Test
+    void theLightAroundTheFlamesIsKeptApart() {
+        // Un décor sombre, un ciel clair, un blanc presque plein.
+        for (int[] c : new int[][] {{0xFF101820, 0xFF503828}, {0xFFA0B0E0, 0xFFF0C8E4}, {0xFFF8F0E0, 0xFFFFFFF0}}) {
+            int light = Pixels.glow(plain(c[1]), plain(c[0]))[40], a = light >>> 24, sum = 0xFF000000;
+            for (int s = 0; s <= 16; s += 8) sum |= Math.min(255, (c[0] >> s & 255) + ((light >> s & 255) * a + 127) / 255) << s;
+            near(c[1], sum, 1);
+        }
+        // Contre les flammes, la lueur garde ses derniers pixels ; loin d'elles, un point isolé disparaît.
+        int[] around = new int[SIDE * SIDE], flames = new int[SIDE * SIDE];
+        for (int i = 0; i < around.length; i++) if (i % SIDE < 6) (i % SIDE < 4 ? flames : around)[i] = 0xFF000000 | FLAME;
+        assertArrayEquals(around, Pixels.tidy(around, flames, SIDE, SIDE));
+        assertTrue(Pixels.empty(Pixels.tidy(around, SIDE, SIDE)));
+        // Une couleur qui baisse n'est pas une lumière, et un écart qu'on ne voit pas n'est que du bruit.
+        assertTrue(Pixels.empty(Pixels.glow(plain(0xFF101010), plain(0xFF202020))));
+        assertTrue(Pixels.empty(Pixels.glow(plain(0xFF232323), plain(0xFF202020))));
+    }
+
+    @Test
     void theVeilIsWhatRemainsInSight() {
         int[] whole = {0xFF000000, 0x80000000, 0x80000000, 0};
         assertArrayEquals(new int[] {0xFF000000, 0x80000000, 0, 0xFF000000}, Pixels.veil(new int[] {0xFF000000, 0x40000000, 0, 0}, whole));

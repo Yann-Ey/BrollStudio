@@ -74,7 +74,7 @@ final class LobbyScreen extends BoardScreen {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
-        if (hasControlDown() && "v".equalsIgnoreCase(GLFW.glfwGetKeyName(key, scan))) return editor.paste(minecraft.keyboardHandler.getClipboard());
+        if (hasControlDown() && editor.edit(GLFW.glfwGetKeyName(key, scan), minecraft.keyboardHandler::getClipboard)) return true;
         if (!editor.key(key == GLFW.GLFW_KEY_BACKSPACE, key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER, key == GLFW.GLFW_KEY_ESCAPE) && key == GLFW.GLFW_KEY_ESCAPE) onClose();
         return true;
     }

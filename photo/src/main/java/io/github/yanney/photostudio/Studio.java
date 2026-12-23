@@ -3,18 +3,23 @@ package io.github.yanney.photostudio;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
-import io.github.yanney.photostudio.film.Inside;
 import io.github.yanney.photostudio.actor.Costume;
+import io.github.yanney.photostudio.film.Inside;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.math.Vec;
 import io.github.yanney.photostudio.model.Album;
+import io.github.yanney.photostudio.model.BallState;
+import io.github.yanney.photostudio.model.Chain;
 import io.github.yanney.photostudio.model.Compare;
 import io.github.yanney.photostudio.model.Crowd;
-import io.github.yanney.photostudio.model.Chain;
+import io.github.yanney.photostudio.model.Effects;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.History;
+import io.github.yanney.photostudio.model.ItemText;
+import io.github.yanney.photostudio.model.Layouts;
 import io.github.yanney.photostudio.model.Limb;
+import io.github.yanney.photostudio.model.Mood;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
@@ -240,10 +245,23 @@ public final class Studio {
 
     // Attaques
 
+    /** Vrai pour ce qui reste autour de quelqu'un, sans viser personne. */
+    private boolean effect(Figure attack) {
+        Game.Attack what = game.attack(attack);
+        return what != null && what.effect();
+    }
+
     /** Le premier personnage choisi lance la nouvelle attaque, le second la reçoit. */
     private void aim(Figure attack) {
         Figure now = figure();
         List<Figure> who = chosen().stream().filter(f -> !f.isAttack()).toList();
+        if (effect(attack)) {
+            Figure on = !who.isEmpty() ? who.getFirst() : now == null ? null : scene.anchor(now);
+            // Une sortie de Ball prend les couleurs de la Ball qu'elle entoure.
+            if (on != null && on.isBall() && Effects.balls(attack.subject())) attack.role = Figure.ATTACK + new ItemText(attack.subject()).with(Effects.BALL, on.subject());
+            link(attack, on == null ? 0 : on.id, 0);
+            return;
+        }
         int first = 0, second = 0;
         if (!who.isEmpty()) {
             first = who.getFirst().id;
@@ -273,6 +291,22 @@ public final class Studio {
             near = far;
         }
         return best == null ? 0 : best.id;
+    }
+
+    /** Une attaque en devient une autre, pour les mêmes. Un effet n'a personne en face : il reste sur celui qu'elle suivait. */
+    public void become(Figure attack, String role) {
+        Figure on = scene.anchor(attack);
+        boolean alone = effect(attack);
+        attack.role = role;
+        if (effect(attack)) {
+            attack.from = on == null ? 0 : on.id;
+            attack.to = 0;
+        } else if (alone && on != null) {
+            attack.from = attack.isImpact() ? 0 : on.id;
+            attack.to = attack.isImpact() ? on.id : facing(on);
+        }
+        if (scene.anchor(attack) != on) home(attack);
+        strongest(attack);
     }
 
     /** Change celui qui lance une attaque et celui qui la reçoit. Elle rejoint celui qu'elle suit. */
@@ -875,6 +909,151 @@ public final class Studio {
             game.lookAt(all.getFirst(), all.subList(1, all.size()), headOnly);
             commit();
         });
+    }
+
+    // Compositions
+
+    /** Monte une composition devant la caméra. Ceux qui sont choisis y entrent d'abord ; le studio ajoute ceux qui manquent. */
+    public void arrange(String name) {
+        Layouts.Layout l = Layouts.of(name);
+        if (l == null || game.shooting() != null) return;
+        game.between(() -> {
+            commit();
+            List<Figure> chosen = settings.layoutChosen ? chosen().stream().filter(f -> !f.isAttack()).toList() : List.of();
+            Figure spot = new Figure();
+            game.bringInFront(spot);
+            if (!chosen.isEmpty()) {
+                spot.x = chosen.stream().mapToDouble(f -> f.x).average().orElseThrow();
+                spot.y = chosen.stream().mapToDouble(f -> f.y).min().orElseThrow();
+                spot.z = chosen.stream().mapToDouble(f -> f.z).average().orElseThrow();
+            }
+            PhotoScene.Shot old = scene.camera;
+            Figure[] who = l.cast(chosen);
+            for (int i = 0; i < who.length; i++) {
+                Layouts.Place p = l.places().get(i);
+                if (who[i] == null) {
+                    who[i] = new Figure();
+                    who[i].role = p.role();
+                    scene.add(who[i]);
+                }
+                put(who[i], p, l, spot, 1);
+                dress(who[i], p);
+                who[i].room = new float[] {(float) p.tall(), (float) p.wide(), who[i].scale};
+                fill(who[i], old.yaw);
+            }
+            double size = settings.layoutCamera ? room(l, spot, who) : 1;
+            for (int i = 0; i < who.length; i++) {
+                Figure f = who[i];
+                put(f, l.places().get(i), l, spot, size);
+                f.scale *= (float) size;
+                for (int k = 0; k < 3; k++) f.room[k] *= (float) size;
+            }
+            List<Figure> all = List.of(who);
+            Fit.Eye eye = game.sight(all);
+            for (int i = 0; i < who.length; i++) if (l.places().get(i).looks() >= 0) game.lookAt(who[i], List.of(who[l.places().get(i).looks()]), true);
+            if (settings.layoutCamera) {
+                PhotoScene.Shot to = old.copy();
+                Vec at = foot(l, spot, size);
+                to.x = at.x();
+                to.y = at.y() + l.high() * size;
+                to.z = at.z();
+                to.pitch = l.pitch();
+                to.roll = 0;
+                to.fov = lens = l.fov();
+                // Une photo haute ou carrée est trop étroite pour ces places : on recule jusqu'à voir tout le monde.
+                if (settings.aspect() < 1.6) Fit.settle(to, settings.aspect(), .5, settings.fitMargin, eye);
+                before = old.copy();
+                scene.camera = to;
+                framed = to.copy();
+            }
+            select(who[0].id);
+            notice = game.text("photostudio.layout.done");
+            commit();
+        });
+    }
+
+    /** Le sol sous la caméra d'une composition. @param spot là où se tient le premier */
+    private Vec foot(Layouts.Layout l, Figure spot, double size) {
+        return new Vec(spot.x, spot.y, spot.z).add(Vec.heading(scene.camera.yaw).scale(-l.focus() * size));
+    }
+
+    private void put(Figure f, Layouts.Place p, Layouts.Layout l, Figure spot, double size) {
+        Vec at = l.at(p, foot(l, spot, size), scene.camera.yaw, size);
+        f.x = at.x();
+        f.y = at.y();
+        f.z = at.z();
+        f.yaw = (float) Ease.wrap(scene.camera.yaw + 180 - p.turn());
+        f.headYaw = f.headPitch = 0;
+        if (p.up() > 0) return;
+        game.toGround(f);
+        // Au bord d'un trou ou au pied d'un mur, il reste avec les autres.
+        if (Math.abs(f.y - at.y()) > 2 * size) f.y = at.y();
+    }
+
+    /** La pose et l'expression du rôle, sauf pour qui a déjà les siennes. */
+    private void dress(Figure f, Layouts.Place p) {
+        if (f.isBall() && f.stance.isEmpty()) {
+            f.stance = p.pose();
+            f.moment = BallState.of(p.pose()).best;
+        }
+        if (f.isPlayer() && f.face == null && p.mood() != Mood.OWN) f.face = p.mood().face(null);
+        if (!f.limbs.isEmpty() || !f.stance.isEmpty() || !f.action.isEmpty()) return;
+        if (f.isPlayer() && Poses.ids().contains(p.pose())) Poses.apply(f, p.pose());
+        if (!f.isPokemon()) return;
+        // Les poses d'un modèle ne sont connues qu'après sa première image.
+        Fit.span(game.sight(List.of(f)), settings.aspect(), scene.camera.yaw);
+        f.stance = p.act().stance(game.stances(f));
+    }
+
+    /** Donne à ce personnage la taille qui remplit sa place, voir {@link Figure#room}. À n'utiliser qu'entre deux images. */
+    private void fill(Figure f, float yaw) {
+        if (f.room == null) return;
+        // Il a pu être agrandi depuis : sa place a grandi avec lui.
+        float grown = f.scale / f.room[2], tall = f.room[0] * grown, wide = f.room[1] * grown;
+        if (f.isPlayer()) {
+            // Des bras levés ne le font pas rapetisser.
+            f.scale = (float) (tall / Layouts.MAN);
+        } else {
+            float[] now = Fit.span(game.sight(List.of(f)), settings.aspect(), yaw);
+            if (now != null && now[0] > 0 && now[1] > 0) f.scale = Math.clamp(f.scale * Math.min(tall / now[0], wide / now[1]), .02f, 60);
+        }
+        f.room = new float[] {tall, wide, f.scale};
+    }
+
+    /** Celui qui vient de prendre un rôle prend aussi sa taille. */
+    public void refill(Figure f) {
+        if (f.room == null) return;
+        game.between(() -> {
+            fill(f, scene.camera.yaw);
+            commit();
+        });
+    }
+
+    /** Garde, ou non, la place d'un personnage pour celui qui le remplacera. */
+    public void keepRoom(Figure f, boolean keep) {
+        f.room = null;
+        if (!keep) return;
+        game.between(() -> {
+            float[] now = f.isPlayer() ? new float[] {(float) Layouts.MAN * f.scale, 2.2f * f.scale} : Fit.span(game.sight(List.of(f)), settings.aspect(), scene.camera.yaw);
+            // Un personnage mince peut laisser sa place à un plus large, sans que celui-ci devienne minuscule.
+            if (now != null) f.room = new float[] {now[0], Math.max(now[1] * 1.3f, now[0] * 1.6f), f.scale};
+            commit();
+        });
+    }
+
+    /** Dans une grotte ou une maison, tout rapetisse, jusqu'à ce qu'aucun bloc ne cache personne. @return 1 en plein air */
+    private double room(Layouts.Layout l, Figure spot, Figure[] who) {
+        Fit.Eye eye = game.sight(List.of(who));
+        for (double size = 1; size > .2; size *= .85) {
+            Vec foot = foot(l, spot, size), from = foot.add(0, l.high() * size, 0);
+            double free = 1;
+            for (Layouts.Place p : l.places()) for (double up : new double[] {.4, .9}) {
+                Vec to = l.at(p, foot, scene.camera.yaw, size).add(0, p.tall() * up * size, 0);
+                free = Math.min(free, Math.min(eye.free(from, to), eye.free(to, from)));
+            }
+            if (free >= 1) return size;
+        }
+        return 1;
     }
 
     // Queues, cous et serpents

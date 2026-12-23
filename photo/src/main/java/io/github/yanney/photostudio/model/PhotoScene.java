@@ -186,6 +186,7 @@ public final class PhotoScene {
             f.cracks = Math.clamp(f.cracks, 0, 10);
             f.gear = whole(f.gear);
             if (!(f.reach > 0)) f.reach = 6;
+            if (f.room != null && (f.room.length != 3 || !(f.room[0] > 0 && f.room[1] > 0 && f.room[2] > 0))) f.room = null;
             if (f.face != null) f.face.mend();
         }
         unlink();

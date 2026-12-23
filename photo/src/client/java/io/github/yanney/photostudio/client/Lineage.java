@@ -137,6 +137,12 @@ final class Lineage {
         return id.getNamespace().equals("cobblemon") ? id.getPath() : id.toString();
     }
 
+    /** L'inverse : « great_ball » est de Cobblemon. Un nom impossible ne désigne rien. */
+    static ResourceLocation id(String name) {
+        ResourceLocation id = ResourceLocation.tryParse(name.contains(":") ? name : "cobblemon:" + name);
+        return id == null ? ResourceLocation.withDefaultNamespace("air") : id;
+    }
+
     /** Le nom de l'espèce dans la langue du jeu, ou son nom de code si ce jeu ne la connaît pas. */
     static String title(ResourceLocation id) {
         Species s = PokemonSpecies.getByIdentifier(id);

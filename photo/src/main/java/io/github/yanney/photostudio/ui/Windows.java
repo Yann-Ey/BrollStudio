@@ -323,6 +323,7 @@ final class Windows {
         o.group = r.check(e.t("image.group"), o.group);
         o.each = r.check(e.t("image.each"), o.each);
         o.shadow = r.check(e.t("image.shadow"), o.shadow);
+        o.glow = r.check(e.t("image.glow"), o.glow);
         o.skyless = r.check(e.t("image.skyless"), o.skyless);
         o.depth = r.check(e.t("image.depth"), o.depth);
         r.title(e.t("files"));

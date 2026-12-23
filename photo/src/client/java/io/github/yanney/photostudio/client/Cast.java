@@ -27,8 +27,10 @@ import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
@@ -105,11 +107,12 @@ final class Cast {
         if (level != null) level.removeEntity(p.entity.getId(), Entity.RemovalReason.DISCARDED);
     }
 
-    void sync(PhotoScene scene) {
-        ClientLevel now = Minecraft.getInstance().level;
-        if (now != level) {
+    /** @param now sans attendre la fin d'un nom qu'on écrit : on va mesurer ce personnage */
+    void sync(PhotoScene scene, boolean now) {
+        ClientLevel here = Minecraft.getInstance().level;
+        if (here != level) {
             clear();
-            level = now;
+            level = here;
         }
         puppets.entrySet().removeIf(e -> {
             if (scene.find(e.getKey()) != null) return false;
@@ -126,7 +129,7 @@ final class Cast {
                 p.since = p.look == null || p.figure != f ? 0 : System.currentTimeMillis();
             }
             p.figure = f;
-            if (!p.wanted.equals(p.look) && (stage.shooting() != null || System.currentTimeMillis() - p.since > PATIENCE)) {
+            if (!p.wanted.equals(p.look) && (now || stage.shooting() != null || System.currentTimeMillis() - p.since > PATIENCE)) {
                 p.look = p.wanted;
                 Entity made = create(f);
                 // Un nom pas encore complet ne fait pas disparaître le personnage précédent.
@@ -144,6 +147,7 @@ final class Cast {
 
     private void replace(Puppet p, Entity made, int id) {
         remove(p);
+        stage.forget(id);
         p.entity = made;
         java.util.Arrays.fill(p.gear, null);
         made.setId(nextId--);
@@ -157,6 +161,7 @@ final class Cast {
         try {
             if (f.isPlayer()) return new FigurePlayer(level, Costume.parse(f.subject(), stage.studio.folder));
             if (f.isPokemon()) return pokemon(f.subject());
+            if (f.isBall()) return Balls.make(f.subject(), level);
             if (f.isProp()) return stage.props.make(f, level) ? new Marker(EntityType.MARKER, level) : null;
             Entity made = summon(f.subject());
             if (made != null && !f.guise.isEmpty()) Guise.wear(made, f.guise);
@@ -217,6 +222,12 @@ final class Cast {
         e.yRotO = f.yaw;
         if (!f.alive) e.tickCount = (int) (f.moment * 20);
         if (f.isProp()) e.setBoundingBox(stage.props.box(f));
+        // Hors de nos accessoires, le jeu ne connaît que la taille d'origine.
+        else if (f.scale != 1) e.setBoundingBox(grown(e.getBoundingBox(), new Vec3(f.x, f.y, f.z), f.scale));
+    }
+
+    private static AABB grown(AABB box, Vec3 around, float scale) {
+        return new AABB(box.getMinPosition().subtract(around).scale(scale).add(around), box.getMaxPosition().subtract(around).scale(scale).add(around));
     }
 
     /** Lance un cri ou une attaque et l'arrête à l'instant voulu. */
@@ -257,6 +268,7 @@ final class Cast {
     private void dress(Puppet p, Figure f, Act act) {
         if (!(p.entity instanceof LivingEntity e)) {
             still(p.entity, f);
+            if (f.isBall()) Balls.pose(p.entity, f, Balls.now(stage, f));
             return;
         }
         e.setPos(f.x, f.y, f.z);
@@ -285,6 +297,7 @@ final class Cast {
         // Le jeu recule la marche selon l'avancée dans le tick : sans le compenser, elle tremblerait dans un clip.
         walk.photostudio$position(f.alive ? e.tickCount * f.stride : stage.filming() ? (ticks + 1 - (ticks - (int) ticks)) * f.stride : ticks);
         if (e instanceof Mob m && m.isBaby() != f.baby) m.setBaby(f.baby);
+        if (e instanceof EnderDragon dragon) fly(dragon, f.yaw, frozen);
         e.hurtTime = f.hurt ? 5 : 0;
         for (int i = 0; i < SLOTS.length; i++) equip(p, f, i);
         if (e instanceof PokemonEntity pokemon) {
@@ -309,6 +322,16 @@ final class Cast {
             player.cape(cape == null && !none, cape == null ? null : cape.id());
             player.wind(f.capeLift, f.capeSway);
         }
+    }
+
+    /** Le dragon de l'End suit la trace de son vol, la tête à l'opposé des autres. @param now l'instant qui place ses ailes, négatif s'il bouge tout seul */
+    private static void fly(EnderDragon e, float yaw, float now) {
+        for (double[] past : e.positions) {
+            past[0] = yaw + 180;
+            past[1] = 0;
+        }
+        // Un battement d'ailes toutes les deux secondes.
+        if (now >= 0) e.oFlapTime = e.flapTime = now / 2;
     }
 
     /** Arc bandé, bouclier levé : le jeu lit cet état pour placer les bras et choisir l'image de l'arc. */

@@ -50,20 +50,18 @@ final class PoseTab {
             r.text(e.t("choose"));
             return;
         }
-        if (!f.bends()) {
+        List<Game.Part> parts = f.bends() ? studio.game.parts(f) : List.of();
+        if (parts.isEmpty()) {
             r.text(e.t("no.pose"));
             return;
         }
-        List<Game.Part> parts = studio.game.parts(f);
         r.title(studio.name(f));
         if (parts.stream().anyMatch(p -> p.key().equals(Poses.UPPER)) && r.section(Sign.PERSON, "presets", true, null)) {
             r.grid(3, List.copyOf(Poses.ids()), id -> e.t("pose." + id), id -> Poses.apply(f, id));
         }
-        if (!parts.isEmpty()) {
-            if (parts.stream().noneMatch(p -> p.key().equals(studio.part))) studio.part = parts.getFirst().key();
-            if (r.section(Sign.BONES, "limbs", true, null)) skeleton(r, f, parts);
-            if (r.section(Sign.AXES, "part.limb", true, bone(f, studio.part))) limb(r, f, parts);
-        }
+        if (parts.stream().noneMatch(p -> p.key().equals(studio.part))) studio.part = parts.getFirst().key();
+        if (r.section(Sign.BONES, "limbs", true, null)) skeleton(r, f, parts);
+        if (r.section(Sign.AXES, "part.limb", true, bone(f, studio.part))) limb(r, f, parts);
         if (r.section(Sign.DISK, "poses.mine", true, null)) mine(r);
         r.done();
     }

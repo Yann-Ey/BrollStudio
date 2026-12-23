@@ -42,7 +42,7 @@ public final class Sheet implements AutoCloseable {
         psd.close();
     }
 
-    /** Du bas vers le haut : le décor, les ombres, puis les personnages, le plus loin d'abord. */
+    /** Du bas vers le haut : le décor, les ombres, les personnages, le plus loin d'abord, puis la lueur de leurs attaques. */
     private List<Psd.Item> stack(Words words) {
         List<Taken> bases = new ArrayList<>();
         // Une même image prise avec plusieurs lumières ne compte qu'une fois : elles iront dans un dossier.
@@ -54,8 +54,9 @@ public final class Sheet implements AutoCloseable {
             // Rien que des images d'aide : on montre au moins celle du dessus.
             boolean shown = shown(b.shoot) || !any && b == bases.getLast();
             String title = title(b.shoot, words);
+            boolean glow = b.shoot.kind() == Shoot.Kind.GLOW;
             if (!b.shoot.batch().lights() || b.shoot.kind() == Shoot.Kind.DEPTH) {
-                all.add(new Psd.Layer(title, shown, Psd.Blend.NORMAL, b.image, b.mask));
+                all.add(new Psd.Layer(title, shown, glow ? Psd.Blend.ADD : Psd.Blend.NORMAL, b.image, b.mask));
                 continue;
             }
             Sunlight.Side main = taken.getFirst().shoot.batch().light();
@@ -63,7 +64,7 @@ public final class Sheet implements AutoCloseable {
             for (Taken t : taken) if (alike(b.shoot, t.shoot)) {
                 Sunlight.Side side = t.shoot.batch().light();
                 // Allumer un calque de plus ajoute sa lumière à la première. Une ombre, elle, ne peut qu'assombrir.
-                Psd.Blend blend = side == main || t.shoot.kind() == Shoot.Kind.SHADOW ? Psd.Blend.NORMAL : Psd.Blend.LIGHTEN;
+                Psd.Blend blend = glow ? Psd.Blend.ADD : side == main || t.shoot.kind() == Shoot.Kind.SHADOW ? Psd.Blend.NORMAL : Psd.Blend.LIGHTEN;
                 lights.add(new Psd.Layer(words.text("photostudio.layer.light", words.text("photostudio.sun.side." + side.ordinal())), side == main, blend, t.image, t.mask));
             }
             all.add(new Psd.Folder(title, shown, lights));
@@ -83,14 +84,15 @@ public final class Sheet implements AutoCloseable {
             case SHADOW -> s.figure() == 0 ? 3 : 4;
             case ONE -> 5;
             case GROUP -> 6;
-            default -> 7;
+            case GLOW -> 7;
+            default -> 8;
         };
     }
 
     /** Les calques visibles refont la photo. Les autres montreraient deux fois la même chose : ils sont là, mais éteints. */
     private boolean shown(Shoot s) {
         return switch (s.kind()) {
-            case EMPTY, ONE -> true;
+            case EMPTY, ONE, GLOW -> true;
             case SHADOW -> s.figure() != 0 || taken.stream().noneMatch(t -> t.shoot.kind() == Shoot.Kind.SHADOW && t.shoot.figure() != 0);
             case GROUP -> taken.stream().noneMatch(t -> t.shoot.kind() == Shoot.Kind.ONE);
             default -> false;
@@ -103,6 +105,7 @@ public final class Sheet implements AutoCloseable {
             case EMPTY -> words.text("photostudio.image.empty");
             case SKYLESS -> words.text("photostudio.image.skyless");
             case DEPTH -> words.text("photostudio.image.depth");
+            case GLOW -> words.text("photostudio.image.glow");
             case SHADOW -> who.isEmpty() ? words.text("photostudio.image.shadow") : words.text("photostudio.layer.shadow", who);
             case ONE, GROUP -> who.isEmpty() ? words.text("photostudio.image.group") : who;
             default -> words.text("photostudio.image.whole");

@@ -22,8 +22,13 @@ public final class Strike {
      * @param onTarget les particules partent de la cible, sinon du lanceur
      * @param from les accroches d'où elles partent, de la préférée à la moins bonne
      * @param to celles visées en face, vide si l'effet ne vise personne
+     * @param lasts après tant de secondes, plus aucune particule ne naît. 0 : l'effet s'arrête tout seul
      */
-    public record Burst(float at, boolean onTarget, String effect, List<String> from, List<String> to) {}
+    public record Burst(float at, boolean onTarget, String effect, List<String> from, List<String> to, float lasts) {
+        Burst(float at, boolean onTarget, String effect, List<String> from, List<String> to) {
+            this(at, onTarget, effect, from, to, 0);
+        }
+    }
 
     /** Les attaques à plusieurs coups en donnent de 2 à 5 : on montre la plus complète. */
     private static final int HITS = 5;
@@ -47,6 +52,14 @@ public final class Strike {
         if (json.get("timeline") instanceof JsonArray all) s.length = s.play(all, 0);
         for (Move m : s.moves) s.length = Math.max(s.length, m.at);
         for (Burst b : s.bursts) s.length = Math.max(s.length, b.at);
+        return s;
+    }
+
+    /** Un effet posé sur quelqu'un : des particules, et rien d'autre. */
+    static Strike of(List<Burst> bursts) {
+        Strike s = new Strike(Map.of());
+        s.bursts.addAll(bursts);
+        for (Burst b : bursts) s.length = Math.max(s.length, b.at + Math.max(b.lasts, 1));
         return s;
     }
 

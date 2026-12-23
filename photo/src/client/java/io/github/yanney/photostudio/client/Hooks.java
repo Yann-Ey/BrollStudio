@@ -28,6 +28,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
@@ -158,7 +159,7 @@ public final class Hooks {
 
     public static boolean frozen(Entity e) {
         Figure f = figure(e);
-        return f != null && (!f.alive || stage().attacks.act(f) != null);
+        return f != null && (!f.alive || f.isBall() || stage().attacks.act(f) != null);
     }
 
     /** @return {@code null} pour laisser le jeu décider */
@@ -170,8 +171,8 @@ public final class Hooks {
         Figure f = figure(e);
         if (f == null) return partial;
         Cast.Act act = stage().attacks.act(f);
-        if (act == null && f.alive) return partial;
-        float ticks = (act == null ? f.moment : act.now()) * 20;
+        if (act == null && f.alive && !f.isBall()) return partial;
+        float ticks = (act != null ? act.now() : f.isBall() ? Balls.now(stage(), f) : f.moment) * 20;
         return ticks - (int) ticks;
     }
 
@@ -230,18 +231,19 @@ public final class Hooks {
     public static void draw(Entity e, PoseStack pose, MultiBufferSource buffers, int light) {
         Figure f = figure(e);
         if (f == null) return;
-        boolean prop = f.isProp(), still = !(e instanceof LivingEntity);
+        boolean prop = f.isProp(), still = !(e instanceof LivingEntity) || e instanceof EnderDragon;
         boolean plain = f.wide == 1 && f.tall == 1 && f.deep == 1;
         if (f.leanForward == 0 && f.leanSide == 0 && plain && !still) return;
         float yaw = prop && f.facing ? Props.toward(f, stage().view.eye) : f.yaw;
         pose.mulPose(Axis.YP.rotationDegrees(-yaw));
         pose.mulPose(Axis.ZP.rotationDegrees(f.leanSide));
         pose.mulPose(Axis.XP.rotationDegrees(f.leanForward));
-        // La taille d'une créature passe par le jeu ; un bateau ou un bloc n'a pas ce réglage.
+        // La taille d'une créature passe par le jeu ; un bateau, un bloc ou le dragon de l'End n'a pas ce réglage.
         if (still) pose.scale(f.scale, f.scale, f.scale);
         if (!plain) pose.scale(f.wide, f.tall, f.deep);
         if (prop) stage().props.draw(f, pose, veil(e, buffers), light);
-        else pose.mulPose(Axis.YP.rotationDegrees(yaw));
+        // Chacun se tourne ensuite lui-même. Une Ball le fait à l'envers des autres.
+        else pose.mulPose(Axis.YP.rotationDegrees(f.isBall() ? -yaw : yaw));
     }
 
     /** Couleur et transparence du personnage. */

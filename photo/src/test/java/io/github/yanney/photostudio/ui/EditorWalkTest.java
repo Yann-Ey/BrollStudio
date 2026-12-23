@@ -6,6 +6,7 @@ import io.github.yanney.photostudio.Film;
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.math.Vec;
+import io.github.yanney.photostudio.model.Effects;
 import io.github.yanney.photostudio.model.Face;
 import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
@@ -48,7 +49,7 @@ class EditorWalkTest {
     Path folder;
 
     /** Un écran sans image. Il vérifie seulement qu'on lui rend ce qu'on lui emprunte. */
-    private static final class Blank implements Board {
+    static final class Blank implements Board {
         int width = 640, height = 360, clips, raised;
 
         @Override
@@ -88,6 +89,11 @@ class EditorWalkTest {
         }
 
         @Override
+        public void over() {
+            if (clips <= 0) throw new IllegalStateException("tout l'écran serait touché");
+        }
+
+        @Override
         public void raise() {
             raised++;
         }
@@ -114,7 +120,8 @@ class EditorWalkTest {
             // Une attitude que le studio ne connaît pas encore : elle garde son nom.
             case "stances" -> List.of("", "SLEEP", "NOUVELLE", Stance.named("battle-standing"));
             case "actions" -> List.of("cry", "physical");
-            case "catalog" -> IntStream.range(0, 90).mapToObj(i -> args[0] + "chose_" + i).toList();
+            // Un effet entre dans la scène comme une attaque.
+            case "catalog" -> args[0].equals(Effects.KIND) ? Effects.names().stream().map(Figure.ATTACK::concat).toList() : IntStream.range(0, 90).mapToObj(i -> args[0] + "chose_" + i).toList();
             case "files" -> List.of("un.png", "deux.png", "dossier/trois.png");
             case "traits" -> List.of(new Game.Trait("facing", "north", List.of("north", "south")), new Game.Trait("lit", "true", List.of("true", "false")));
             case "gearTraits" -> List.of(new Game.Trait("dye", "", List.of("", "ff0000", "00ff00")));
@@ -129,7 +136,7 @@ class EditorWalkTest {
             }
             case "aimed" -> r.nextBoolean() ? new int[] {r.nextInt(9), 64, r.nextInt(9)} : null;
             // Une attaque d'un mod qui n'est plus là reste dans la scène, sans rien montrer.
-            case "attack" -> r.nextInt(4) == 0 ? null : new Game.Attack(3.5f, r.nextBoolean(), r.nextBoolean(), r.nextBoolean());
+            case "attack" -> r.nextInt(4) == 0 ? null : new Game.Attack(3.5f, r.nextBoolean(), r.nextBoolean(), r.nextBoolean(), ((Figure) args[0]).subject().startsWith(Figure.EFFECT));
             case "strongest" -> 1.25f;
             case "features" -> r.nextInt(4) == 0 ? null : FacePaint.traits(r.ints(64).toArray(), Face.OWN);
             case "between" -> {

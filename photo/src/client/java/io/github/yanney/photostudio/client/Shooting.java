@@ -51,6 +51,8 @@ final class Shooting {
     private final int total;
     private final ExecutorService writer = Executors.newSingleThreadExecutor(r -> new Thread(r, "Studio photo"));
     private final AtomicInteger pending = new AtomicInteger(), empty = new AtomicInteger();
+    /** Les lueurs vides : beaucoup de shaders n'en font pas, il n'y a rien à en dire. */
+    private final AtomicInteger dull = new AtomicInteger();
     private volatile String error;
     /** L'image qui montre le mieux la photo : sa petite copie va dans l'album. */
     private final Shoot cover;
@@ -131,7 +133,7 @@ final class Shooting {
 
     /** Vrai si des attaques doivent être détachées, sur cette image, de personnages qui restent là. */
     private boolean burns(Shoot s) {
-        return (s.kind() == Shoot.Kind.GROUP || s.kind() == Shoot.Kind.CLIP || s.kind() == Shoot.Kind.SKYLESS) && attacks(s).stream().anyMatch(f -> !f.hidden);
+        return (s.kind() == Shoot.Kind.GROUP || s.kind() == Shoot.Kind.CLIP || s.kind() == Shoot.Kind.SKYLESS || s.kind() == Shoot.Kind.GLOW) && attacks(s).stream().anyMatch(f -> !f.hidden);
     }
 
     /** Vrai pour l'image d'une attaque seule. */
@@ -321,11 +323,13 @@ final class Shooting {
             return;
         }
         if (!plain(s) && burns(s)) {
-            boolean skyless = s.kind() == Shoot.Kind.SKYLESS;
+            boolean skyless = s.kind() == Shoot.Kind.SKYLESS, glow = s.kind() == Shoot.Kind.GLOW;
             ByteBuffer raw = Apart.read(main), mask = Apart.draw(stage, flames, List.of(), w, h, crowd);
-            ByteBuffer bodies = skyless ? null : Apart.draw(stage, solid, List.of(), w, h, decor);
+            ByteBuffer bodies = skyless || glow ? null : Apart.draw(stage, solid, List.of(), w, h, decor);
             write(s, () -> {
-                int[] fire = Pixels.lift(Pixels.convert(raw, width, height, 1, false), calm, Pixels.convert(mask, w, h, m, true), width, height);
+                int[] lit = Pixels.convert(raw, width, height, 1, false), fire = Pixels.lift(lit, calm, Pixels.convert(mask, w, h, m, true), width, height);
+                // Ce que la photo a de plus clair que ses flammes posées sur le décor : elles éclairent aussi autour d'elles.
+                if (glow) return image(Pixels.tidy(Pixels.glow(lit, Pixels.over(fire, calm)), fire, width, height), width, height);
                 int[] under = bodies == null ? calmSkyless : Pixels.cut(calm, Pixels.convert(bodies, w, h, m, true), width, height);
                 return image(Pixels.over(fire, under), width, height);
             }, raw, mask, bodies);
@@ -388,8 +392,8 @@ final class Shooting {
                 BufferedImage made = making.make();
                 if (s.file().isEmpty()) return;
                 // Un personnage hors du cadre ou en l'air : son image à part serait vide.
-                if ((s.kind() == Shoot.Kind.ONE || s.kind() == Shoot.Kind.SHADOW) && Pixels.empty(pixels(made))) {
-                    empty.incrementAndGet();
+                if ((s.kind() == Shoot.Kind.ONE || s.kind() == Shoot.Kind.SHADOW || s.kind() == Shoot.Kind.GLOW) && Pixels.empty(pixels(made))) {
+                    (s.kind() == Shoot.Kind.GLOW ? dull : empty).incrementAndGet();
                     return;
                 }
                 if (how.png && !ImageIO.write(made, "png", folder.resolve(s.file() + ".png").toFile())) throw new IOException("Format PNG absent");
@@ -450,7 +454,7 @@ final class Shooting {
     private String report() {
         List<String> all = new ArrayList<>();
         int none = empty.get();
-        if (how.png) all.add(stage.text("photostudio.done.png", total - none));
+        if (how.png) all.add(stage.text("photostudio.done.png", total - none - dull.get()));
         if (how.psd) all.add(stage.text("photostudio.done.psd", sheets));
         if (none > 0) all.add(stage.text("photostudio.done.empty", none));
         return stage.text("photostudio.done", String.join(". ", all), folder.getFileName());

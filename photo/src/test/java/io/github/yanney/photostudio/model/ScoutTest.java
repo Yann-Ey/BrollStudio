@@ -55,6 +55,17 @@ class ScoutTest {
     }
 
     @Test
+    void theBallComesWithTheCapture() {
+        Scout.Seen wild = seen("pokemon:pidgey", "Roucool", Scout.Part.OTHER, 0, 20), ball = seen("ball:great_ball", "Super Ball", Scout.Part.BALL, 0, 13), lost = seen("ball:poke_ball", "Poké Ball", Scout.Part.BALL, 40, 0);
+        Vec there = new Vec(0, 64, 20);
+        // Trop loin de celui qui la lance, mais près du Pokémon.
+        assertEquals(List.of("pokemon:pidgey", "player:Yann", "ball:great_ball"), roles(highlight(Highlight.Kind.CAPTURE, "Capture Roucool", there), SELF, wild, ball, lost));
+        assertEquals(List.of("pokemon:pidgey", "player:Yann"), roles(highlight(Highlight.Kind.SHINY, "Shiny Roucool", there), SELF, wild, ball, lost));
+        // Une Ball qui n'a rien touché, même là où il regardait, n'est pas le sujet.
+        assertEquals(List.of("player:Yann", "ball:poke_ball"), roles(highlight(Highlight.Kind.MISS, "Ball ratée", new Vec(0, 64, 6)), SELF, seen("ball:poke_ball", "Poké Ball", Scout.Part.BALL, 0, 6)));
+    }
+
+    @Test
     void someoneIsAlwaysThere() {
         Scout.Seen sheep = seen("mob:sheep", "Mouton", Scout.Part.OTHER, 1, 1);
         assertEquals(List.of("player:Yann"), roles(highlight(Highlight.Kind.DEATH, "Mort", new Vec(1, 64, 1)), SELF, sheep));
