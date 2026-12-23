@@ -5,6 +5,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.Elbow;
+import io.github.yanney.photostudio.model.Chain;
+import io.github.yanney.photostudio.model.Descent;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Gizmo;
 import io.github.yanney.photostudio.model.Grip;
@@ -63,9 +65,15 @@ final class StudioScreen extends Screen implements Board {
     private Limbs.Spot startSpot;
     private Vector3f[] startAxes;
     private String readout = "";
+    /** La queue ou le cou qu'on tire par un membre, du corps vers lui, tel qu'il était au moment de l'attraper. */
+    private List<Limbs.Spot> pulled = List.of();
+    private Vec3 pulledFrom = Vec3.ZERO;
     /** La caméra gardée qu'on déplace. */
     private int shot;
     private long lastFrame = System.nanoTime(), lastClick;
+    private final Descent descent = new Descent();
+    /** Le bouton gauche est enfoncé, dans le monde ou dans un menu. */
+    private boolean pressed;
 
     StudioScreen(Stage stage) {
         super(Component.translatable("photostudio.title"));
@@ -87,7 +95,7 @@ final class StudioScreen extends Screen implements Board {
         boolean thumb = studio.settings.thumb && !editor.covered();
         // Avant tout dessin de l'interface : la miniature ne doit montrer que le monde.
         if (thumb) this.thumb.take(studio.settings.aspect());
-        fly();
+        fly(mouseX, mouseY);
         editor.fine(hasShiftDown());
         Figure f = studio.figure();
         if (f != null && !f.hidden && !editor.covered()) mark(f, mouseX, mouseY);
@@ -334,17 +342,19 @@ final class StudioScreen extends Screen implements Board {
         }
         Limbs.Spot near = drag != Drag.NONE ? null : spot(f, mouseX, mouseY);
         List<int[]> drawn = new ArrayList<>();
+        List<String> chain = chain(near == null ? studio.part : near.key());
         for (Limbs.Spot s : stage.spots(f)) {
             Vector3f p = stage.view.screen(s.grip());
             if (p == null) continue;
             int x = (int) (p.x * width), y = (int) (p.y * height);
             boolean chosen = s.key().equals(studio.part);
             // Doigts, griffes, yeux : de loin, un seul point suffit pour tout le paquet. En approchant, ils se séparent.
-            if (!chosen && s != near && drawn.stream().anyMatch(o -> Math.abs(o[0] - x) < 5 && Math.abs(o[1] - y) < 5)) continue;
+            boolean linked = chain.size() > 1 && chain.contains(s.key());
+            if (!chosen && !linked && s != near && drawn.stream().anyMatch(o -> Math.abs(o[0] - x) < 5 && Math.abs(o[1] - y) < 5)) continue;
             drawn.add(new int[] {x, y});
             int r = chosen || s == near ? 3 : 2;
             fill(x - r, y - r, x + r + 1, y + r + 1, Fair.INK);
-            fill(x - r + 1, y - r + 1, x + r, y + r, chosen ? 0xFF000000 | studio.settings.pick : s == near ? 0xFFFFFFFF : Fair.CREAM);
+            fill(x - r + 1, y - r + 1, x + r, y + r, chosen || linked ? 0xFF000000 | studio.settings.pick : s == near ? 0xFFFFFFFF : Fair.CREAM);
             if (s == near) Fair.outlined(this, stage.name(s.key()), x + 6, y - 4, Fair.CREAM);
         }
     }
@@ -381,18 +391,27 @@ final class StudioScreen extends Screen implements Board {
     }
 
     /** Les touches de déplacement du jeu bougent la caméra. */
-    private void fly() {
+    private void fly(int mouseX, int mouseY) {
         long now = System.nanoTime();
         double seconds = Math.min(.1, (now - lastFrame) / 1e9);
         lastFrame = now;
         if (editor.typing() || hasControlDown() || drag == Drag.HANDLE) return;
         var o = minecraft.options;
         double ahead = (down(o.keyUp) ? 1 : 0) - (down(o.keyDown) ? 1 : 0), side = (down(o.keyRight) ? 1 : 0) - (down(o.keyLeft) ? 1 : 0);
-        double up = (down(o.keyJump) ? 1 : 0) - (down(o.keyShift) ? 1 : 0);
+        boolean rises = down(o.keyJump), shift = down(o.keyShift);
+        boolean flying = ahead != 0 || side != 0 || rises || drag == Drag.LOOK || drag == Drag.PAN || !hasShiftDown();
+        double up = (rises ? 1 : 0) - (descent.sinks(shift, flying, shift && aimed(mouseX, mouseY), System.currentTimeMillis()) ? 1 : 0);
         if (ahead == 0 && side == 0 && up == 0) return;
         PhotoScene.Shot c = studio.scene.camera;
         Vec3 step = Vec3.directionFromRotation(0, c.yaw).scale(ahead).add(Vec3.directionFromRotation(0, c.yaw + 90).scale(side)).add(0, up, 0).scale(5 * seconds);
         move(step);
+    }
+
+    /** Vrai si la souris est sur quelque chose que Maj change. */
+    private boolean aimed(int mouseX, int mouseY) {
+        Figure f = studio.figure();
+        return pressed || editor.over(mouseX, mouseY, width, height) || editor.filming() && camera(mouseX, mouseY) >= 0
+                || editor.posing() && f != null && !f.hidden && spot(f, mouseX, mouseY) != null;
     }
 
     private void move(Vec3 step) {
@@ -426,6 +445,10 @@ final class StudioScreen extends Screen implements Board {
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         if (stage.shooting() != null) return true;
+        if (button == 0) {
+            pressed = true;
+            if (hasShiftDown()) descent.use();
+        }
         if (editor.press(x, y, button, width, height)) return true;
         if (button == 0 && stage.monitor.over(x, y)) {
             stage.monitor.press(x, y);
@@ -457,6 +480,7 @@ final class StudioScreen extends Screen implements Board {
                 boolean low = s.key().endsWith(Poses.LOW);
                 studio.part = low ? s.key().substring(0, s.key().length() - Poses.LOW.length()) : s.key();
                 drag = low ? Drag.LOW : Drag.LIMB;
+                grabChain(f);
                 return true;
             }
         }
@@ -509,13 +533,17 @@ final class StudioScreen extends Screen implements Board {
                 if (shot < studio.scene.shots.size()) drag(studio.scene.shots.get(shot), x, y, dx, dy);
             }
             case LIMB -> {
-                if (f != null) bend(f, x, y);
+                if (f != null && pulled.size() > 1) pullChain(f, x, y);
+                else if (f != null) bend(f, x, y);
             }
             case LOW -> {
                 if (f != null) fold(f, x, y);
             }
             case HANDLE -> {
-                if (f != null) pullHandle(f, x, y);
+                if (f == null) break;
+                Limb was = f.limb(studio.part).copy();
+                pullHandle(f, x, y);
+                if (startSpot != null) studio.curl(was);
             }
             default -> {}
         }
@@ -572,14 +600,38 @@ final class StudioScreen extends Screen implements Board {
             Vec3 grip = new Vec3(s.grip()).add(stage.view.eye), at = onPlane(x, y, grip, forward());
             if (at == null) return;
             Vector3f from = new Vector3f(s.grip()).sub(s.pivot()), to = at.subtract(stage.view.eye).toVector3f().sub(s.pivot());
-            Vector3f turned = Grip.drag(s.parent(), s.rotation(), from, to).sub(s.base());
-            Limb limb = f.limb(s.key());
-            limb.rx = (float) Math.toDegrees(turned.x);
-            limb.ry = (float) Math.toDegrees(turned.y);
-            limb.rz = (float) Math.toDegrees(turned.z);
-            f.limb(s.key(), limb);
+            turn(f, s, Grip.drag(s.parent(), s.rotation(), from, to));
             return;
         }
+    }
+
+    private static void turn(Figure f, Limbs.Spot s, Vector3f to) {
+        Vector3f by = to.sub(s.base());
+        Limb limb = f.limb(s.key()).copy();
+        limb.rx = (float) Math.toDegrees(by.x);
+        limb.ry = (float) Math.toDegrees(by.y);
+        limb.rz = (float) Math.toDegrees(by.z);
+        f.limb(s.key(), limb);
+    }
+
+    /** Les membres qui bougeront avec celui qu'on tire. Maj fait l'inverse de la case du menu. */
+    private List<String> chain(String part) {
+        return studio.settings.chain != hasShiftDown() ? studio.chain(part) : List.of();
+    }
+
+    private void grabChain(Figure f) {
+        List<String> keys = chain(studio.part);
+        pulled = stage.spots(f).stream().filter(s -> keys.contains(s.key())).sorted(java.util.Comparator.comparingInt(s -> -keys.indexOf(s.key()))).toList();
+        pulledFrom = stage.view.eye;
+    }
+
+    /** Le membre attrapé suit la souris, et toute la chaîne se plie avec lui. */
+    private void pullChain(Figure f, double x, double y) {
+        Vector3f end = pulled.getLast().grip();
+        Vec3 at = onPlane(x, y, new Vec3(end).add(pulledFrom), forward());
+        if (at == null) return;
+        List<Vector3f> now = Chain.pull(pulled.stream().map(s -> new Chain.Link(s.parent(), s.rotation(), s.pivot())).toList(), end, at.subtract(pulledFrom).toVector3f());
+        for (int i = 0; i < now.size(); i++) turn(f, pulled.get(i), now.get(i));
     }
 
     /** La main ou le pied suit la souris : le coude ou le genou se plie, le haut du membre ne bouge pas. */
@@ -601,6 +653,7 @@ final class StudioScreen extends Screen implements Board {
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
+        if (button == 0) pressed = false;
         drag = Drag.NONE;
         editor.release();
         return true;
@@ -608,6 +661,7 @@ final class StudioScreen extends Screen implements Board {
 
     @Override
     public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        if (hasShiftDown() && drag == Drag.NONE) descent.use();
         if (stage.shooting() != null || editor.scroll(x, y, dy, width, height)) return true;
         if (hasControlDown()) {
             // Zoomer change l'angle de vue, sans avancer.

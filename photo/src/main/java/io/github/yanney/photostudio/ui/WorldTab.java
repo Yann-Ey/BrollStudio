@@ -2,8 +2,10 @@ package io.github.yanney.photostudio.ui;
 
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Sunlight;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +49,7 @@ final class WorldTab {
             boolean own = r.check(e.t("light.own"), s.light >= 0);
             if (own != s.light >= 0) s.light = own ? .5f : -1;
             if (own) s.light = r.percent("light.level", e.t("light.level"), s.light, 0, .5f);
-            s.sunTurn = r.slider("sun.turn", e.t("sun.turn"), s.sunTurn, -180, 180, 0, 5, 0);
+            sunlight(r, s);
             List<String> packs = studio.game.shaders();
             if (!packs.isEmpty()) {
                 List<String> all = new ArrayList<>(packs);
@@ -55,7 +57,7 @@ final class WorldTab {
                 String now = studio.game.shader();
                 r.choice("shader", e.t("shader"), all.contains(now) ? now : PhotoSettings.PLAIN, all, e::look, "shader:", studio.game::shader);
             }
-            if (!studio.game.shader().isEmpty()) r.text(e.t("light.shader"));
+            r.text(e.t(studio.game.shader().isEmpty() ? "light.plain" : "light.shader"));
         }
         if (r.section(Sign.WHEEL, "sun", false, null)) {
             s.noSun = !r.check(e.t("sun.shown"), !s.noSun);
@@ -108,6 +110,31 @@ final class WorldTab {
         }
         if (r.section(Sign.BOX, "blocks.world", false, null)) blocks(r, s);
         r.done();
+    }
+
+    private void sunlight(Rows r, PhotoScene s) {
+        float heading = studio.game.sunHeading(), eye = s.camera.yaw;
+        float at = s.sunTied ? s.sunAt : Sunlight.side(heading, eye, s.sunTurn);
+        r.title(e.t("sun.side"));
+        int on = -1, now = -1;
+        for (Sunlight.Side side : Sunlight.Side.values()) if (Math.abs(Ease.wrap(at - side.at)) < 1) on = side.ordinal();
+        int side = r.buttons(on, e.t("sun.side.0"), e.t("sun.side.1"), e.t("sun.side.2"), e.t("sun.side.3"));
+        if (side >= 0) {
+            s.sunTied = true;
+            s.sunAt = Sunlight.Side.values()[side].at;
+        }
+        for (Sunlight.Moment moment : Sunlight.Moment.values()) if (moment.hour == s.hour) now = moment.ordinal();
+        int moment = r.buttons(now, e.t("sun.moment.0"), e.t("sun.moment.1"), e.t("sun.moment.2"), e.t("sun.moment.3"));
+        if (moment >= 0) s.hour = Sunlight.Moment.values()[moment].hour;
+        boolean tied = r.check(e.t("sun.tied"), s.sunTied);
+        if (tied != s.sunTied) {
+            // La lumière ne saute pas quand on change d'avis.
+            if (tied) s.sunAt = Math.round(at);
+            else s.sunTurn = Math.round(Sunlight.turn(heading, eye, s.sunAt));
+            s.sunTied = tied;
+        }
+        if (s.sunTied) s.sunAt = r.slider("sun.at", e.t("sun.turn"), s.sunAt, -180, 180, 0, 5, 0);
+        else s.sunTurn = r.slider("sun.turn", e.t("sun.turn"), s.sunTurn, -180, 180, 0, 5, 0);
     }
 
     private void rules(Rows r) {

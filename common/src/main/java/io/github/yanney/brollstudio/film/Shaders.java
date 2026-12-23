@@ -73,6 +73,26 @@ public final class Shaders {
         }
     }
 
+    private static Object ask(String method, Object otherwise) {
+        if (!PRESENT) return otherwise;
+        try {
+            Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+            return api.getMethod(method).invoke(api.getMethod("getInstance").invoke(null));
+        } catch (ReflectiveOperationException e) {
+            return otherwise;
+        }
+    }
+
+    /** De combien le shader en cours penche la course du soleil, en degrés. 0 sans shader. */
+    public static float sunTilt() {
+        return (float) ask("getSunPathRotation", 0f);
+    }
+
+    /** Vrai pendant que le shader regarde le monde depuis le soleil, pour savoir où tombent les ombres. */
+    public static boolean castingShadows() {
+        return (boolean) ask("isRenderingShadowPass", false);
+    }
+
     /** Arrête le temps du shader : l'herbe et l'eau ne bougent plus entre deux images d'une même photo. */
     public static void freeze() {
         if (!PRESENT) return;

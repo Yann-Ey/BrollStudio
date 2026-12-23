@@ -1,5 +1,6 @@
 package io.github.yanney.photostudio.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import io.github.yanney.photostudio.model.Figure;
@@ -27,6 +28,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 /** Ce que les mixins ont le droit de demander au studio. */
 public final class Hooks {
@@ -79,8 +81,18 @@ public final class Hooks {
     }
 
     public static float sunTurn() {
-        PhotoScene s = scene();
-        return s == null ? 0 : s.sunTurn;
+        return scene() == null ? 0 : stage().skyTurn(stage().sunHeading());
+    }
+
+    /**
+     * Sans shader, le jeu éclaire les personnages depuis deux directions fixes, l'une en face de l'autre :
+     * on les tourne avec le ciel. À appeler juste après que le jeu les a choisies.
+     */
+    public static void lamps() {
+        if (scene() == null) return;
+        Vector3f one = new Vector3f(.2f, 1, -.7f).normalize(), other = new Vector3f(-.2f, 1, .7f).normalize();
+        float turn = (float) Math.toRadians(stage().skyTurn((float) Math.toDegrees(Math.atan2(-one.x, one.z))));
+        if (turn != 0) RenderSystem.setShaderLights(one.rotateY(turn), other.rotateY(turn));
     }
 
     /** @return vrai si l'objet vient du joueur : il est alors déjà dessiné */
@@ -197,6 +209,8 @@ public final class Hooks {
     public static MultiBufferSource veil(Entity e, MultiBufferSource buffers) {
         Figure f = figure(e);
         if (f == null) return buffers;
+        // Pour l'image de l'ombre : Cobblemon n'en calcule la taille qu'en dessinant le Pokémon.
+        if (ghost(e)) return Nowhere.BRUSHES;
         // Images, particules et modèles se teignent eux-mêmes.
         int tint = f.dyesItself() ? 0xFFFFFF : f.tint;
         return tint == 0xFFFFFF && f.opacity >= 1 ? buffers : new Veil(buffers, tint, f.opacity);
@@ -241,6 +255,16 @@ public final class Hooks {
         Figure f = figure(e);
         var wanted = f == null ? null : Cast.pose(e, f);
         return wanted == null ? null : wanted.getPoseName().equals(pose);
+    }
+
+    /** Vrai pour un personnage dont on ne veut que l'ombre en ce moment. */
+    public static boolean ghost(Entity e) {
+        return figure(e) != null && stage().ghosts();
+    }
+
+    /** Vrai pendant une photo : rien ne doit bouger d'une de ses images à l'autre, pour qu'elles se superposent. */
+    public static boolean still() {
+        return stage() != null && stage().still();
     }
 
     public static boolean shadeless(Entity e) {

@@ -75,6 +75,9 @@ public final class PhotoScene {
     public int hour = -1, weather = -1;
     /** Fait tourner le soleil, la lune et les ombres autour de la scène, en degrés. */
     public float sunTurn;
+    /** Vrai : la lumière reste du même côté de la caméra, où qu'elle aille. {@link #sunAt} dit lequel, voir {@link Sunlight.Side}. */
+    public boolean sunTied;
+    public float sunAt;
     /** Forme de la lune, de 0 (pleine) à 7. Nuages : 0 aucun, 1 plats, 2 épais. -1 : comme dans le monde. */
     public int moon = -1, clouds = -1;
     /** Blocs ajoutés à la hauteur des nuages. */
@@ -105,6 +108,11 @@ public final class PhotoScene {
     public static final class Variant {
         public String name = "";
         public PhotoScene scene;
+    }
+
+    /** Vrai dès qu'un réglage des nuages a changé : ils ne sont plus « comme dans le jeu ». */
+    public boolean ownClouds() {
+        return clouds >= 0 || cloudHeight != 0 || cloudShift != 0;
     }
 
     public String toJson() {

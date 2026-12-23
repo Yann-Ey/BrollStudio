@@ -13,7 +13,6 @@ import io.github.yanney.photostudio.model.PhotoScene;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -98,10 +97,8 @@ abstract class SkyMixin {
         RenderSystem.applyModelViewMatrix();
     }
 
-    /** Sans shader, le jeu éclaire les personnages depuis deux directions fixes. */
     @Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/Lighting;setupLevel()V", shift = At.Shift.AFTER))
     private void photostudio$light(CallbackInfo ci) {
-        float turn = (float) Math.toRadians(Hooks.sunTurn());
-        if (turn != 0) RenderSystem.setShaderLights(new Vector3f(.2f, 1, -.7f).normalize().rotateY(turn), new Vector3f(-.2f, 1, .7f).normalize().rotateY(turn));
+        Hooks.lamps();
     }
 }

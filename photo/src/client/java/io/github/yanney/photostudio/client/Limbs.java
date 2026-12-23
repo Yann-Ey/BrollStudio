@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.yanney.photostudio.client.mixin.AgeableListModelInvoker;
 import io.github.yanney.photostudio.model.Elbow;
 import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Grip;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.Poses;
 import net.minecraft.client.model.AgeableListModel;
@@ -196,7 +197,7 @@ final class Limbs {
         for (ModelPart part : upperBody()) {
             Vector3f at = turn.transform(new Vector3f(part.x, part.y - HIPS, part.z).mul(l.scale * l.sx, l.scale * l.sy, l.scale * l.sz));
             part.setPos(at.x + l.px, at.y + HIPS + l.py, at.z + l.pz);
-            Vector3f angles = new Quaternionf(turn).mul(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot)).getEulerAnglesZYX(new Vector3f());
+            Vector3f angles = Grip.angles(new Quaternionf(turn).mul(new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot)));
             part.setRotation(angles.x, angles.y, angles.z);
             size(part, l);
             if (l.hidden) part.visible = false;
@@ -231,7 +232,7 @@ final class Limbs {
             if (Poses.folds(key) && !part.cubes.isEmpty()) found.add(low(key, part, f.limb(key), place(base, part)));
         });
         // Le buste s'attrape au cou et tourne autour des hanches.
-        found.addFirst(new Spot(Poses.UPPER, new Matrix3f(base), bent.getEulerAnglesZYX(new Vector3f()), new Vector3f(),
+        found.addFirst(new Spot(Poses.UPPER, new Matrix3f(base), Grip.angles(bent), new Vector3f(),
                 base.transformPosition(new Vector3f(0, HIPS / 16, 0)), base.transformPosition(new Vector3f(human.body.x, human.body.y, human.body.z).div(16))));
         return found;
     }

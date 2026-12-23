@@ -19,6 +19,8 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
         ONE,
         /** Carte de profondeur, pour flouter ou ajouter de la brume dans Photoshop. */
         DEPTH,
+        /** L'ombre des personnages sur le décor, sans eux, fond transparent. */
+        SHADOW,
         /** Une image d'un clip : tous les personnages en mouvement, fond transparent. */
         CLIP
     }
@@ -59,6 +61,11 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
             if (s.each && (cast.size() > 1 || !s.group) && cast.size() <= EACH) {
                 int n = 0;
                 for (Figure f : cast) all.add(new Shoot(look, Kind.ONE, f.id, batch, prefix + "_4-" + ++n + "-" + slug(name.apply(f))));
+            }
+            if (s.shadow && !cast.isEmpty()) all.add(new Shoot(look, Kind.SHADOW, 0, batch, prefix + "_6-ombre"));
+            if (s.shadow && s.each && cast.size() > 1 && cast.size() <= EACH) {
+                int n = 0;
+                for (Figure f : cast) all.add(new Shoot(look, Kind.SHADOW, f.id, batch, prefix + "_6-ombre-" + ++n + "-" + slug(name.apply(f))));
             }
         }
         return all;

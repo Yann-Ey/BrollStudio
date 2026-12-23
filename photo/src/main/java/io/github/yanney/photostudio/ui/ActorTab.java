@@ -278,6 +278,10 @@ final class ActorTab {
         }
         int look = f.isBody() ? r.buttons(-1, e.t("face"), e.t("face.head")) : r.buttons(-1, e.t("face"));
         if (look >= 0) studio.game.lookAtCamera(f, look == 1);
+        if (studio.chosen().size() > 1) {
+            int each = r.buttons(-1, e.t("face.each"), e.t("face.each.head"));
+            if (each >= 0) studio.face(each == 1);
+        }
         if (r.button(Sign.TURN, e.t("flip"))) f.yaw += 180;
         r.title(e.t("scale"));
         f.scale = size(r, "scale", e.t("scale"), f.scale);

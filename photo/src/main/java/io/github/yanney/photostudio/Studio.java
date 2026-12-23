@@ -5,7 +5,9 @@ import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
 import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.model.Crowd;
+import io.github.yanney.photostudio.model.Chain;
 import io.github.yanney.photostudio.model.Figure;
+import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.History;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
@@ -49,6 +51,13 @@ public final class Studio {
     /** Ceux qui n'ont pas trouvé de place dans la dernière foule. */
     private int crowdMissing;
     private final Map<String, List<String>> faces = new java.util.HashMap<>();
+    /** La vue d'avant le cadrage automatique, et celle qu'il a trouvée. */
+    private PhotoScene.Shot before, framed;
+    /** L'angle de vue choisi par le joueur : un mur a pu obliger le cadrage à l'ouvrir. */
+    private float lens;
+    /** Le nombre de membres choisi pour une chaîne, et le membre pour lequel il l'a été. */
+    private int links;
+    private String linked = "";
     /** Message en bas de l'écran. */
     public String notice = "";
 
@@ -529,6 +538,117 @@ public final class Studio {
         }
         select(made.getFirst());
         also.addAll(made.subList(1, made.size()));
+    }
+
+    /** Les personnages choisis se tournent vers le principal, et lui vers eux. */
+    public void face(boolean headOnly) {
+        // Entre deux images : pendant le dessin du menu, le groupe referait en plus le tour du principal.
+        game.between(() -> {
+            List<Figure> all = chosen();
+            if (all.size() < 2) return;
+            for (Figure f : all.subList(1, all.size())) game.lookAt(f, all.subList(0, 1), headOnly);
+            game.lookAt(all.getFirst(), all.subList(1, all.size()), headOnly);
+            commit();
+        });
+    }
+
+    // Queues, cous et serpents
+
+    /** Le membre choisi, puis tous ceux qui le portent. */
+    public List<String> line() {
+        return line(part);
+    }
+
+    private List<String> line(String part) {
+        Figure f = figure();
+        return f == null || part.isEmpty() ? List.of() : Chain.line(game.parts(f).stream().map(Game.Part::key).collect(java.util.stream.Collectors.toSet()), part);
+    }
+
+    /** Ceux qui plient ensemble quand on tire le membre choisi, de lui vers le corps. */
+    public List<String> chain() {
+        return chain(part);
+    }
+
+    /** La même chose pour un autre membre, avant de le choisir. */
+    public List<String> chain(String part) {
+        List<String> line = line(part);
+        if (line.isEmpty()) return line;
+        return line.subList(0, part.equals(linked) ? Math.clamp(links, 1, line.size()) : Chain.usual(line));
+    }
+
+    /** @param count combien de membres plient, en comptant celui qui est choisi */
+    public void chain(int count) {
+        links = count;
+        linked = part;
+    }
+
+    /** Ce qu'on vient de tourner sur le membre choisi, les autres membres de la chaîne le tournent aussi : elle se courbe. */
+    public void curl(Limb before) {
+        Figure f = figure();
+        if (f == null || !settings.chain) return;
+        Limb after = f.limb(part);
+        float x = after.rx - before.rx, y = after.ry - before.ry, z = after.rz - before.rz;
+        if (x == 0 && y == 0 && z == 0) return;
+        for (String key : chain()) {
+            if (key.equals(part)) continue;
+            Limb l = f.limb(key).copy();
+            l.rx += x;
+            l.ry += y;
+            l.rz += z;
+            f.limb(key, l);
+        }
+    }
+
+    // Cadrage automatique
+
+    /** Ceux qu'on cadre : les personnages choisis, ou toute la scène. */
+    public List<Figure> subject() {
+        List<Figure> seen = chosen().stream().filter(f -> !f.hidden).toList();
+        return !seen.isEmpty() ? seen : scene.figures.stream().filter(f -> !f.hidden).toList();
+    }
+
+    /** Vrai tant que la caméra n'a pas bougé depuis le dernier cadrage. */
+    public boolean framed() {
+        return framed != null && framed.same(scene.camera);
+    }
+
+    /**
+     * Met la caméra là où le sujet remplit la photo.
+     * @param side  le côté qu'on veut voir, ou {@code null} pour garder le sens de la caméra
+     * @param pitch son inclinaison, ou {@code null} pour la garder
+     */
+    public void frame(Fit.Side side, Float pitch) {
+        if (subject().isEmpty() || game.shooting() != null) return;
+        game.between(() -> {
+            List<Figure> who = subject();
+            if (who.isEmpty()) return;
+            boolean again = framed();
+            PhotoScene.Shot old = scene.camera, to = old.copy();
+            if (!again) lens = old.fov;
+            to.fov = lens;
+            if (side != null) to.yaw = side.yaw(Fit.facing(who));
+            if (pitch != null) to.pitch = pitch;
+            // Depuis une vue libre, « de face » veut dire à sa hauteur.
+            else if (side != null && !again) to.pitch = 0;
+            if (!Fit.settle(to, settings.aspect(), Fit.PLACE[settings.fitPlace], settings.fitMargin, game.sight(who))) {
+                notice = game.text("photostudio.frame.none");
+                return;
+            }
+            if (!again) before = old.copy();
+            scene.camera = to;
+            framed = to.copy();
+            if (to.fov > lens + 1) notice = game.text("photostudio.frame.near", Math.round(to.fov));
+        });
+    }
+
+    /** Vrai s'il y a une vue d'avant le cadrage où revenir. */
+    public boolean canUnframe() {
+        return before != null && !before.same(scene.camera);
+    }
+
+    public void unframe() {
+        if (before != null) scene.camera = before;
+        before = framed = null;
     }
 
     /** Se place sur une vue gardée. */

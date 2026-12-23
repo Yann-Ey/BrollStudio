@@ -20,7 +20,7 @@ public final class PhotoSettings {
     public static final int MOST_ZOOM = 6;
 
     public int size;
-    public boolean whole = true, empty = true, group = true, each = true, depth, skyless;
+    public boolean whole = true, empty = true, group = true, each = true, depth, skyless, shadow;
     /** Prendre toutes les vues gardées, et pas seulement la vue actuelle. */
     public boolean views;
     /** Prendre toutes les versions de la scène, et pas seulement celle qu'on règle. */
@@ -31,6 +31,9 @@ public final class PhotoSettings {
     public String guide = "";
     public float guideStrength = .5f;
     public boolean smooth = true, hideSelf = true, hideMobs = true, hideItems = true, grid = true;
+    /** Cadrage automatique : où va le sujet (0 à gauche, 1 au milieu, 2 à droite), et l'air autour, en part de la hauteur. */
+    public int fitPlace = 1;
+    public float fitMargin = .08f;
     /** Montrer la vue à la taille d'une miniature YouTube. */
     public boolean thumb;
     /** La vue gardée montrée dans un coin : 0 aucune, 1 la première. */
@@ -80,6 +83,8 @@ public final class PhotoSettings {
 
     /** Les poignées à tirer, pour un personnage entier et pour un membre. */
     public Gizmo.Tool tool = Gizmo.Tool.MOVE, limbTool = Gizmo.Tool.TURN;
+    /** Tirer ou tourner un membre entraîne toute la queue, tout le cou ou tout le serpent. */
+    public boolean chain;
     /** Suivre les axes du personnage au lieu de ceux du monde. */
     public boolean ownAxes;
     /** Avancer par crans : en blocs, et en degrés. */
@@ -142,6 +147,8 @@ public final class PhotoSettings {
             s.clipRate = s.clipRate == 30 ? 30 : 60;
             s.benchRadius = Math.clamp(s.benchRadius, 0, 32);
             s.zoom = Math.clamp(s.zoom, 0, MOST_ZOOM);
+            s.fitPlace = Math.clamp(s.fitPlace, 0, 2);
+            s.fitMargin = s.fitMargin >= 0 ? Math.min(.4f, s.fitMargin) : .08f;
             if (s.asked == null) s.asked = new LinkedHashSet<>();
             if (s.rulesBefore == null) s.rulesBefore = new TreeMap<>();
             s.rulesBefore.values().removeIf(java.util.Objects::isNull);

@@ -9,7 +9,7 @@ import java.util.Locale;
 
 /** Les fenêtres au milieu de l'écran : réglages du studio, versions de la scène, photos en série. */
 final class Windows {
-    private static final int HELP = 7, HEAD = 22, FOOT = 26;
+    private static final int HELP = 9, HEAD = 22, FOOT = 26;
 
     private final Editor e;
     private final Studio studio;
@@ -169,7 +169,7 @@ final class Windows {
     void shoot(Rows r) {
         int[] done = studio.game.shooting();
         int count = studio.plan().size();
-        if (r.strong(done != null ? e.t("shooting", done[0], done[1]) : e.t("shoot", count), done == null && count > 0)) {
+        if (r.strong(done != null ? e.t("shooting", done[0], done[1]) : count == 1 ? e.t("key.shoot") : e.t("shoot", count), done == null && count > 0)) {
             e.window(Editor.Window.NONE);
             studio.shoot();
         }
@@ -183,6 +183,7 @@ final class Windows {
         o.empty = r.check(e.t("image.empty"), o.empty);
         o.group = r.check(e.t("image.group"), o.group);
         o.each = r.check(e.t("image.each"), o.each);
+        o.shadow = r.check(e.t("image.shadow"), o.shadow);
         o.skyless = r.check(e.t("image.skyless"), o.skyless);
         o.depth = r.check(e.t("image.depth"), o.depth);
         r.title(e.t("batch"));

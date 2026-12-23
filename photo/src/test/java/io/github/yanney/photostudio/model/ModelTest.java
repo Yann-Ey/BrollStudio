@@ -33,6 +33,80 @@ class ModelTest {
         return Shoot.plan(o, s, List.of(looks), Figure::title).stream().map(Shoot::file).toList();
     }
 
+    // Ombre à part
+
+    @Test
+    void theShadowPutBackOnTheEmptyPictureGivesTheRealOne() {
+        java.util.Random r = new java.util.Random(4);
+        int[] clear = new int[4000], dark = new int[4000];
+        for (int i = 0; i < clear.length; i++) {
+            float left = .2f + .7f * r.nextFloat();
+            clear[i] = dark[i] = 0xFF000000;
+            for (int c = 16; c >= 0; c -= 8) {
+                int v = r.nextInt(30, 256);
+                clear[i] |= v << c;
+                // L'ombre d'un shader est un peu bleue : elle n'assombrit pas toutes les couleurs autant.
+                dark[i] |= Math.round(v * Math.min(1, left + (c == 0 ? .1f : 0))) << c;
+            }
+        }
+        int[] shade = Pixels.shade(clear, dark);
+        for (int i = 0; i < clear.length; i++) {
+            float a = (shade[i] >>> 24) / 255f;
+            for (int c = 16; c >= 0; c -= 8) {
+                int e = clear[i] >> c & 255, w = dark[i] >> c & 255;
+                // Un écart entre 3 et 6 est à moitié effacé : il peut n'être que du bruit.
+                assertEquals(w, e * (1 - a) + (shade[i] >> c & 255) * a, 6, i + " " + Integer.toHexString(shade[i]));
+            }
+        }
+    }
+
+    @Test
+    void theShadowPictureKeepsNeitherNoiseNorLight() {
+        int[] out = Pixels.shade(new int[] {0xFF808080, 0xFF808080, 0xFF808080, 0xFF000000}, new int[] {0xFF7E807F, 0xFFFFFFFF, 0xFF404040, 0xFF000000});
+        assertEquals(0, out[0]);
+        assertEquals(0, out[1]);
+        assertEquals(0x80000000, out[2]);
+        assertEquals(0, out[3]);
+    }
+
+    @Test
+    void aCloudThatMovesIsNotAShadow() {
+        // Le ciel est vide dans l'image du décor : ce qui y change entre les deux images ne compte pas.
+        ByteBuffer empty = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder());
+        for (int i = 0; i < 8; i++) empty.put(i, (byte) 200);
+        int[] clear = Pixels.convert(Pixels.skyless(empty, FloatBuffer.wrap(new float[]{1, .5f})), 2, 1, 1, true);
+        int[] out = Pixels.shade(clear, new int[] {0xFF505050, 0xFF505050});
+        assertEquals(0, out[0]);
+        assertTrue(out[1] >>> 24 > 100);
+    }
+
+    @Test
+    void aShadowKeepsItsShapeButLosesTheSpecksAround() {
+        int w = 60, h = 40, ink = 0x60102030;
+        int[] a = new int[w * h];
+        for (int y = 10; y < 30; y++) for (int x = 0; x < 25; x++) a[y * w + x] = ink;
+        // L'horizon tremble d'une image à l'autre, et quelques brins d'herbe aussi.
+        for (int x = 0; x < w; x++) a[4 * w + x] = ink;
+        a[35 * w + 50] = a[36 * w + 51] = a[39 * w + 59] = a[20 * w + 40] = ink;
+        int[] out = Pixels.tidy(a, w, h);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            boolean shadow = y >= 10 && y < 30 && x < 25, corner = x >= 23 && (y < 12 || y >= 28);
+            if (!corner) assertEquals(shadow ? ink : 0, out[y * w + x], x + " " + y);
+        }
+    }
+
+    @Test
+    void eachCharacterCanHaveItsOwnShadow() {
+        PhotoSettings o = new PhotoSettings();
+        o.whole = o.empty = o.group = o.each = false;
+        o.shadow = true;
+        assertEquals(List.of("sans-shader_6-ombre"), files(o, scene(2), PhotoSettings.PLAIN));
+        o.each = true;
+        assertEquals(List.of("sans-shader_4-1-zombie", "sans-shader_4-2-zombie", "sans-shader_6-ombre", "sans-shader_6-ombre-1-zombie", "sans-shader_6-ombre-2-zombie"), files(o, scene(2), PhotoSettings.PLAIN));
+        assertEquals(List.of("sans-shader_4-1-zombie", "sans-shader_6-ombre"), files(o, scene(1), PhotoSettings.PLAIN));
+        assertTrue(files(o, scene(0), PhotoSettings.PLAIN).isEmpty());
+    }
+
     // Foule
 
     @Test
@@ -261,6 +335,22 @@ class ModelTest {
         Vector3f tip = new Matrix3f().rotationZYX(r.z, r.y, r.x).transform(new Vector3f(0, 1, 0));
         assertEquals(1, tip.x, 1e-4);
         assertEquals(0, tip.y, 1e-4);
+    }
+
+    /** Le jeu calcule mal un des trois angles d'un membre déjà bien tourné : on ne lui demande pas. */
+    @Test
+    void aLimbAlreadyTurnedAlsoFollowsTheMouse() {
+        java.util.Random r = new java.util.Random(11);
+        for (int i = 0; i < 200; i++) {
+            Vector3f old = new Vector3f(r.nextFloat() * 4 - 2, r.nextFloat() * 2.6f - 1.3f, r.nextFloat() * 4 - 2);
+            Matrix3f parent = new Matrix3f().rotationXYZ(r.nextFloat() * 6, r.nextFloat() * 6, r.nextFloat() * 6).scale(1.7f);
+            Vector3f tip = new Vector3f(r.nextFloat() - .5f, r.nextFloat() - .5f, r.nextFloat() - .5f).normalize();
+            Vector3f from = parent.transform(new Matrix3f().rotationZYX(old.z, old.y, old.x).transform(new Vector3f(tip)));
+            Vector3f to = new Vector3f(r.nextFloat() - .5f, r.nextFloat() - .5f, r.nextFloat() - .5f).normalize(from.length());
+            Vector3f now = Grip.drag(parent, old, from, to);
+            Vector3f got = parent.transform(new Matrix3f().rotationZYX(now.z, now.y, now.x).transform(new Vector3f(tip)));
+            assertEquals(0, got.distance(to), 2e-3, "essai " + i);
+        }
     }
 
     @Test

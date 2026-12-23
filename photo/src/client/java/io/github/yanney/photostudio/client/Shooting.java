@@ -3,23 +3,13 @@ package io.github.yanney.photostudio.client;
 import io.github.yanney.photostudio.film.Shaders;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Pixels;
 import io.github.yanney.photostudio.model.Shoot;
 import net.minecraft.client.Minecraft;
-import net.minecraft.world.entity.Entity;
-import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL12C;
-import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL21C;
-import org.lwjgl.opengl.GL30C;
 import org.lwjgl.system.MemoryUtil;
 
 import javax.imageio.ImageIO;
@@ -65,6 +55,8 @@ final class Shooting {
     private final PhotoScene original;
     /** Le clip en cours d'écriture. Ne sert que dans le fil d'écriture. */
     private Clip clip;
+    /** Le décor sans personne, pour en déduire leur ombre. Ne sert que dans le fil d'écriture. */
+    private int[] bare;
     private int at = -1, done, wait, waited, factor = 1, maskFactor = 1;
     /** Depuis quand tout le décor est dessiné. */
     private long calm;
@@ -79,7 +71,7 @@ final class Shooting {
         total = wanted.size();
         for (Shoot s : wanted) {
             boolean first = list.stream().noneMatch(o -> same(o, s));
-            if (first && !plain(s) && s.kind() != Shoot.Kind.EMPTY && wanted.stream().anyMatch(o -> same(o, s) && cutOut(o))) {
+            if (first && s.kind() != Shoot.Kind.EMPTY && wanted.stream().anyMatch(o -> same(o, s) && (cutOut(o) && !plain(o) || o.kind() == Shoot.Kind.SHADOW))) {
                 list.add(new Shoot(s.look(), Shoot.Kind.EMPTY, 0, s.batch(), ""));
             }
             list.add(s);
@@ -125,12 +117,17 @@ final class Shooting {
         return now() != null && now().kind() == Shoot.Kind.SKYLESS;
     }
 
+    /** Vrai quand un personnage doit laisser son ombre sans qu'on le voie lui-même. */
+    boolean ghosts() {
+        return now() != null && now().kind() == Shoot.Kind.SHADOW && !Shaders.castingShadows();
+    }
+
     boolean shows(Figure f) {
         // Le jeu dessine encore quelques images avant la première photo et après la dernière.
         Shoot s = now();
         if (f.hidden && (s == null || s.figure() != f.id)) return false;
         if (s == null) return true;
-        return s.kind() != Shoot.Kind.EMPTY && (s.kind() != Shoot.Kind.ONE || s.figure() == f.id);
+        return s.kind() != Shoot.Kind.EMPTY && (s.figure() == 0 || s.figure() == f.id);
     }
 
     void stop() {
@@ -221,30 +218,45 @@ final class Shooting {
             decor.copyDepthFrom(main);
             main.bindWrite(true);
         }
+        if (s.kind() == Shoot.Kind.EMPTY && list.stream().anyMatch(o -> same(o, s) && o.kind() == Shoot.Kind.SHADOW)) {
+            ByteBuffer raw = Apart.read(main), depth = Apart.read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT);
+            write(s, () -> {
+                BufferedImage whole = s.file().isEmpty() ? null : image(Pixels.convert(raw, width, height, f, false), width / f, height / f);
+                // Une ombre ne tombe pas sur le ciel, mais ses nuages peuvent avancer d'une image à l'autre.
+                bare = Pixels.convert(Pixels.skyless(raw, depth.asFloatBuffer()), width, height, f, true);
+                return whole;
+            }, raw, depth);
+            return;
+        }
         if (s.file().isEmpty()) return;
+        if (s.kind() == Shoot.Kind.SHADOW) {
+            ByteBuffer raw = Apart.read(main);
+            write(s, () -> image(Pixels.tidy(Pixels.shade(bare, Pixels.convert(raw, width, height, f, false)), width / f, height / f), width / f, height / f), raw);
+            return;
+        }
         if (s.kind() == Shoot.Kind.DEPTH) {
-            ByteBuffer raw = read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT);
+            ByteBuffer raw = Apart.read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT);
             float near = stage.view.projection.perspectiveNear(), far = stage.view.projection.perspectiveFar(), end = depthRange();
             write(s, () -> gray(Pixels.depth(raw.asFloatBuffer(), width, height, f, near, far, 0, end), width / f, height / f), raw);
             return;
         }
         if (s.kind() == Shoot.Kind.SKYLESS) {
-            ByteBuffer raw = read(main), depth = read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT);
+            ByteBuffer raw = Apart.read(main), depth = Apart.read(main, GL11C.GL_DEPTH_COMPONENT, GL11C.GL_FLOAT);
             write(s, () -> image(Pixels.convert(Pixels.skyless(raw, depth.asFloatBuffer()), width, height, f, true), width / f, height / f), raw, depth);
             return;
         }
         if (!cutOut(s)) {
-            ByteBuffer raw = read(main);
+            ByteBuffer raw = Apart.read(main);
             write(s, () -> image(Pixels.convert(raw, width, height, f, false), width / f, height / f), raw);
             return;
         }
         int m = plain(s) ? 1 : maskFactor, w = width * m, h = height * m;
-        ByteBuffer alone = alone(s, w, h, plain(s) ? null : decor);
+        ByteBuffer alone = Apart.draw(stage, stage.studio.scene.figures.stream().filter(this::shows).toList(), w, h, plain(s) ? null : decor);
         if (plain(s)) {
             write(s, () -> image(Pixels.convert(alone, w, h, f, true), w / f, h / f), alone);
             return;
         }
-        ByteBuffer raw = read(main);
+        ByteBuffer raw = Apart.read(main);
         write(s, () -> image(Pixels.cut(Pixels.convert(raw, width, height, 1, false), Pixels.convert(alone, w, h, m, true), width, height), width, height), raw, alone);
     }
 
@@ -254,64 +266,6 @@ final class Shooting {
         double most = 8;
         for (Figure f : stage.studio.scene.figures) if (!f.hidden) most = Math.max(most, Math.sqrt((f.x - c.x) * (f.x - c.x) + (f.y - c.y) * (f.y - c.y) + (f.z - c.z) * (f.z - c.z)));
         return (float) most * 3;
-    }
-
-    /** Dessine les personnages seuls, sur du vide, exactement au même endroit que dans le monde. */
-    private ByteBuffer alone(Shoot s, int width, int height, RenderTarget behind) {
-        RenderTarget target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
-        var dispatcher = mc.getEntityRenderDispatcher();
-        var modelView = RenderSystem.getModelViewStack();
-        var buffers = mc.renderBuffers().bufferSource();
-        RenderSystem.backupProjectionMatrix();
-        modelView.pushMatrix();
-        stage.aside = true;
-        try {
-            target.setClearColor(0, 0, 0, 0);
-            target.clear(Minecraft.ON_OSX);
-            if (behind != null) target.copyDepthFrom(behind);
-            target.bindWrite(true);
-            RenderSystem.setProjectionMatrix(new Matrix4f(stage.view.projection), VertexSorting.DISTANCE_TO_ORIGIN);
-            modelView.identity().mul(stage.view.view);
-            RenderSystem.applyModelViewMatrix();
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(true);
-            if (mc.level.effects().constantAmbientLight()) Lighting.setupNetherLevel();
-            else Lighting.setupLevel();
-            dispatcher.setRenderShadow(false);
-            for (Figure f : stage.studio.scene.figures) {
-                Entity e = stage.cast.entity(f);
-                if (e == null || !shows(f)) continue;
-                dispatcher.render(e, f.x - stage.view.eye.x, f.y - stage.view.eye.y, f.z - stage.view.eye.z, f.yaw, 1, new PoseStack(), buffers, dispatcher.getPackedLightCoords(e, 1));
-            }
-            buffers.endBatch();
-            return read(target);
-        } finally {
-            stage.aside = false;
-            dispatcher.setRenderShadow(true);
-            modelView.popMatrix();
-            RenderSystem.applyModelViewMatrix();
-            RenderSystem.restoreProjectionMatrix();
-            target.destroyBuffers();
-            mc.getMainRenderTarget().bindWrite(true);
-        }
-    }
-
-    private static ByteBuffer read(RenderTarget from) {
-        return read(from, GL11C.GL_RGBA, GL11C.GL_UNSIGNED_BYTE);
-    }
-
-    private static ByteBuffer read(RenderTarget from, int format, int type) {
-        ByteBuffer buffer = MemoryUtil.memAlloc(from.width * from.height * 4);
-        int old = GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING);
-        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, from.frameBufferId);
-        GL15C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER, 0);
-        GL11C.glPixelStorei(GL11C.GL_PACK_ALIGNMENT, 4);
-        GL11C.glPixelStorei(GL12C.GL_PACK_ROW_LENGTH, 0);
-        GL11C.glPixelStorei(GL12C.GL_PACK_SKIP_PIXELS, 0);
-        GL11C.glPixelStorei(GL12C.GL_PACK_SKIP_ROWS, 0);
-        GL11C.glReadPixels(0, 0, from.width, from.height, format, type, buffer);
-        GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER, old);
-        return buffer;
     }
 
     private interface Making {
@@ -328,8 +282,9 @@ final class Shooting {
                     return;
                 }
                 BufferedImage made = making.make();
-                // Un personnage hors du cadre : son image à part serait vide.
-                if (s.kind() == Shoot.Kind.ONE && Pixels.empty(pixels(made))) {
+                if (s.file().isEmpty()) return;
+                // Un personnage hors du cadre ou en l'air : son image à part serait vide.
+                if ((s.kind() == Shoot.Kind.ONE || s.kind() == Shoot.Kind.SHADOW) && Pixels.empty(pixels(made))) {
                     empty.incrementAndGet();
                     return;
                 }
@@ -389,7 +344,9 @@ final class Shooting {
                     error = stage.text("photostudio.error.write", clip.name);
                 }
             }
-            String done = made != null ? made : stage.text("photostudio.done", total - empty.get(), folder.getFileName().toString());
+            int none = empty.get();
+            String name = folder.getFileName().toString();
+            String done = made != null ? made : none > 0 ? stage.text("photostudio.done.empty", total - none, none, name) : stage.text("photostudio.done", total, name);
             mc.execute(() -> stage.finished(notice != null ? notice : error != null ? error : done));
         });
         writer.shutdown();
