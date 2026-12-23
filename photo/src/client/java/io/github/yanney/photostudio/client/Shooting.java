@@ -133,6 +133,11 @@ final class Shooting {
         return now() != null && now().kind() == Shoot.Kind.SHADOW && !Shaders.castingShadows();
     }
 
+    /** Faux pour l'image de l'ombre : les attaques n'en ont pas. */
+    boolean sparks() {
+        return now() == null || now().kind() != Shoot.Kind.SHADOW;
+    }
+
     boolean shows(Figure f) {
         // Le jeu dessine encore quelques images avant la première photo et après la dernière.
         Shoot s = now();

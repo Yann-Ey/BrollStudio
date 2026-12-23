@@ -128,7 +128,7 @@ final class Crate {
             Set<String> names = new LinkedHashSet<>();
             for (Figure f : stage.studio.scene.figures) {
                 Entity e = stage.cast.entity(f);
-                if (e == null || f.hidden) continue;
+                if (e == null || f.hidden || f.isAttack()) continue;
                 Recorder r = new Recorder();
                 try {
                     dispatcher.render(e, f.x - cx, f.y - cy, f.z - cz, f.yaw, 1, new PoseStack(), r, LightTexture.FULL_BRIGHT);

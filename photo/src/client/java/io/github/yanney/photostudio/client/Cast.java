@@ -12,6 +12,7 @@ import io.github.yanney.photostudio.client.mixin.WalkAnimationAccessor;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Stance;
+import io.github.yanney.photostudio.model.Strike;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -32,6 +33,8 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +48,15 @@ final class Cast {
     private static final int USING = 1, OFF_HAND = 2;
     /** Loin des numéros du mod B-roll, qui commencent plus haut. */
     private static int nextId = -7_000_000;
+
+    /** Ce qu'une attaque fait jouer. @param names la première animation que son modèle connaît @param since depuis quand @param now l'instant à montrer */
+    record Act(List<String> names, float since, float now) {
+        /** @return {@code null} tant que rien n'a commencé */
+        static Act of(Strike strike, boolean onTarget, float time) {
+            Strike.Move m = strike.playing(time, onTarget);
+            return m == null ? null : new Act(m.names(), m.at(), time);
+        }
+    }
 
     private static final class Puppet {
         String role = "", wanted = "";
@@ -112,8 +124,14 @@ final class Cast {
                 // Un nom pas encore complet ne fait pas disparaître le personnage précédent.
                 if (made != null) replace(p, made, f.id);
             }
-            if (p.entity != null) dress(p, f);
+            if (p.entity != null) dress(p, f, stage.attacks.act(f));
         }
+    }
+
+    /** Le met dans la pose d'un autre instant, le temps de voir où sont ses membres. @param act {@code null} : sa propre pose */
+    void play(Figure f, Act act) {
+        Puppet p = puppets.get(f.id);
+        if (p != null && p.entity != null) dress(p, f, act);
     }
 
     private void replace(Puppet p, Entity made, int id) {
@@ -193,21 +211,30 @@ final class Cast {
     }
 
     /** Lance un cri ou une attaque et l'arrête à l'instant voulu. */
-    private static void play(Puppet p, PokemonEntity pokemon, Figure f) {
+    private static void play(Puppet p, PokemonEntity pokemon, Figure f, Act act) {
         if (!(pokemon.getDelegate() instanceof PokemonClientDelegate state) || state.getCurrentModel() == null) return;
-        String wanted = f.action.isEmpty() ? "" : f.alive ? f.action : f.action + "@" + f.moment;
-        boolean over = f.alive && !wanted.isEmpty() && state.getPrimaryAnimation() == null && state.getActiveAnimations().isEmpty();
+        boolean alive = f.alive && act == null;
+        String wanted = act != null ? act.toString() : f.action.isEmpty() ? "" : alive ? f.action : f.action + "@" + f.moment;
+        boolean over = alive && !wanted.isEmpty() && state.getPrimaryAnimation() == null && state.getActiveAnimations().isEmpty();
         if (wanted.equals(p.played) && !over) return;
         p.played = wanted;
         state.setPrimaryAnimation(null);
         state.getActiveAnimations().clear();
         if (wanted.isEmpty()) return;
-        if (!f.alive) {
+        if (!alive) {
             // Cobblemon compte depuis zéro un Pokémon arrêté : l'animation doit partir de là.
             state.updateAge(0);
-            state.updatePartialTicks(0);
+            state.updatePartialTicks(act == null ? 0 : act.since * 20);
         }
-        state.addFirstAnimation(Set.of(f.action));
+        if (act == null) {
+            state.addFirstAnimation(Set.of(f.action));
+            return;
+        }
+        state.addFirstAnimation(new LinkedHashSet<>(act.names));
+        // En combat, une animation finie laisse la place à la pose d'attente.
+        var main = state.getPrimaryAnimation();
+        if (main != null && main.getDuration() >= 0 && act.since + main.getDuration() <= act.now) state.setPrimaryAnimation(null);
+        state.getActiveAnimations().removeIf(a -> a.getDuration() > 0 && act.since + a.getDuration() <= act.now);
     }
 
     /** La pose du modèle choisie par son nom, ou {@code null} si l'attitude est générale ou si ce Pokémon n'a pas cette pose. */
@@ -218,7 +245,7 @@ final class Cast {
     }
 
     /** Recopie la scène sur l'entité, à chaque image : rien de ce que le jeu change de lui-même ne reste. */
-    private void dress(Puppet p, Figure f) {
+    private void dress(Puppet p, Figure f, Act act) {
         if (!(p.entity instanceof LivingEntity e)) {
             still(p.entity, f);
             return;
@@ -235,8 +262,13 @@ final class Cast {
         e.xRotO = f.headPitch;
         e.setOnGround(true);
         var scale = e.getAttribute(Attributes.SCALE);
-        if (scale != null && scale.getBaseValue() != f.scale) scale.setBaseValue(f.scale);
-        if (!f.alive) e.tickCount = (int) (f.moment * 20);
+        if (scale != null && scale.getBaseValue() != f.scale) {
+            scale.setBaseValue(f.scale);
+            // Le jeu ne revoit la place que prend une créature qu'en la faisant vivre.
+            e.refreshDimensions();
+        }
+        float frozen = act != null ? act.now : f.alive ? -1 : f.moment;
+        if (frozen >= 0) e.tickCount = (int) (frozen * 20);
         WalkAnimationAccessor walk = (WalkAnimationAccessor) e.walkAnimation;
         walk.photostudio$speed(f.stride);
         walk.photostudio$speedOld(f.stride);
@@ -252,8 +284,8 @@ final class Cast {
             var named = pose(pokemon, f);
             if (named != null && !named.getPoseTypes().isEmpty()) pose = named.getPoseTypes().iterator().next();
             pokemon.getEntityData().set(PokemonEntity.getPOSE_TYPE(), pose);
-            pokemon.getEntityData().set(PokemonEntity.getFREEZE_FRAME(), f.alive ? -1f : f.moment);
-            play(p, pokemon, f);
+            pokemon.getEntityData().set(PokemonEntity.getFREEZE_FRAME(), frozen);
+            play(p, pokemon, f, act);
             pokemon.getEntityData().set(PokemonEntity.getHIDE_LABEL(), true);
             use(e, f);
             return;
