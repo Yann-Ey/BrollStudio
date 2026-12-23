@@ -1,0 +1,89 @@
+// Les mods annoncent Cobblemon 1.7.3 et plus, mais se compilent avec une version récente. Une méthode que l'ancienne n'a pas
+// ne se voit ni à la compilation ni au lancement : le jeu se ferme le jour où elle sert. On la cherche donc dans le jar fini.
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath 'org.ow2.asm:asm:9.8' }
+}
+
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.FieldVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
+import java.util.zip.ZipFile
+
+class Members extends ClassVisitor {
+    Set<String> names = []
+    List<String> parents = []
+
+    Members() { super(Opcodes.ASM9) }
+
+    void visit(int version, int access, String name, String signature, String parent, String[] interfaces) {
+        parents = (interfaces as List) + (parent == null || parent == 'java/lang/Object' ? [] : [parent])
+        // Une interface répond aussi aux méthodes de tous les objets.
+        if (access & Opcodes.ACC_INTERFACE) names.addAll(Object.methods.collect { it.name })
+    }
+
+    FieldVisitor visitField(int access, String name, String type, String signature, Object value) { names << name + type; null }
+
+    MethodVisitor visitMethod(int access, String name, String type, String signature, String[] thrown) { names << name + type; null }
+}
+
+/** Les classes, champs et méthodes dont parle une classe : [classe, nom, type], ou [classe] seule. */
+Set<List<String>> references(byte[] code) {
+    def reader = new ClassReader(code)
+    def text = new char[reader.maxStringLength]
+    Set<List<String>> all = []
+    for (int i = 1; i < reader.itemCount; i++) {
+        int at = reader.getItem(i)
+        int tag = at == 0 ? 0 : reader.readByte(at - 1)
+        if (tag == 7) all << [reader.readUTF8(at, text)]
+        else if (tag in [9, 10, 11]) {
+            int named = reader.getItem(reader.readUnsignedShort(at + 2))
+            all << [reader.readClass(at, text), reader.readUTF8(named, text), reader.readUTF8(named + 2, text)]
+        }
+    }
+    all
+}
+
+configurations { oldestCobblemon { transitive = false } }
+dependencies { oldestCobblemon "maven.modrinth:cobblemon:${project.oldest_cobblemon_version}" }
+
+tasks.register('checkOldestCobblemon') {
+    def mod = tasks.named('remapJar').flatMap { it.archiveFile }
+    def oldest = configurations.oldestCobblemon
+    inputs.file(mod)
+    inputs.files(oldest)
+    doLast {
+        def cobblemon = new ZipFile(oldest.singleFile), jar = new ZipFile(mod.get().asFile)
+        Map<String, Members> known = [:]
+        def members = { String type ->
+            known.computeIfAbsent(type) {
+                def entry = cobblemon.getEntry(type + '.class')
+                if (entry == null) return null
+                def found = new Members()
+                new ClassReader(cobblemon.getInputStream(entry).bytes).accept(found, ClassReader.SKIP_CODE)
+                found
+            }
+        }
+        def has
+        has = { String type, String member ->
+            def found = members(type)
+            // Une classe de Minecraft : elle est la même pour les deux versions de Cobblemon.
+            if (found == null) return !type.startsWith('com/cobblemon/')
+            member in found.names || member.takeWhile { it != '(' } in found.names || found.parents.any { has(it, member) }
+        }
+        Set<String> missing = new TreeSet<>()
+        jar.entries().findAll { it.name.endsWith('.class') }.each { entry ->
+            references(jar.getInputStream(entry).bytes).each { use ->
+                String type = use[0].replaceAll(/^\[+L?|;$/, '')
+                if (!type.startsWith('com/cobblemon/')) return
+                boolean fine = use.size() == 1 ? members(type) != null : has(type, use[1] + use[2])
+                if (!fine) missing << "${entry.name - '.class'} : ${use.join(' ')}".toString()
+            }
+        }
+        if (missing) throw new GradleException("Absent de Cobblemon ${oldest.singleFile.name} :\n  " + missing.join('\n  '))
+    }
+}
+tasks.named('check') { dependsOn 'checkOldestCobblemon' }
