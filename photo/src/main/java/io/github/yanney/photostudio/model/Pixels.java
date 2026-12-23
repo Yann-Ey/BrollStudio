@@ -107,6 +107,22 @@ public final class Pixels {
         return out;
     }
 
+    /**
+     * Le masque d'une image dont une partie passe derrière autre chose.
+     * @param part l'opacité de ce qu'on en voit @param whole son opacité quand rien ne la cache
+     * @return la part visible de chaque pixel, à la place de son opacité ; {@code null} si rien n'est caché
+     */
+    public static int[] veil(int[] part, int[] whole) {
+        int[] out = new int[whole.length];
+        boolean hidden = false;
+        for (int i = 0; i < out.length; i++) {
+            int a = whole[i] >>> 24, seen = part[i] >>> 24;
+            hidden |= seen < a;
+            out[i] = (seen >= a ? 255 : (seen * 255 + a / 2) / a) << 24;
+        }
+        return hidden ? out : null;
+    }
+
     /** Vrai si le pixel touche le vide : le lissage du shader y a déjà mélangé le décor. */
     private static boolean edge(int[] mask, int x, int y, int w, int h) {
         for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {

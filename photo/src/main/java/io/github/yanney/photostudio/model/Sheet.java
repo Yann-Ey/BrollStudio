@@ -13,7 +13,7 @@ public final class Sheet implements AutoCloseable {
         String text(String key, Object... args);
     }
 
-    private record Taken(Shoot shoot, Psd.Image image) {}
+    private record Taken(Shoot shoot, Psd.Image image, Psd.Image mask) {}
 
     /** Le nom du fichier, sans « .psd ». */
     public final String name;
@@ -27,8 +27,10 @@ public final class Sheet implements AutoCloseable {
         psd = new Psd(folder.resolve(name + ".psd.tmp"), width, height);
     }
 
-    public void add(Shoot shoot, int[] argb) throws IOException {
-        taken.add(new Taken(shoot, psd.keep(argb)));
+    /** @param mask ce qu'on doit voir de cette image par-dessus les autres ({@link Pixels#veil}), ou {@code null} pour tout */
+    public void add(Shoot shoot, int[] argb, int[] mask) throws IOException {
+        Psd.Image image = psd.keep(argb);
+        taken.add(new Taken(shoot, image, mask == null ? null : psd.mask(mask, image)));
     }
 
     public void finish(Words words) throws IOException {
@@ -53,7 +55,7 @@ public final class Sheet implements AutoCloseable {
             boolean shown = shown(b.shoot) || !any && b == bases.getLast();
             String title = title(b.shoot, words);
             if (!b.shoot.batch().lights() || b.shoot.kind() == Shoot.Kind.DEPTH) {
-                all.add(new Psd.Layer(title, shown, Psd.Blend.NORMAL, b.image));
+                all.add(new Psd.Layer(title, shown, Psd.Blend.NORMAL, b.image, b.mask));
                 continue;
             }
             Sunlight.Side main = taken.getFirst().shoot.batch().light();
@@ -62,7 +64,7 @@ public final class Sheet implements AutoCloseable {
                 Sunlight.Side side = t.shoot.batch().light();
                 // Allumer un calque de plus ajoute sa lumière à la première. Une ombre, elle, ne peut qu'assombrir.
                 Psd.Blend blend = side == main || t.shoot.kind() == Shoot.Kind.SHADOW ? Psd.Blend.NORMAL : Psd.Blend.LIGHTEN;
-                lights.add(new Psd.Layer(words.text("photostudio.layer.light", words.text("photostudio.sun.side." + side.ordinal())), side == main, blend, t.image));
+                lights.add(new Psd.Layer(words.text("photostudio.layer.light", words.text("photostudio.sun.side." + side.ordinal())), side == main, blend, t.image, t.mask));
             }
             all.add(new Psd.Folder(title, shown, lights));
         }

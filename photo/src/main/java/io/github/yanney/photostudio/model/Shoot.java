@@ -74,7 +74,7 @@ public record Shoot(String look, Kind kind, Who who, Batch batch, String file, i
             Set<Integer> attacks = new HashSet<>();
             for (Figure f : version.figures) {
                 if (f.hidden) continue;
-                // Le calque d'une attaque passe devant les autres : ce que les personnages en cachent y est déjà enlevé.
+                // Le calque d'une attaque passe devant les autres : son masque y cache ce qui est derrière un personnage.
                 cast.add(new Who(f.id, name.apply(f), f.isAttack() ? 0 : new Vec(f.x, f.y, f.z).sub(batch.camera().position()).length()));
                 if (f.isAttack()) attacks.add(f.id);
             }

@@ -7,6 +7,7 @@ import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Le calque des flammes : ce qu'on voit au travers ne doit pas y rester. */
@@ -53,6 +54,13 @@ class LiftTest {
         // Une lueur s'ajoute au décor : sur du vide, la carte graphique n'écrit que sa couleur.
         ByteBuffer glow = ByteBuffer.wrap(new byte[] {100, 50, 0, 0});
         assertArrayEquals(new int[] {100 << 24 | 0xFF8000}, Pixels.convert(glow, 1, 1, 1, true));
+    }
+
+    @Test
+    void theVeilIsWhatRemainsInSight() {
+        int[] whole = {0xFF000000, 0x80000000, 0x80000000, 0};
+        assertArrayEquals(new int[] {0xFF000000, 0x80000000, 0, 0xFF000000}, Pixels.veil(new int[] {0xFF000000, 0x40000000, 0, 0}, whole));
+        assertNull(Pixels.veil(whole, whole));
     }
 
     @Test
