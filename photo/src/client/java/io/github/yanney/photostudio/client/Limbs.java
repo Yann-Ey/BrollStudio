@@ -29,6 +29,17 @@ final class Limbs {
     /** Où est un membre à l'écran. @param parent repère du parent, @param pivot et @param grip par rapport à la caméra */
     record Spot(String key, Matrix3f parent, Vector3f rotation, Vector3f base, Vector3f pivot, Vector3f grip) {}
 
+    /** Un membre au moment du dessin : son repère dans celui du modèle, et son plus gros volume en pixels. */
+    record Bone(Matrix4f at, Vector3f min, Vector3f max) {
+        Vector3f middle() {
+            return new Vector3f(min).add(max).div(2);
+        }
+
+        Vector3f size() {
+            return new Vector3f(max).sub(min);
+        }
+    }
+
     /** Les hanches d'un personnage à deux jambes, en pixels depuis le cou. */
     private static final float HIPS = 12;
 
@@ -231,6 +242,62 @@ final class Limbs {
             if (parts.containsKey(key)) found.add(spot(key, child, in, new Matrix3f(in)));
             walk(child, key, place(in, child), found);
         });
+    }
+
+    /** @return {@code null} si le membre est caché ou n'existe pas */
+    Bone bone(String key) {
+        ModelPart part = root;
+        Matrix4f in = new Matrix4f();
+        if (root == null) {
+            part = parts.get(key);
+            if (part == null || !part.visible) return null;
+            in = place(in, part);
+        } else {
+            if (lowered) in.translate(0, 1.5f, 0);
+            in = place(in, root);
+            for (String step : key.split("/")) {
+                part = part.children.get(step);
+                if (part == null || !part.visible) return null;
+                in = place(in, part);
+            }
+        }
+        // Un membre sans volume à lui (« torse » qui range tout le reste) prête celui de son premier enfant.
+        while (true) {
+            Bone found = box(part, in);
+            if (found != null) return found;
+            ModelPart next = null;
+            for (ModelPart child : part.children.values()) if (next == null && child.visible && solid(child)) next = child;
+            if (next == null) return null;
+            part = next;
+            in = place(in, part);
+        }
+    }
+
+    private static Bone box(ModelPart part, Matrix4f in) {
+        Vector3f min = new Vector3f(), max = new Vector3f();
+        float[] best = {-1};
+        measure(part, new Matrix4f(), min, max, best);
+        // Les volumes tournés sur eux-mêmes sont rangés à part, mais font bien partie de ce membre.
+        part.children.forEach((name, child) -> {
+            if (name.startsWith("%")) measure(child, place(new Matrix4f(), child), min, max, best);
+        });
+        return best[0] < 0 ? null : new Bone(in, min, max);
+    }
+
+    private static void measure(ModelPart part, Matrix4f in, Vector3f min, Vector3f max, float[] best) {
+        for (ModelPart.Cube c : part.cubes) {
+            // Une feuille ou une moustache n'a pas d'épaisseur : elle ne passe qu'en dernier.
+            float size = (c.maxX - c.minX + .01f) * (c.maxY - c.minY + .01f) * (c.maxZ - c.minZ + .01f);
+            if (size <= best[0]) continue;
+            best[0] = size;
+            min.set(Float.MAX_VALUE);
+            max.set(-Float.MAX_VALUE);
+            for (int i = 0; i < 8; i++) {
+                Vector3f v = in.transformPosition(new Vector3f(i % 2 == 0 ? c.minX : c.maxX, i / 2 % 2 == 0 ? c.minY : c.maxY, i / 4 == 0 ? c.minZ : c.maxZ).div(16)).mul(16);
+                min.min(v);
+                max.max(v);
+            }
+        }
     }
 
     private static Matrix4f place(Matrix4f in, ModelPart p) {

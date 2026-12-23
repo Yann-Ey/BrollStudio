@@ -16,13 +16,15 @@ public final class PhotoSettings {
     public static final int[][] SIZES = {{3840, 2160}, {2560, 1440}, {1920, 1080}, {2160, 3840}, {2160, 2160}};
     /** Le rendu sans shader, dans la liste des rendus. */
     public static final String PLAIN = "";
-    public static final int CLOTH = 0x2F7F8C, PICK = 0xFFE27A, OTHERS = 0xFFF6E0;
+    public static final int PICK = 0xFFE27A, OTHERS = 0xFFF6E0, ACCENT = 0xF2B33D;
     public static final int MOST_ZOOM = 6;
 
     public int size;
     public boolean whole = true, empty = true, group = true, each = true, depth, skyless;
     /** Prendre toutes les vues gardées, et pas seulement la vue actuelle. */
     public boolean views;
+    /** Prendre toutes les versions de la scène, et pas seulement celle qu'on règle. */
+    public boolean versions;
     /** Heures et angles de vue à essayer, comme « 7h 12h 18h30 » et « 30 50 70 ». Vide : ceux de la scène. */
     public String hours = "", fovs = "";
     /** Image posée sur la vue pour cadrer, dans le dossier « guides ». */
@@ -41,10 +43,24 @@ public final class PhotoSettings {
     public boolean freeze = true;
     /** Une série d'images par rendu : sans shader, puis chaque shader coché. */
     public Set<String> looks = new LinkedHashSet<>(Set.of(PLAIN));
-    /** Couleurs du menu : boutons, personnage choisi, autres personnages choisis. */
-    public int cloth = CLOTH, pick = PICK, others = OTHERS;
-    /** Taille de l'interface du studio, comme dans les options du jeu. 0 : la même que le jeu. */
+    /** Couleurs autour du personnage choisi, et des autres quand il y en a plusieurs. */
+    public int pick = PICK, others = OTHERS;
+    /** La couleur du menu, 0xRRGGBB. */
+    public int accent = ACCENT;
+    /** Taille de l'interface du studio, comme dans les options du jeu. 0 : selon la hauteur de la fenêtre. */
     public int zoom;
+    /** Les rubriques du menu que le joueur a ouvertes ou fermées. */
+    public Map<String, Boolean> sections = new TreeMap<>();
+    /** Ce qui se montre en premier dans les choix : rôles, skins, animations. */
+    public Set<String> favorites = new LinkedHashSet<>();
+    /** Les flèches et les anneaux autour du personnage choisi. */
+    public boolean gizmo = true;
+    /** Une croix au milieu de la photo. */
+    public boolean cross;
+    /** Cacher les boules d'expérience du monde. */
+    public boolean hideOrbs = true;
+    /** L'ordre des scènes et des personnages gardés : 0 par nom, 1 les plus récents, 2 les plus anciens. */
+    public int sort;
     /** Objets lâchés au sol, dans le monde : sans flottement, sans rotation, impossibles à ramasser, sans gravité. */
     public boolean itemsStill, itemsFixed, itemsKept, itemsFloat;
     /** Mondes où l'on a déjà proposé de régler les règles du jeu. */
@@ -68,7 +84,7 @@ public final class PhotoSettings {
     public boolean ownAxes;
     /** Avancer par crans : en blocs, et en degrés. */
     public boolean snap;
-    public float snapMove = .25f, snapTurn = 15;
+    public float snapMove = .25f, snapTurn = 15, snapSize = .1f;
 
     public int key(Shortcut s) {
         return keys.getOrDefault(s, s.usual);
@@ -117,6 +133,11 @@ public final class PhotoSettings {
             if (s.limbTool == null) s.limbTool = Gizmo.Tool.TURN;
             if (!(s.snapMove > 0)) s.snapMove = .25f;
             if (!(s.snapTurn > 0)) s.snapTurn = 15;
+            if (!(s.snapSize > 0)) s.snapSize = .1f;
+            if (s.sections == null) s.sections = new TreeMap<>();
+            s.sections.values().removeIf(java.util.Objects::isNull);
+            if (s.favorites == null) s.favorites = new LinkedHashSet<>();
+            s.sort = Math.clamp(s.sort, 0, 2);
             s.clip = s.clip >= .5f ? Math.min(20, s.clip) : 3;
             s.clipRate = s.clipRate == 30 ? 30 : 60;
             s.benchRadius = Math.clamp(s.benchRadius, 0, 32);

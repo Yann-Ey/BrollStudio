@@ -1,0 +1,208 @@
+package io.github.yanney.photostudio.ui;
+
+import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.model.PhotoScene;
+import io.github.yanney.photostudio.model.PhotoSettings;
+import io.github.yanney.photostudio.model.Shortcut;
+
+import java.util.Locale;
+
+/** Les fenêtres au milieu de l'écran : réglages du studio, versions de la scène, photos en série. */
+final class Windows {
+    private static final int HELP = 7, HEAD = 22, FOOT = 26;
+
+    private final Editor e;
+    private final Studio studio;
+    private final Kit k;
+    /** Le raccourci qui attend sa nouvelle touche. */
+    Shortcut listening;
+    private String search = "";
+    private int scroll, content, x, y, w, h;
+
+    Windows(Editor e) {
+        this.e = e;
+        this.studio = e.studio;
+        this.k = e.kit;
+    }
+
+    void opened() {
+        scroll = 0;
+        listening = null;
+        search = "";
+    }
+
+    void scroll(double amount) {
+        scroll = Math.max(0, scroll - (int) (amount * Rows.STEP));
+    }
+
+    private void frame(String title, int wide, int high) {
+        w = Math.min(wide, k.c.width() - 20);
+        h = Math.min(high, k.c.height() - 20);
+        x = (k.c.width() - w) / 2;
+        y = (k.c.height() - h) / 2;
+        k.c.fill(0, 0, k.c.width(), k.c.height(), 0x90000000);
+        k.c.fill(x - 1, y - 1, x + w + 1, y + h + 1, k.accent);
+        k.panel(x, y, w, h);
+        k.c.fill(x, y, x + w, y + HEAD - 2, 0xFF1B1722);
+        k.c.text(k.fit(title, w - 40), x + 8, y + 6, k.accent);
+    }
+
+    void draw(Editor.Window which) {
+        switch (which) {
+            case ASK -> ask();
+            case SETTINGS -> page(e.t("tab.help"), 380, 400, this::settings);
+            case VERSIONS -> page(e.t("versions"), 300, 250, this::versions);
+            case SERIES -> page(e.t("series"), 340, 400, this::series);
+            case NONE -> {}
+        }
+    }
+
+    private void page(String title, int wide, int high, java.util.function.Consumer<Rows> body) {
+        frame(title, wide, high);
+        if (k.icon(Sign.CROSS, e.t("close"), x + w - 20, y + 2, 18, 16, false, true)) e.window(Editor.Window.NONE);
+        int top = y + HEAD, bottom = y + h - FOOT;
+        scroll = Math.max(0, Math.min(scroll, content - (bottom - top)));
+        k.clip(x, top, x + w, bottom);
+        Rows r = e.rows(x + 8, top + 2 - scroll, w - 20);
+        body.accept(r);
+        r.done();
+        content = r.y + scroll - top + 4;
+        k.unclip();
+        Rows.bar(k, x + w - 4, top, bottom - top, content, bottom - top, scroll);
+        if (k.button(e.t("done.button"), x + w / 2 - 50, y + h - 21, 100, 16, false, true)) e.window(Editor.Window.NONE);
+    }
+
+    /** La première fois dans un monde : faut-il y arrêter le temps et les apparitions ? */
+    private void ask() {
+        frame(e.t("rules.ask"), 290, 120);
+        e.rows(x + 8, y + HEAD + 2, w - 16).text(e.t("rules.ask.why"));
+        int half = (w - 20) / 2;
+        if (k.strong(e.t("rules.ask.yes"), x + 8, y + h - 24, half, 17, true)) {
+            studio.prepareRules();
+            studio.answered();
+        }
+        if (k.button(e.t("rules.ask.no"), x + 12 + half, y + h - 24, half, 17, false, true)) studio.answered();
+    }
+
+    // Réglages
+
+    private boolean wanted(String name) {
+        return search.isBlank() || Picker.plain(name).contains(Picker.plain(search).trim());
+    }
+
+    private void settings(Rows r) {
+        PhotoSettings o = studio.settings;
+        search = r.field("settings", null, search, e.t("search"));
+        boolean all = search.isBlank();
+        if (all) r.title(e.t("interface"));
+        if (wanted(e.t("zoom"))) o.zoom = Math.floorMod(o.zoom + r.step(e.t("zoom"), o.zoom == 0 ? e.t("zoom.game") : "x" + o.zoom), PhotoSettings.MOST_ZOOM + 1);
+        if (wanted(e.t("color.menu"))) r.color("accent", e.t("color.menu"), o.accent, PhotoSettings.ACCENT, c -> o.accent = c);
+        if (wanted(e.t("color.pick"))) r.color("pick", e.t("color.pick"), o.pick, PhotoSettings.PICK, c -> o.pick = c);
+        if (wanted(e.t("color.others"))) r.color("others", e.t("color.others"), o.others, PhotoSettings.OTHERS, c -> o.others = c);
+        if (wanted(e.t("gizmo"))) o.gizmo = r.check(e.t("gizmo"), o.gizmo);
+        if (wanted(e.t("cameras"))) o.cameras = r.check(e.t("cameras"), o.cameras);
+        if (all && r.button(Sign.RESET, e.t("interface.reset"))) {
+            o.zoom = 0;
+            o.accent = PhotoSettings.ACCENT;
+            o.pick = PhotoSettings.PICK;
+            o.others = PhotoSettings.OTHERS;
+            o.sections.clear();
+            for (Shortcut s : Shortcut.values()) o.bind(s, s.usual);
+        }
+        if (all) {
+            r.title(e.t("keys"));
+            r.text(e.t("keys.hint"));
+        }
+        for (Shortcut s : Shortcut.values()) if (wanted(e.t("key." + s.name().toLowerCase(Locale.ROOT)))) key(r, s);
+        for (int i = 1; i <= HELP; i++) {
+            if (!wanted(e.t("help." + i + ".title") + " " + e.t("help." + i))) continue;
+            r.title(e.t("help." + i + ".title"));
+            r.text(e.t("help." + i));
+        }
+    }
+
+    private void key(Rows r, Shortcut s) {
+        int ry = r.line(Rows.STEP, null);
+        if (ry == Integer.MIN_VALUE) return;
+        int key = studio.settings.key(s), wide = 74;
+        String shown = listening == s ? e.t("keys.press") : key == Shortcut.NONE ? e.t("keys.none") : studio.game.keyName(key);
+        k.c.text(k.fit(e.t("key." + s.name().toLowerCase(Locale.ROOT)), r.w - wide - 24), r.x, ry + 4, Kit.TEXT);
+        if (k.button(shown, r.x + r.w - wide - 14, ry, wide, Rows.TALL, listening == s, true)) listening = listening == s ? null : s;
+        if (key != s.usual && k.icon(Sign.RESET, e.t("reset"), r.x + r.w - 12, ry, 12, Rows.TALL, false, true)) studio.settings.bind(s, s.usual);
+    }
+
+    // Versions
+
+    static String letter(int i) {
+        return i < 26 ? String.valueOf((char) ('A' + i)) : String.valueOf(i + 1);
+    }
+
+    private void versions(Rows r) {
+        PhotoScene s = studio.scene;
+        r.text(e.t("versions.hint"));
+        for (int i = 0; i < s.versions(); i++) {
+            int ry = r.line(20, null);
+            if (ry == Integer.MIN_VALUE) continue;
+            boolean now = i == s.variant;
+            if (k.button(letter(i), r.x, ry, 24, 17, now, true)) studio.version(i);
+            if (s.variants.isEmpty()) {
+                k.c.text(e.t("versions.one"), r.x + 30, ry + 5, Kit.DIM);
+                continue;
+            }
+            PhotoScene.Variant v = s.variants.get(i);
+            v.name = k.field("version" + i, v.name, e.t("name"), r.x + 27, ry, r.w - 47, 17);
+            if (k.icon(Sign.BIN, e.t("versions.drop"), r.x + r.w - 18, ry, 18, 17, false, true)) {
+                studio.dropVersion(i);
+                return;
+            }
+        }
+        if (r.strong(e.t("versions.add"), true)) studio.addVersion();
+        r.title(e.t("versions.same"));
+        s.sameCast = r.check(e.t("versions.cast"), s.sameCast);
+        s.sameShots = r.check(e.t("shots"), s.sameShots);
+        s.sameCracks = r.check(e.t("cracks.title"), s.sameCracks);
+    }
+
+    // Série
+
+    /** Le bouton qui prend la photo, avec le nombre d'images. */
+    void shoot(Rows r) {
+        int[] done = studio.game.shooting();
+        int count = studio.plan().size();
+        if (r.strong(done != null ? e.t("shooting", done[0], done[1]) : e.t("shoot", count), done == null && count > 0)) {
+            e.window(Editor.Window.NONE);
+            studio.shoot();
+        }
+    }
+
+    private void series(Rows r) {
+        PhotoSettings o = studio.settings;
+        r.choice("series.size", e.t("size"), String.valueOf(o.size), CameraTab.sizes(), CameraTab::size, null, s -> o.size = Integer.parseInt(s));
+        r.title(e.t("images"));
+        o.whole = r.check(e.t("image.whole"), o.whole);
+        o.empty = r.check(e.t("image.empty"), o.empty);
+        o.group = r.check(e.t("image.group"), o.group);
+        o.each = r.check(e.t("image.each"), o.each);
+        o.skyless = r.check(e.t("image.skyless"), o.skyless);
+        o.depth = r.check(e.t("image.depth"), o.depth);
+        r.title(e.t("batch"));
+        o.views = r.check(e.t("batch.views", studio.scene.shots.size()), o.views);
+        o.versions = r.check(e.t("batch.versions", studio.scene.versions()), o.versions);
+        o.hours = r.field("hours", e.t("hour"), o.hours, e.t("batch.hours"));
+        o.fovs = r.field("fovs", e.t("fov"), o.fovs, e.t("batch.fovs"));
+        r.title(e.t("looks"));
+        look(r, PhotoSettings.PLAIN);
+        for (String pack : studio.game.shaders()) look(r, pack);
+        r.title(e.t("quality"));
+        o.smooth = r.check(e.t("smooth"), o.smooth);
+        o.settle = Math.clamp(Math.round(r.slider("settle", e.t("settle"), o.settle, 1, 200, 40, 5, 0)), 1, 200);
+        shoot(r);
+        if (r.button(Sign.FOLDER, e.t("photos.folder"))) studio.game.openFolder(studio.photos());
+    }
+
+    private void look(Rows r, String pack) {
+        boolean on = studio.settings.looks.contains(pack), wanted = r.check(e.look(pack), on);
+        if (wanted && !on) studio.settings.looks.add(pack);
+        if (!wanted && on) studio.settings.looks.remove(pack);
+    }
+}

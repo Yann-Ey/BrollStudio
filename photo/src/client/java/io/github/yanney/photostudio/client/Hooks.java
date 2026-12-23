@@ -2,17 +2,25 @@ package io.github.yanney.photostudio.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import io.github.yanney.photostudio.model.Dyes;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Poses;
+import io.github.yanney.photostudio.client.mixin.NameTagInvoker;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityAttachment;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.model.ElytraModel;
 import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -121,9 +129,50 @@ public final class Hooks {
         return f != null && f.bright;
     }
 
-    public static Boolean named(Entity e) {
+    /** Vrai pour nos personnages : leur nom est dessiné par le studio, pour qu'on puisse en choisir le texte. */
+    public static boolean ours(Entity e) {
+        return figure(e) != null;
+    }
+
+    /** Le nom au-dessus de la tête, une fois le personnage dessiné : il ne s'étire pas avec lui. */
+    public static void tag(Entity e, PoseStack pose, MultiBufferSource buffers) {
         Figure f = figure(e);
-        return f == null ? null : f.named;
+        if (f == null || !f.named || f.isProp()) return;
+        String text = f.tag.isBlank() ? stage().studio.name(f) : f.tag;
+        Vec3 at = e.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, e.getYRot());
+        if (at == null) return;
+        pose.pushPose();
+        pose.translate(0, e.getBbHeight() * f.tall - at.y, 0);
+        // Par le jeu lui-même : les shaders reconnaissent ses étiquettes et les laissent lisibles. Le dessinateur des objets n'y ajoute rien.
+        var plain = (NameTagInvoker) Minecraft.getInstance().getEntityRenderDispatcher().renderers.get(EntityType.ITEM);
+        plain.photostudio$nameTag(e, Component.literal(text).withColor(f.tagColor), pose, buffers, LightTexture.FULL_BRIGHT, 1);
+        pose.popPose();
+    }
+
+    /** L'image choisie par le joueur à la place de celle du jeu, ou {@code null}. */
+    public static ResourceLocation coat(Entity e) {
+        Figure f = figure(e);
+        if (f == null || f.coat.isEmpty() || f.isPlayer()) return null;
+        Props.Picture p = stage().props.picture(Props.TEXTURES, f.coat);
+        return p == null ? null : p.id();
+    }
+
+    /** L'étape des flammes à montrer, ou -1 pour laisser le jeu les animer. */
+    public static int fire(Entity e) {
+        Figure f = figure(e);
+        return f == null || f.alive ? -1 : f.fire;
+    }
+
+    /** L'éclat des objets enchantés. */
+    public static float shine(float usual) {
+        PhotoScene s = scene();
+        return s == null || s.shine < 0 ? usual : s.shine;
+    }
+
+    /** L'heure qui fait défiler cet éclat, en millisecondes. */
+    public static long shineTime(long now) {
+        PhotoScene s = scene();
+        return s == null || !s.shineStill ? now : (long) (s.shineMoment * 1000);
     }
 
     /** Penche tout le personnage autour de ses pieds, dans son propre sens, et dessine les accessoires. */
@@ -131,13 +180,15 @@ public final class Hooks {
         Figure f = figure(e);
         if (f == null) return;
         boolean prop = f.isProp(), still = !(e instanceof LivingEntity);
-        if (f.leanForward == 0 && f.leanSide == 0 && !still) return;
+        boolean plain = f.wide == 1 && f.tall == 1 && f.deep == 1;
+        if (f.leanForward == 0 && f.leanSide == 0 && plain && !still) return;
         float yaw = prop && f.facing ? Props.toward(f, stage().view.eye) : f.yaw;
         pose.mulPose(Axis.YP.rotationDegrees(-yaw));
         pose.mulPose(Axis.ZP.rotationDegrees(f.leanSide));
         pose.mulPose(Axis.XP.rotationDegrees(f.leanForward));
         // La taille d'une créature passe par le jeu ; un bateau ou un bloc n'a pas ce réglage.
         if (still) pose.scale(f.scale, f.scale, f.scale);
+        if (!plain) pose.scale(f.wide, f.tall, f.deep);
         if (prop) stage().props.draw(f, pose, veil(e, buffers), light);
         else pose.mulPose(Axis.YP.rotationDegrees(yaw));
     }
@@ -171,13 +222,13 @@ public final class Hooks {
 
     public static boolean glowing(Entity e) {
         Figure f = figure(e);
-        return f != null && f.glow > 0;
+        return f != null && f.glow != 0;
     }
 
     /** @return {@code null} pour laisser le jeu décider */
     public static Integer glow(Entity e) {
         Figure f = figure(e);
-        return f == null || f.glow == 0 ? null : Dyes.color(f.glow - 1);
+        return f == null || f.glow == 0 ? null : f.glow & 0xFFFFFF;
     }
 
     public static Boolean burning(Entity e) {
@@ -197,13 +248,14 @@ public final class Hooks {
         return f != null && f.shadeless;
     }
 
-    public static void pose(LivingEntity e, EntityModel<?> model, PoseStack pose) {
+    public static void pose(LivingEntity e, EntityModel<?> model, PoseStack pose, MultiBufferSource buffers, int light) {
         posed = null;
         Figure f = figure(e);
         if (f == null) return;
         posed = new Limbs(model);
         posed.apply(f);
         if (stage().open()) stage().remember(f, posed, pose);
+        stage().outfit.draw(e, f, posed, pose, buffers, light);
     }
 
     public static void restore() {

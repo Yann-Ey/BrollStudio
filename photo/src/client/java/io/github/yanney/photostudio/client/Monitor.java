@@ -30,7 +30,7 @@ final class Monitor {
     /** Un shader lisse son image sur plusieurs passages, et le décor arrive morceau par morceau. */
     private static final int AGAIN = 3, PATIENCE = 20;
     private static final long GAP = 500, ALIVE = 1000;
-    private static final int WIDE = 132;
+    private static final int WIDE = 132, ARROW = 14;
     /** Le tour de l'écran et sa demi-épaisseur, en blocs. */
     private static final float EDGE = .04f, DEEP = .03f;
     private static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
@@ -117,19 +117,25 @@ final class Monitor {
         else f.left = AGAIN - 1;
     }
 
-    /** La vue du coin. */
-    void show(Canvas c, GuiGraphics g, int from, int to, int bottom, boolean hover) {
+    /** La vue du coin, avec de quoi passer à la précédente et à la suivante. */
+    void show(Canvas c, GuiGraphics g, int from, int to, int bottom, int mx, int my) {
         int n = studio.settings.monitor;
         Feed f = shot(n) == null ? null : feeds.get(n);
         w = h = 0;
         if (f == null || !f.snap.taken()) return;
         w = Math.min(WIDE, (to - from) / 3);
         h = (int) Math.round(w / studio.settings.aspect());
-        x = from + 4;
+        x = to - w - 4;
         y = bottom - h - 4;
-        c.fill(x - 2, y - 13, x + w + 2, y + h + 2, Fair.INK);
-        c.fill(x - 1, y - 12, x + w + 1, y + h + 1, hover ? Fair.YELLOW : Fair.CREAM);
-        c.text(Fair.fit(c, studio.shotName(n - 1), w - 4), x + 2, y - 10, Fair.INK);
+        boolean hover = over(mx, my), arrows = studio.scene.shots.size() > 1;
+        int accent = 0xFF000000 | studio.settings.accent;
+        c.fill(x - 1, y - 14, x + w + 1, y + h + 1, hover ? accent : 0xFF4A4256);
+        c.fill(x, y - 13, x + w, y, 0xFF1B1722);
+        Fair.centered(c, Fair.fit(c, studio.shotName(n - 1), w - 2 * ARROW - 4), x + w / 2, y - 10, 0xFFE9E4F0);
+        if (arrows) {
+            Fair.centered(c, "<", x + ARROW / 2, y - 10, hover && mx < x + ARROW && my < y ? accent : 0xFFE9E4F0);
+            Fair.centered(c, ">", x + w - ARROW / 2, y - 10, hover && mx >= x + w - ARROW && my < y ? accent : 0xFFE9E4F0);
+        }
         g.flush();
         f.snap.image(g, x, y, w, h);
     }
@@ -169,6 +175,13 @@ final class Monitor {
 
     boolean over(double mx, double my) {
         return w > 0 && mx >= x - 2 && mx < x + w + 2 && my >= y - 13 && my < y + h + 2;
+    }
+
+    /** Un clic sur la vue du coin : ses flèches en changent, le reste s'y place. */
+    void press(double mx, double my) {
+        int count = studio.scene.shots.size(), step = my >= y || count < 2 ? 0 : mx < x + ARROW ? -1 : mx >= x + w - ARROW ? 1 : 0;
+        if (step == 0) studio.view(studio.settings.monitor - 1);
+        else studio.settings.monitor = Math.floorMod(studio.settings.monitor - 1 + step, count) + 1;
     }
 
     private void forget(Feed f) {

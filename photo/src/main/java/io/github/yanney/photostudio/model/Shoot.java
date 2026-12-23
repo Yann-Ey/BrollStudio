@@ -31,13 +31,22 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
     static final int EACH = 24;
 
     public static List<Shoot> plan(PhotoSettings s, PhotoScene scene, List<String> looks, Function<Figure, String> name) {
-        List<Figure> cast = scene.figures.stream().filter(f -> !f.hidden).toList();
+        // Chaque version peut avoir ses propres personnages et ses propres vues.
+        List<PhotoScene> versions = new ArrayList<>();
+        for (int v = 0; s.versions && v < scene.versions(); v++) {
+            PhotoScene c = PhotoScene.fromJson(scene.toJson());
+            c.toVariant(v);
+            versions.add(c);
+        }
+        if (versions.size() < 2) versions = List.of(scene);
         // Le rendu sans shader d'abord : il n'y a rien à attendre et la profondeur y est la plus nette.
         List<String> order = new ArrayList<>(looks);
         order.sort(java.util.Comparator.comparing(l -> !l.equals(PhotoSettings.PLAIN)));
         List<Shoot> all = new ArrayList<>();
         // Changer de shader est lent : toutes les variantes d'un rendu se suivent.
-        for (String look : order) for (Batch batch : Batch.all(scene, s.views, Batch.hours(s.hours), Batch.numbers(s.fovs, 5, 110))) {
+        for (String look : order) for (PhotoScene version : versions) for (Batch one : Batch.all(version, s.views, Batch.hours(s.hours), Batch.numbers(s.fovs, 5, 110))) {
+            List<Figure> cast = version.figures.stream().filter(f -> !f.hidden).toList();
+            Batch batch = version == scene ? one : new Batch(one.camera(), one.hour(), "_version-" + label(version) + one.suffix(), version.variant);
             String prefix = (look.equals(PhotoSettings.PLAIN) ? "sans-shader" : slug(look)) + batch.suffix();
             // Le décor avant les personnages : il sert à savoir ce qui passe devant eux.
             if (s.empty) all.add(new Shoot(look, Kind.EMPTY, 0, batch, prefix + "_2-decor"));
@@ -53,6 +62,11 @@ public record Shoot(String look, Kind kind, int figure, Batch batch, String file
             }
         }
         return all;
+    }
+
+    private static String label(PhotoScene version) {
+        String name = version.variants.get(version.variant).name;
+        return name.isBlank() ? String.valueOf((char) ('a' + version.variant)) : slug(name);
     }
 
     /** Un clip par rendu, vu de la caméra actuelle. @param name début du nom des fichiers */

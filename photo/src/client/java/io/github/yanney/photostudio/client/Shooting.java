@@ -168,6 +168,8 @@ final class Shooting {
             size(o.width() * factor, o.height() * factor);
         }
         PhotoScene scene = stage.studio.scene;
+        boolean other = s.batch().version() >= 0 && s.batch().version() != scene.variant;
+        if (other) scene.toVariant(s.batch().version());
         scene.camera = s.batch().camera().copy();
         scene.hour = s.batch().hour();
         wait = plain(s) ? 3 : stage.studio.settings.settle + (look ? 20 : 0);
@@ -177,7 +179,7 @@ final class Shooting {
             if (s.frame() > 0) wait = plain(s) ? 0 : 2;
         }
         waited = 0;
-        if (at == 0 || !list.get(at - 1).look().equals(s.look()) || !list.get(at - 1).batch().camera().same(s.batch().camera())) unsettle();
+        if (at == 0 || other || !list.get(at - 1).look().equals(s.look()) || !list.get(at - 1).batch().camera().same(s.batch().camera())) unsettle();
         ready = true;
     }
 

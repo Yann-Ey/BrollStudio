@@ -4,8 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Les variantes d'une même photo : chaque vue gardée, à chaque heure et avec chaque angle demandés. */
-public record Batch(PhotoScene.Shot camera, int hour, String suffix) {
+public record Batch(PhotoScene.Shot camera, int hour, String suffix, int version) {
     public static final int MOST = 60;
+
+    /** La version de la scène qu'on est en train de régler. */
+    public Batch(PhotoScene.Shot camera, int hour, String suffix) {
+        this(camera, hour, suffix, -1);
+    }
 
     /**
      * @param views faux : seulement la vue actuelle
