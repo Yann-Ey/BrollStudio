@@ -73,31 +73,50 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 
 ## Studio photo
 
-**F6** arrête le jeu autour de vous et ouvre le studio : la scène à gauche, les réglages à droite, l'image au milieu. L'onglet **Options** liste les gestes et les touches. Il faut Fabric API et Cobblemon ; Iris est facultatif, pour les rendus avec shader.
+**F6** arrête le jeu autour de vous et ouvre le studio. Il faut Fabric API et Cobblemon ; Iris est facultatif, pour les rendus avec shader.
 
-- **Ajouter** : joueurs (pseudo et skin au choix), Pokémon, mobs, blocs, objets, particules, constructions, images, modèles Blockbench.
-- **Placer** : des flèches pour bouger, des anneaux pour tourner, un carré pour agrandir (touche **G** pour changer), sur les axes du monde ou du personnage, avec ou sans crans.
-- **Poser** : chaque membre se tire à la souris, coudes et genoux compris, et sa largeur, sa longueur et son épaisseur se règlent. Il y a des poses prêtes et des poses gardées. Un Pokémon peut être figé à n'importe quel instant d'une attaque ou d'un cri.
-- **Skin par lien** (onglet Qui) : collez un pseudo, l'adresse d'une image de skin, ou la page d'un skin sur NameMC. The Skindex refuse les téléchargements : prenez-y le fichier, puis glissez-le sur la fenêtre du jeu pendant que l'onglet Qui est ouvert. Le skin est gardé dans le dossier `skins`.
-- **Vos objets** : une image `.png` ou un modèle Blockbench rangé dans le dossier `objets` se tient en main, se porte sur la tête ou se pose dans la scène. Une image prend l'épaisseur des objets du jeu ; un modèle au format Java garde les réglages de l'onglet Display de Blockbench. Une retouche du fichier se voit tout de suite.
-- **Attitude d'un Pokémon** (onglet Poser) : marche, vol ou sommeil, et toutes les poses de son modèle, comme sa garde de combat.
-- **Qui** : pseudo, skin, cape et vent dans la cape, élytres ouvertes, équipement avec ornements et teintures, arc plus ou moins tendu. N'importe quel personnage ou bloc peut changer de couleur, devenir transparent ou se réduire à une silhouette.
-- **Foule** : une ligne, une grille, un cercle ou un groupe dispersé, qui mélange les personnages choisis. Skins, poses, tailles et regards au hasard ; chacun se pose sur le sol, jamais dans un mur, et seulement sur les blocs voulus. Tout reste réglable après coup.
-- **Vues** : cadrages gardés, angle de vue, et les caméras dessinées dans la scène, qu'on déplace à la souris. Un moniteur dans le coin de l'écran montre une autre vue pendant qu'on arrange les personnages, et un écran posé dans le monde peut en montrer une autre, jusque dans la photo.
-- **Monde** : heure, météo, direction du soleil et des ombres (aussi avec Complementary et les shaders du même genre), forme de la lune, nuages, étoiles, brouillard.
-- **Règles du monde** (onglet Monde) : heure, météo, apparitions, feu, blocs cassés, inventaire. Un bouton les règle pour les photos, un autre remet celles d'avant. Seulement dans un monde ouvert par vous ; la question est posée une fois par monde.
-- **Objets lâchés au sol** (onglet Monde) : sans flottement, sans rotation, impossibles à ramasser, sans gravité. Ces réglages restent actifs quand le studio est fermé.
-- **Blocs fissurés** : un bloc ajouté (onglet Qui) ou le bloc visé dans le monde (onglet Monde), de 0 à 10. Le monde lui-même n'est jamais modifié.
-- **Dossiers** : une pose ou une scène nommée `combat/coup de poing` se range dans le dossier `combat`.
-- **Options** : toutes les touches du studio, la taille du menu, la couleur des boutons et celles des repères de sélection.
-- **Photo** : jusqu'en 4K, une série pour chaque vue, heure et rendu cochés. Chaque série contient l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, la profondeur ou l'image sans ciel.
-- **Clip sur fond transparent** (onglet Photo) : la scène s'anime pendant quelques secondes, avec ou sans tour complet, et sort en `.mov` ProRes 4444 à poser directement sur un montage. Il faut ffmpeg, sinon le clip sort en suite d'images PNG.
-- **Reprendre ce moment** (onglet Scènes) : les joueurs, Pokémon et mobs autour de la caméra deviennent la scène, en pleine partie ou dans un replay Flashback en pause.
-- **Aperçu taille YouTube** (onglet Vues) : la vue aux tailles où elle sera vue, sur l'accueil et dans les suggestions.
+- **À gauche**, cinq onglets : Perso, Pose, Gardés, Monde, Caméra. Chaque rubrique se plie d'un clic.
+- **Au milieu**, la scène : clic pour choisir, double clic pour poser, clic droit pour regarder autour.
+- **À droite**, les versions de la scène (A, B, C…) et tous les personnages. En bas, les outils et le bouton **Photo**.
+- **La roue dentée** ouvre les réglages : gestes, touches, taille et couleurs du menu.
+
+### Perso
+
+- **Qui** : joueurs (pseudo et skin au choix), Pokémon, mobs, blocs, objets, particules, constructions, images, modèles Blockbench. Un Pokémon a son sexe, sa forme et ses variantes ; il peut être figé à n'importe quel instant d'une attaque ou d'un cri.
+- **Skin** : collez un pseudo, l'adresse d'une image de skin, ou la page d'un skin sur NameMC. The Skindex refuse les téléchargements : prenez-y le fichier, puis glissez-le sur la fenêtre du jeu. Pour un Pokémon ou un mob, **Copier pour repeindre** range son image dans un dossier : chaque retouche se voit tout de suite.
+- **Équipement** : armure avec ornements et teintures, objets en main, élytres, cape, arc plus ou moins tendu. Tout se met aussi sur un Pokémon : le studio choisit les membres, et vous pouvez en désigner d'autres. Chaque pièce se déplace et s'agrandit dans l'onglet Pose. Un Pokémon sans pattes n'a pas de bottes.
+- **Placer** : position, direction, taille, largeur, hauteur et épaisseur. Des flèches pour bouger, des anneaux pour tourner, un carré pour agrandir (touche **G** pour changer), avec ou sans crans.
+- **Apparence** : contour lumineux, couleur, transparence, silhouette, reflet d'objet enchanté, feu, ombre, nom affiché.
+- **Foule** : une ligne, une grille, un cercle ou un groupe dispersé, qui mélange les personnages choisis. Chacun se pose sur le sol, jamais dans un mur. Tout reste réglable après coup.
+
+### Pose
+
+Chaque membre se tire à la souris, coudes et genoux compris, se tourne, se déplace, s'agrandit ou se cache. Il y a des poses prêtes et des poses gardées ; une pose nommée `combat/coup de poing` se range dans le dossier `combat`.
+
+### Gardés
+
+Les personnages et les scènes gardés. **Reprendre ce moment** transforme les joueurs, Pokémon et mobs autour de la caméra en scène, en pleine partie ou dans un replay Flashback en pause.
+
+### Monde
+
+- **Ciel et lumière** : heure, météo, pluie inclinée, direction du soleil et des ombres (aussi avec Complementary et les shaders du même genre), taille du soleil et de la lune, nuages, étoiles, brouillard. Un shader garde souvent son propre soleil et ses propres nuages.
+- **Règles du monde** : un bouton les règle pour les photos, un autre remet celles d'avant. Seulement dans un monde ouvert par vous.
+- **Objets lâchés au sol** : sans flottement, sans rotation, impossibles à ramasser. Ces réglages restent actifs quand le studio est fermé.
+- **Blocs du monde** : fissures de 0 à 10, copie d'un morceau du décor. Le monde lui-même n'est jamais modifié.
+
+### Caméra
+
+- **Vues gardées** sur les touches 1 à 9, angle de vue, règle des tiers, aperçu à la taille où YouTube affichera la miniature. Un moniteur montre une autre vue dans un coin, et un écran posé dans le monde peut en montrer une, jusque dans la photo.
+- **Photo** : jusqu'en 4K. **Série de photos** en prend une par vue, version, heure et rendu cochés, avec l'image entière, le décor seul, le sujet détouré, et au choix chaque personnage à part, la profondeur ou l'image sans ciel.
+- **Clip sur fond transparent** : la scène s'anime pendant quelques secondes, avec ou sans tour complet, et sort en `.mov` ProRes 4444 à poser directement sur un montage. Il faut ffmpeg, sinon le clip sort en suite d'images PNG.
+
+### Versions
+
+**+** en haut à droite copie la scène dans une version B, avec ses propres réglages. Le cadrage reste le même d'une version à l'autre, pour les comparer.
 
 ### Éclairer dans Blockbench
 
-**Envoyer vers Blockbench**, dans l'onglet **Photo**, écrit la scène dans un fichier `.bbmodel` et l'ouvre : personnages dans leur pose, avec leurs images, et le décor autour jusqu'à la distance choisie. Chaque personnage est un groupe, chaque sorte de bloc une forme à part.
+**Envoyer vers Blockbench**, dans l'onglet **Caméra**, écrit la scène dans un fichier `.bbmodel` et l'ouvre : personnages dans leur pose, avec leurs images, et le décor autour jusqu'à la distance choisie. Chaque personnage est un groupe, chaque sorte de bloc une forme à part.
 
 Avec l'extension gratuite [Lightflow](https://github.com/MidFord/lightflow-blockbench) (essayé avec la 0.2.0), le fichier contient aussi le soleil à l'heure de la scène, une lampe pour chacune des huit sources de lumière les plus proches, et les cadrages : celui de la photo et les vues gardées. Installer Lightflow avant d'ouvrir le fichier : sans elle, Blockbench change les lampes en petits cubes et ignore les cadrages.
 
@@ -115,6 +134,7 @@ Tout est dans le dossier `photostudio` du jeu :
 | `objets` | Objets à tenir ou à porter : `.png`, `.bbmodel`, ou `.geo.json` avec sa texture |
 | `constructions` | `.schem`, `.litematic`, `.nbt` |
 | `skins`, `capes` | Skins en 64x64 et capes en 64x32, au format `.png` |
+| `textures` | Images de Pokémon et de mobs à repeindre |
 | `images`, `guides` | Images à poser dans la scène, et gabarits de cadrage |
 
 Un modèle, une construction ou une image se glisse aussi directement dans la fenêtre. Pendant que la fenêtre d'ajout montre les objets, le fichier lâché devient un objet.

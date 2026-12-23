@@ -48,6 +48,7 @@ public final class Studio {
     private String crowdKey = "";
     /** Ceux qui n'ont pas trouvé de place dans la dernière foule. */
     private int crowdMissing;
+    private final Map<String, List<String>> faces = new java.util.HashMap<>();
     /** Message en bas de l'écran. */
     public String notice = "";
 
@@ -147,6 +148,34 @@ public final class Studio {
         if (figure() == null) select(0);
         also.removeIf(id -> scene.find(id) == null);
         if (crowdMade.isEmpty()) crowdMissing = 0;
+    }
+
+    /** Passe à une autre version de la scène. */
+    public void version(int i) {
+        if (i == scene.variant || i < 0 || i >= scene.versions()) return;
+        commit();
+        scene.toVariant(i);
+        settled();
+    }
+
+    /** Une nouvelle version part de celle qu'on voit. */
+    public void addVersion() {
+        commit();
+        scene.addVariant();
+        settled();
+    }
+
+    public void dropVersion(int i) {
+        commit();
+        scene.dropVariant(i);
+        settled();
+    }
+
+    /** Un personnage choisi peut ne pas exister dans l'autre version. */
+    private void settled() {
+        also.removeIf(id -> scene.find(id) == null);
+        if (figure() == null) select(also.isEmpty() ? 0 : also.iterator().next());
+        commit();
     }
 
     public Figure add(String role) {
@@ -377,7 +406,26 @@ public final class Studio {
         }
     }
 
+    /** @param sort 0 par nom, 1 le plus récent d'abord, 2 le plus ancien d'abord */
+    public List<String> list(String kind, int sort) {
+        List<String> all = new ArrayList<>(list(kind));
+        if (sort == 0) return all;
+        Map<String, Long> made = new java.util.HashMap<>();
+        for (String name : all) made.put(name, folder.resolve(kind).resolve(name + ".json").toFile().lastModified());
+        all.sort(java.util.Comparator.comparing(made::get));
+        return sort == 1 ? all.reversed() : all;
+    }
+
+    /** Les premiers personnages d'une scène ou d'une troupe gardée, pour la reconnaître. */
+    public List<String> faces(String kind, String name) {
+        return faces.computeIfAbsent(kind + "/" + name, k -> {
+            PhotoScene kept = read(file(kind, name));
+            return kept == null ? List.of() : kept.figures.stream().map(f -> f.role).limit(3).toList();
+        });
+    }
+
     private boolean write(Path file, String json) {
+        faces.clear();
         try {
             Files.createDirectories(file.getParent());
             Path temp = file.resolveSibling(file.getFileName() + ".tmp");
@@ -490,6 +538,7 @@ public final class Studio {
 
     public void trash(String kind, String name) {
         Path file = file(kind, name);
+        faces.clear();
         try {
             // Dans une corbeille : un clic de travers ne doit pas perdre une scène.
             Path bin = folder.resolve("corbeille").resolve(kind + "-" + path(name).replace('/', '-') + ".json");

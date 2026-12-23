@@ -39,7 +39,7 @@ import java.util.Set;
 
 /** Fait exister dans le monde les personnages de la scène, sur cet ordinateur seulement. */
 final class Cast {
-    private static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
+    static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
     /** Laisse finir de taper un pseudo ou une espèce avant de changer de personnage. */
     private static final long PATIENCE = 400;
     /** Les états « utilise un objet » et « de la main gauche », tels que le jeu les range. */
@@ -53,7 +53,9 @@ final class Cast {
         Entity entity;
         /** Animation de Cobblemon en cours, avec son instant. */
         String played = "";
-        final String[] gear = {"", "", "", "", "", ""};
+        final String[] gear = new String[Figure.GEAR];
+        /** Les pièces que le jeu ne montre pas de lui-même : {@link Outfit} les pose sur les membres. */
+        final ItemStack[] ours = new ItemStack[Figure.GEAR];
     }
 
     private final Stage stage;
@@ -105,7 +107,7 @@ final class Cast {
                 p.wanted = f.role;
                 p.since = p.role.isEmpty() ? 0 : System.currentTimeMillis();
             }
-            if (!p.role.equals(p.wanted) && System.currentTimeMillis() - p.since > PATIENCE) {
+            if (!p.role.equals(p.wanted) && (stage.shooting() != null || System.currentTimeMillis() - p.since > PATIENCE)) {
                 p.role = p.wanted;
                 Entity made = create(f);
                 // Un nom pas encore complet ne fait pas disparaître le personnage précédent.
@@ -118,7 +120,7 @@ final class Cast {
     private void replace(Puppet p, Entity made, int id) {
         remove(p);
         p.entity = made;
-        java.util.Arrays.fill(p.gear, "");
+        java.util.Arrays.fill(p.gear, null);
         made.setId(nextId--);
         made.noCulling = true;
         made.setSilent(true);
@@ -255,7 +257,8 @@ final class Cast {
             pokemon.getEntityData().set(PokemonEntity.getPOSE_TYPE(), pose);
             pokemon.getEntityData().set(PokemonEntity.getFREEZE_FRAME(), f.alive ? -1f : f.moment);
             play(p, pokemon, f);
-            pokemon.getEntityData().set(PokemonEntity.getHIDE_LABEL(), !f.named);
+            pokemon.getEntityData().set(PokemonEntity.getHIDE_LABEL(), true);
+            use(e, f);
             return;
         }
         e.setPose("CROUCHING".equals(f.stance) ? Pose.CROUCHING : Pose.STANDING);
@@ -287,10 +290,25 @@ final class Cast {
     }
 
     private void equip(Puppet p, Figure f, int slot) {
-        if (p.gear[slot].equals(f.gear[slot])) return;
-        p.gear[slot] = f.gear[slot];
+        if (!(p.entity instanceof LivingEntity e)) return;
+        boolean shown = f.hooks[slot].isEmpty() && !(e instanceof PokemonEntity) && Outfit.shows(e, slot);
+        String now = shown + f.gear[slot];
+        if (now.equals(p.gear[slot])) return;
+        p.gear[slot] = now;
         ItemStack stack = stage.props.item(f.gear[slot]);
-        if (p.entity instanceof PokemonEntity pokemon) pokemon.getEntityData().set(PokemonEntity.getSHOWN_HELD_ITEM(), stack);
-        else if (p.entity instanceof LivingEntity e) e.setItemSlot(SLOTS[slot], stack);
+        p.ours[slot] = shown ? ItemStack.EMPTY : stack;
+        if (e instanceof PokemonEntity pokemon) {
+            if (slot == 0) pokemon.getEntityData().set(PokemonEntity.getSHOWN_HELD_ITEM(), shown ? stack : ItemStack.EMPTY);
+            // Le jeu n'en dessine rien, mais il en a besoin pour savoir qu'un arc est tendu.
+            e.setItemSlot(SLOTS[slot], stack);
+        } else {
+            e.setItemSlot(SLOTS[slot], shown || slot < 2 && !Outfit.shows(e, slot) ? stack : ItemStack.EMPTY);
+        }
+    }
+
+    /** L'objet que {@link Outfit} doit dessiner dans cette case. */
+    ItemStack worn(Figure f, int slot) {
+        Puppet p = puppets.get(f.id);
+        return p == null || p.ours[slot] == null ? ItemStack.EMPTY : p.ours[slot];
     }
 }

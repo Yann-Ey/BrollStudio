@@ -97,7 +97,8 @@ class ImportTest {
         Path file = Files.createTempFile("reglages", ".json");
         Files.writeString(file, "{\"hideMobs\":false,\"zoom\":99,\"asked\":null,\"rulesBefore\":{\"monde\":null}}");
         PhotoSettings s = PhotoSettings.load(file);
-        assertEquals(PhotoSettings.CLOTH, s.cloth);
+        assertEquals(PhotoSettings.ACCENT, s.accent);
+        assertTrue(s.hideOrbs);
         assertTrue(s.hideItems);
         assertEquals(PhotoSettings.MOST_ZOOM, s.zoom);
         assertTrue(s.asked.isEmpty() && s.rulesBefore.isEmpty());

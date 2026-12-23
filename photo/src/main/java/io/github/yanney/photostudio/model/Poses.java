@@ -77,7 +77,7 @@ public final class Poses {
         return part.equals(RIGHT_LEG) || part.equals(LEFT_LEG);
     }
 
-    public static Iterable<String> ids() {
+    public static java.util.Collection<String> ids() {
         return ALL.keySet();
     }
 

@@ -2,6 +2,7 @@ package io.github.yanney.photostudio.client.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.yanney.photostudio.client.Flames;
 import io.github.yanney.photostudio.client.Hooks;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -9,6 +10,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.LevelReader;
+import org.joml.Quaternionf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -48,11 +50,21 @@ abstract class EntityRenderDispatcherMixin {
     @Inject(method = RENDER, at = @At(value = "INVOKE", target = DRAW, shift = At.Shift.AFTER))
     private void photostudio$straighten(Entity entity, double x, double y, double z, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light, CallbackInfo ci) {
         pose.popPose();
+        Hooks.tag(entity, pose, buffers);
     }
 
     @ModifyArg(method = RENDER, at = @At(value = "INVOKE", target = DRAW), index = 4)
     private MultiBufferSource photostudio$veil(Entity entity, float yaw, float partial, PoseStack pose, MultiBufferSource buffers, int light) {
         return Hooks.veil(entity, buffers);
+    }
+
+    /** Les flammes sont une image animée du jeu : pour les arrêter, on en choisit une étape. */
+    @Inject(method = "renderFlame", at = @At("HEAD"), cancellable = true)
+    private void photostudio$fire(PoseStack pose, MultiBufferSource buffers, Entity entity, Quaternionf turn, CallbackInfo ci) {
+        int step = Hooks.fire(entity);
+        if (step < 0) return;
+        Flames.draw(pose, buffers, entity, turn, step);
+        ci.cancel();
     }
 
     @WrapWithCondition(method = RENDER, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;renderShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/Entity;FFLnet/minecraft/world/level/LevelReader;F)V"))

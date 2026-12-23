@@ -15,6 +15,8 @@ public final class Figure {
     /** Le dossier des objets du joueur, et le début de leur nom : {@code objets/epee.png}. */
     public static final String TRINKETS = "objets/";
     public static final int GEAR = 6;
+    /** Avec une couleur, dit que le contour est allumé : le noir vaut zéro. */
+    public static final int LIT = 0x1000000;
     public static final String NO_CAPE = "-";
     public static final int MOST = 400;
 
@@ -30,7 +32,7 @@ public final class Figure {
     public int cracks;
     public Map<String, Limb> limbs = new TreeMap<>();
     /** Main droite, main gauche, bottes, jambières, plastron, casque. */
-    public String[] gear = {"", "", "", "", "", ""};
+    public String[] gear = blank();
     /** Pose de Cobblemon, ou CROUCHING pour un joueur accroupi. Vide : pose normale. */
     public String stance = "";
     /** Le moment de l'animation où le personnage est arrêté, en secondes. */
@@ -38,8 +40,21 @@ public final class Figure {
     /** Force des pas de l'animation de marche. */
     public float stride;
     public boolean alive, hidden, named, bright, baby, using, burning, shadeless;
-    /** Contour lumineux : 0 pour aucun, sinon une couleur de teinture à partir de 1. */
+    /** Contour lumineux : 0 pour aucun, sinon {@link #LIT} et une couleur 0xRRGGBB. */
     public int glow;
+    /** Largeur, hauteur et épaisseur, en plus de la taille. */
+    public float wide = 1, tall = 1, deep = 1;
+    /** Le nom au-dessus de la tête. Vide : celui du jeu. */
+    public String tag = "";
+    public int tagColor = 0xFFFFFF;
+    /** L'image du feu où les flammes s'arrêtent, de 0 à 31. */
+    public int fire;
+    /** Reste posé au sol quand on le déplace. */
+    public boolean falls;
+    /** Une image du dossier {@code textures} à la place de celle d'un Pokémon ou d'un mob. Vide : la sienne. */
+    public String coat = "";
+    /** Pour une créature sans corps humain : le membre qui porte chaque pièce d'équipement. Vide : le plus logique. */
+    public String[] hooks = blank();
     /** Couleur posée par-dessus celles du personnage ou de l'accessoire, 0xRRGGBB. Noir : une silhouette. */
     public int tint = 0xFFFFFF;
     /** Nombre de particules, et la place qu'elles prennent en blocs. */
@@ -65,6 +80,10 @@ public final class Figure {
     public float open;
     /** Animation de Cobblemon jouée par-dessus la pose : cri, attaque… Vide : aucune. */
     public String action = "";
+
+    private static String[] blank() {
+        return new String[] {"", "", "", "", "", ""};
+    }
 
     public boolean isPlayer() {
         return role.startsWith(PLAYER);
@@ -180,12 +199,21 @@ public final class Figure {
         for (int i = 0; i < GEAR; i++) if (!after.gear[i].equals(before.gear[i])) gear[i] = after.gear[i];
         // Une attitude de Pokémon n'a pas de sens pour un joueur.
         if (kind().equals(after.kind())) {
+            for (int i = 0; i < GEAR; i++) if (!after.hooks[i].equals(before.hooks[i])) hooks[i] = after.hooks[i];
             if (!after.stance.equals(before.stance)) stance = after.stance;
             if (!after.action.equals(before.action)) action = after.action;
         }
         if (after.moment != before.moment) moment = after.moment;
         if (after.stride != before.stride) stride = after.stride;
         if (after.glow != before.glow) glow = after.glow;
+        if (after.wide != before.wide) wide = after.wide;
+        if (after.tall != before.tall) tall = after.tall;
+        if (after.deep != before.deep) deep = after.deep;
+        if (!after.tag.equals(before.tag)) tag = after.tag;
+        if (after.tagColor != before.tagColor) tagColor = after.tagColor;
+        if (after.fire != before.fire) fire = after.fire;
+        if (!after.coat.equals(before.coat)) coat = after.coat;
+        falls = after.falls != before.falls ? after.falls : falls;
         if (after.tint != before.tint) tint = after.tint;
         if (after.count != before.count) count = after.count;
         if (after.cracks != before.cracks) cracks = after.cracks;

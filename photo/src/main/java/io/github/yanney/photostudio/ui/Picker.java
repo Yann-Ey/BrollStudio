@@ -1,6 +1,7 @@
 package io.github.yanney.photostudio.ui;
 
 import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.model.Figure;
 
 import java.text.Normalizer;
@@ -9,45 +10,70 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
-/** La fenêtre « Ajouter » : tout ce qui peut entrer dans la scène, en images, avec une recherche. */
+/** Tout ce qui peut entrer dans la scène, en images, avec une recherche. Prend la place des réglages dans le panneau. */
 final class Picker {
-    /** Les personnages gardés par le joueur ; ce n'est pas un vrai type. */
-    static final String MINE = "mine:";
-    private static final int COLUMNS = 4;
-    private static final String[] KINDS = {Figure.POKEMON, Figure.MOB, Figure.BLOCK, Figure.ITEM, Figure.ENTITY, Figure.PARTICLE, Figure.STRUCTURE, Figure.IMAGE, Figure.MODEL, MINE};
-    private static final int CELL = 22, LINE = 17;
+    /** Les personnages gardés par le joueur et les skins de son dossier ; ce ne sont pas de vrais types. */
+    static final String MINE = "mine:", SKIN = "skin:";
+    private static final String LIKED = "role:";
+    private static final int TALL = 40, CHIP = 16;
+    private static final String[] KINDS = {Figure.POKEMON, Figure.MOB, Figure.PLAYER, Figure.BLOCK, Figure.ITEM, Figure.ENTITY, Figure.PARTICLE, Figure.STRUCTURE, Figure.IMAGE, Figure.MODEL, MINE};
 
     /** @param search nom et identifiant, sans accents ni majuscules */
     private record Entry(String role, String name, String search) {}
 
+    private final Editor e;
     private final Studio studio;
-    private final Ui ui;
+    private final Kit k;
     private final Map<String, List<Entry>> lists = new HashMap<>();
     private List<Entry> found = List.of();
     private String foundFor;
     boolean open;
-    private String kind = Figure.POKEMON, search = "";
+    private String kind = Figure.POKEMON, search = "", link = "";
     private boolean shiny;
     /** La fiche qu'on remplace, ou 0 pour ajouter. */
     private int replacing;
+    /** Ce qu'on fait du choix, quand il n'entre pas dans la scène : un objet à porter, un skin. */
+    private Consumer<String> use;
+    /** Ce qui passe en premier dans la liste. */
+    private Predicate<String> suited;
     private int scroll;
 
-    Picker(Studio studio, Ui ui) {
-        this.studio = studio;
-        this.ui = ui;
+    Picker(Editor e) {
+        this.e = e;
+        this.studio = e.studio;
+        this.k = e.kit;
     }
 
     void show(String kind, int replacing) {
         open = true;
+        use = null;
+        suited = s -> true;
         this.kind = kind;
         this.replacing = replacing;
         search = "";
         scroll = 0;
-        // Le joueur a pu déposer des fichiers depuis la dernière fois.
-        for (String k : List.of(Figure.ITEM, Figure.STRUCTURE, Figure.IMAGE, Figure.MODEL, MINE)) lists.remove(k);
+        fresh();
+        k.focus("search", "");
+    }
+
+    /** Choisir une seule chose, sans toucher à la scène. */
+    void choose(String kind, Consumer<String> use) {
+        choose(kind, s -> true, use);
+    }
+
+    void choose(String kind, Predicate<String> suited, Consumer<String> use) {
+        show(kind, 0);
+        this.suited = suited;
+        this.use = use;
+    }
+
+    /** Le joueur a pu déposer des fichiers depuis la dernière fois. */
+    void fresh() {
+        for (String s : List.of(Figure.ITEM, Figure.STRUCTURE, Figure.IMAGE, Figure.MODEL, MINE, SKIN)) lists.remove(s);
         foundFor = null;
-        ui.focus("search", "");
     }
 
     String kind() {
@@ -56,7 +82,7 @@ final class Picker {
 
     void close() {
         open = false;
-        ui.blur();
+        k.blur();
     }
 
     void scroll(double amount) {
@@ -67,12 +93,21 @@ final class Picker {
         return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
+    private List<String> roles(String k) {
+        return switch (k) {
+            case MINE -> studio.list("personnages").stream().map(MINE::concat).toList();
+            case SKIN -> Costume.available(studio.folder).stream().map(SKIN::concat).toList();
+            default -> studio.game.catalog(k);
+        };
+    }
+
     private List<Entry> list() {
         return lists.computeIfAbsent(kind, k -> {
             List<Entry> all = new ArrayList<>();
-            for (String role : k.equals(MINE) ? studio.list("personnages").stream().map(MINE::concat).toList() : studio.game.catalog(k)) {
-                String name = k.equals(MINE) ? role.substring(MINE.length()) : studio.game.roleName(role);
-                all.add(new Entry(role, name, plain(name + " " + role.substring(role.indexOf(':') + 1) + " " + studio.game.keywords(role))));
+            boolean files = k.equals(MINE) || k.equals(SKIN);
+            for (String role : roles(k)) {
+                String name = files ? role.substring(k.length()) : studio.game.roleName(role);
+                all.add(new Entry(role, name, plain(name + " " + role.substring(role.indexOf(':') + 1) + " " + (files ? "" : studio.game.keywords(role)))));
             }
             return all;
         });
@@ -81,123 +116,146 @@ final class Picker {
     private void refresh() {
         String key = kind + search;
         if (key.equals(foundFor)) return;
+        if (foundFor != null) scroll = 0;
         foundFor = key;
-        scroll = 0;
         String[] words = plain(search).trim().split(" +");
-        List<Entry> first = new ArrayList<>(), then = new ArrayList<>();
-        for (Entry e : list()) {
+        List<Entry> liked = new ArrayList<>(), first = new ArrayList<>(), then = new ArrayList<>(), last = new ArrayList<>();
+        for (Entry x : list()) {
             boolean all = true;
-            for (String w : words) all &= e.search.contains(w);
-            if (all) (e.search.startsWith(words[0]) ? first : then).add(e);
+            for (String w : words) all &= x.search.contains(w);
+            if (all) (e.liked(LIKED + x.role) ? liked : !suited.test(x.role) ? last : x.search.startsWith(words[0]) ? first : then).add(x);
         }
-        first.addAll(then);
-        found = first;
+        liked.addAll(first);
+        liked.addAll(then);
+        liked.addAll(last);
+        found = liked;
     }
 
-    void draw(Canvas c) {
-        int w = Math.min(c.width() - 20, 340), h = Math.min(c.height() - 20, 300), x = (c.width() - w) / 2, y = (c.height() - h) / 2;
-        Fair.shadow(c, x, y, w, h);
-        Fair.board(c, x, y, w, h, true);
-        int inside = w - 12, left = x + 6, ry = y + 6;
-        int wide = inside / COLUMNS;
-        for (int i = 0; i < KINDS.length; i++) {
-            String k = KINDS[i];
-            boolean can = replacing == 0 || !k.equals(MINE);
-            if (ui.button(t("kind." + k.substring(0, k.length() - 1)), left + i % COLUMNS * wide, ry + i / COLUMNS * LINE, wide - 2, 16, Ui.Look.TAB, kind.equals(k), can)) kind = k;
-        }
-        ry += (KINDS.length + COLUMNS - 1) / COLUMNS * LINE + 2;
-        boolean pokemon = kind.equals(Figure.POKEMON);
-        String own = switch (kind) {
+    /** @return le nom du dossier où le joueur peut poser les siens, ou {@code null} */
+    private String own() {
+        return switch (kind) {
             case Figure.ITEM -> "objets";
             case Figure.STRUCTURE -> "constructions";
             case Figure.IMAGE -> "images";
             case Figure.MODEL -> "modeles";
+            case MINE -> "personnages";
+            case SKIN -> "skins";
             default -> null;
         };
-        int fw = inside - (pokemon || own != null ? 62 : 2) - 22;
-        search = ui.field("search", search, t(pokemon ? "search.pokemon" : kind.equals(Figure.MOB) ? "search.mob" : "search"), left, ry, fw, false);
-        if (pokemon && ui.button(t("shiny"), left + fw + 2, ry, 58, 16, Ui.Look.PAPER, shiny, true)) shiny = !shiny;
-        if (own != null && ui.button(t("folder.open"), left + fw + 2, ry, 58, 16, Ui.Look.WOOD, false, true)) studio.game.openFolder(studio.folder.resolve(own));
-        if (ui.button("x", left + inside - 20, ry, 18, 16, Ui.Look.WOOD, false, true)) close();
-        ry += 20;
+    }
+
+    void draw(int x, int y, int w, int bottom) {
+        if (k.icon(Sign.BACK, e.t("back"), x, y, 20, 16, false, true)) close();
+        String title = kind.equals(SKIN) ? e.t("skin") : use != null ? e.t("gear") : e.t(replacing != 0 ? "replace" : "key.add");
+        k.c.text(k.fit(title, w - 60), x + 24, y + 4, k.accent);
+        if (k.icon(Sign.RESET, e.t("refresh"), x + w - 18, y, 18, 16, false, true)) fresh();
+        String own = own();
+        if (own != null && k.icon(Sign.FOLDER, e.t("folder.open"), x + w - 38, y, 18, 16, false, true)) studio.game.openFolder(studio.folder.resolve(own));
+        y += 20;
+        if (use == null) y = chips(x, y, w);
+        boolean pokemon = kind.equals(Figure.POKEMON);
+        int fw = w - (pokemon ? 54 : 0);
+        search = k.field("search", search, e.t(pokemon ? "search.pokemon" : kind.equals(Figure.MOB) ? "search.mob" : "search"), x, y, fw, CHIP);
+        if (pokemon && k.button(e.t("shiny"), x + fw + 3, y, 51, CHIP, shiny, true)) shiny = !shiny;
+        y += 19;
+        if (kind.equals(SKIN)) y = fetch(x, y, w);
         refresh();
-        int bottom = y + h - 18;
-        boolean names = kind.equals(Figure.STRUCTURE) || kind.equals(Figure.IMAGE) || kind.equals(Figure.MODEL) || kind.equals(MINE) || kind.equals(Figure.PARTICLE);
-        String hover = names ? names(c, left, ry, inside, bottom) : icons(c, left, ry, inside, bottom);
-        if (hover == null) hover = found.isEmpty() ? t(kind.equals(Figure.IMAGE) ? "empty.image" : kind.equals(Figure.MODEL) ? "empty.model" : kind.equals(MINE) ? "empty.mine" : "empty") : t("found", found.size());
-        Fair.centered(c, Fair.fit(c, hover, inside), x + w / 2, y + h - 13, Fair.CREAM);
+        tiles(x, y, w, bottom - 12);
+        String said = found.isEmpty() ? e.t(kind.equals(Figure.IMAGE) ? "empty.image" : kind.equals(Figure.MODEL) ? "empty.model" : kind.equals(MINE) ? "empty.mine" : "empty") : e.t("found", found.size());
+        k.c.text(k.fit(said, w), x, bottom - 9, Kit.DIM);
     }
 
-    private String icons(Canvas c, int x, int y, int w, int bottom) {
-        int columns = (w - 6) / CELL, rows = (bottom - y) / CELL;
-        clampScroll((found.size() + columns - 1) / columns, rows);
-        bar(c, x + w - 4, y, rows * CELL, (found.size() + columns - 1) / columns, rows);
-        String hover = null;
-        for (int i = 0; i < rows * columns && i + scroll * columns < found.size(); i++) {
-            Entry e = found.get(i + scroll * columns);
-            int cx = x + i % columns * CELL, cy = y + i / columns * CELL;
-            boolean over = ui.over(cx, cy, CELL - 1, CELL - 1);
-            Fair.paper(c, cx, cy, CELL - 1, CELL - 1, over ? 0xFFFFE9A8 : Fair.PAPER);
-            String role = decorated(e.role);
-            studio.game.icon(role, cx + 2, cy + 2);
-            if (over) hover = e.name;
-            if (ui.hit(cx, cy, CELL - 1, CELL - 1)) pick(role);
-        }
-        return hover;
-    }
-
-    private String names(Canvas c, int x, int y, int w, int bottom) {
-        int half = (w - 8) / 2, rows = (bottom - y) / LINE;
-        clampScroll((found.size() + 1) / 2, rows);
-        bar(c, x + w - 4, y, rows * LINE, (found.size() + 1) / 2, rows);
-        String hover = null;
-        for (int i = 0; i < rows * 2 && i + scroll * 2 < found.size(); i++) {
-            Entry e = found.get(i + scroll * 2);
-            int cx = x + i % 2 * (half + 1), cy = y + i / 2 * LINE;
-            if (ui.over(cx, cy, half, 16)) hover = e.name;
-            if (ui.button(e.name, cx, cy, half, 16, Ui.Look.PAPER, false, true)) {
-                if (ui.rightClick && kind.equals(MINE)) {
-                    studio.trash("personnages", e.name);
-                    lists.remove(MINE);
-                    foundFor = null;
-                } else {
-                    pick(e.role);
+    private int chips(int x, int y, int w) {
+        int at = x;
+        for (String to : KINDS) {
+            if (replacing != 0 && to.equals(MINE)) continue;
+            String name = e.t("kind." + to.substring(0, to.length() - 1));
+            int wide = k.c.textWidth(name) + 10;
+            if (at + wide > x + w) {
+                at = x;
+                y += CHIP + 2;
+            }
+            if (k.button(name, at, y, wide, CHIP, kind.equals(to), true)) {
+                if (to.equals(Figure.PLAYER)) {
+                    // Un joueur n'est pas dans une liste : il arrive, et on lui donne son pseudo.
+                    pick(Figure.PLAYER);
+                    return y + CHIP + 4;
                 }
+                kind = to;
+                scroll = 0;
+                foundFor = null;
+            }
+            at += wide + 2;
+        }
+        return y + CHIP + 4;
+    }
+
+    /** Un pseudo ou un lien, et le skin arrive dans le dossier. */
+    private int fetch(int x, int y, int w) {
+        link = k.field("skin.link", link, e.t("skin.link"), x, y, w - 84, CHIP);
+        boolean busy = studio.game.fetching();
+        if (k.button(e.t(busy ? "skin.wait" : "skin.fetch"), x + w - 81, y, 81, CHIP, false, !busy && !link.isBlank())) {
+            Consumer<String> to = use;
+            studio.game.fetchSkin(link, file -> {
+                link = "";
+                fresh();
+                if (to != null) to.accept(file);
+                studio.commit();
+            });
+        }
+        return y + 19;
+    }
+
+    private void tiles(int x, int y, int w, int bottom) {
+        int columns = Math.max(3, (w - 4) / 58), rows = Math.max(1, (bottom - y) / (TALL + 2)), lines = (found.size() + columns - 1) / columns;
+        scroll = Math.max(0, Math.min(scroll, lines - rows));
+        Rows.bar(k, x + w - 2, y, rows * (TALL + 2), lines, rows, scroll);
+        for (int i = 0; i < rows * columns && i + scroll * columns < found.size(); i++) {
+            Entry it = found.get(i + scroll * columns);
+            int cx = x + (w - 2) * (i % columns) / columns, cw = x + (w - 2) * (i % columns + 1) / columns - 2 - cx, cy = y + i / columns * (TALL + 2);
+            boolean over = k.over(cx, cy, cw, TALL), liked = e.liked(LIKED + it.role);
+            k.c.fill(cx, cy, cx + cw, cy + TALL, over ? Kit.HOVER : Kit.LIFT);
+            String role = shiny && kind.equals(Figure.POKEMON) ? it.role + " shiny" : it.role;
+            face(role, cx + (cw - 24) / 2, cy + 2);
+            k.centered(k.fit(it.name, cw - 4), cx + cw / 2, cy + TALL - 11, over ? 0xFFFFFFFF : Kit.TEXT);
+            if (over) k.tip(it.name);
+            if ((over || liked) && k.icon(liked ? Sign.HEART : Sign.WISH, over ? e.t("like") : null, cx + cw - 12, cy + 1, 11, 11, liked, true)) {
+                e.like(LIKED + it.role, !liked);
+                foundFor = null;
+                return;
+            }
+            boolean mine = kind.equals(MINE);
+            if (over && mine && k.icon(Sign.BIN, e.t("trash"), cx + 1, cy + 1, 11, 11, false, true)) {
+                studio.trash("personnages", it.name);
+                fresh();
+                return;
+            }
+            if (k.hit(cx, cy, cw, TALL)) {
+                pick(role);
+                return;
             }
         }
-        return hover;
     }
 
-    private void clampScroll(int lines, int rows) {
-        scroll = Math.max(0, Math.min(scroll, lines - rows));
-    }
-
-    private void bar(Canvas c, int x, int y, int h, int lines, int rows) {
-        if (lines <= rows) return;
-        int bar = Math.max(10, h * rows / lines), at = y + (h - bar) * scroll / (lines - rows);
-        c.fill(x, at, x + 2, at + bar, Fair.YELLOW);
-    }
-
-    private String decorated(String role) {
-        return shiny && kind.equals(Figure.POKEMON) ? role + " shiny" : role;
+    private void face(String role, int x, int y) {
+        if (role.startsWith(MINE)) {
+            List<String> faces = studio.faces("personnages", role.substring(MINE.length()));
+            if (!faces.isEmpty()) studio.game.icon(faces.getFirst(), x, y, 24);
+        } else {
+            studio.game.icon(role.startsWith(SKIN) ? Editor.costume("", role.substring(SKIN.length())) : role, x, y, 24);
+        }
     }
 
     private void pick(String role) {
         Figure old = studio.scene.find(replacing);
-        if (role.startsWith(MINE)) {
-            studio.addCast(role.substring(MINE.length()));
-        } else if (old != null) {
-            // Les membres d'une autre créature portent d'autres noms.
-            if (!old.kind().equals(kind) || !old.isPlayer()) old.limbs.clear();
-            old.stance = old.action = "";
-            old.role = role;
-        } else {
+        if (use != null) use.accept(role.substring(role.indexOf(':') + 1));
+        else if (role.startsWith(MINE)) studio.addCast(role.substring(MINE.length()));
+        else if (old != null) e.turn(old, role);
+        else {
             studio.add(role);
+            // La première chose à faire est de dire comment il est.
+            e.show(Editor.Tab.ACTOR);
         }
         close();
-    }
-
-    private String t(String key, Object... args) {
-        return studio.game.text("photostudio." + key, args);
     }
 }

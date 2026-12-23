@@ -22,9 +22,12 @@ public final class PhotoScene {
         public float yaw, pitch, roll, fov = 50;
         /** Nom donné par le joueur, vide pour « Vue 1 ». */
         public String name = "";
+        /** Ne bouge plus à la souris. */
+        public boolean locked;
 
         public Shot copy() {
             Shot s = new Shot();
+            s.locked = locked;
             s.x = x;
             s.y = y;
             s.z = z;
@@ -79,6 +82,30 @@ public final class PhotoScene {
     public boolean noSun, noMoon, noStars, noFog;
     /** Clarté des ombres, de 0 à 1. -1 : celle des options du jeu. */
     public float light = -1;
+    /** Taille du soleil et de la lune, et leur éclat de 0 à 1. */
+    public float sunSize = 1, moonSize = 1, sunShine = 1, moonShine = 1;
+    /** Fait glisser les nuages, en blocs, pour choisir ceux qu'on voit. */
+    public float cloudShift;
+    /** La pluie ou la neige : sa force de 0 à 1, puis penchée de combien et vers où, en degrés. */
+    public float rain = 1, rainLean, rainTurn;
+    /** Les reflets des objets enchantés : leur force de 0 à 1 (-1 : celle des options du jeu), puis arrêtés à quel instant. */
+    public float shine = -1, shineMoment;
+    public boolean shineStill;
+
+    /**
+     * Les versions A, B, C… de la scène. Celle qu'on règle est toujours dans les champs du dessus ; sa case ici est vide.
+     * Aucune case : une seule version.
+     */
+    public List<Variant> variants = new ArrayList<>();
+    public int variant;
+    /** Ce que toutes les versions ont en commun. */
+    public boolean sameCast, sameShots = true, sameCracks = true;
+
+    /** Une version mise de côté. */
+    public static final class Variant {
+        public String name = "";
+        public PhotoScene scene;
+    }
 
     public String toJson() {
         return GSON.toJson(this);
@@ -89,31 +116,123 @@ public final class PhotoScene {
         try {
             PhotoScene s = GSON.fromJson(json, PhotoScene.class);
             if (s == null) return null;
-            // Un fichier écrit à la main ou par une vieille version peut avoir des trous.
-            if (s.figures == null) s.figures = new ArrayList<>();
-            if (s.shots == null) s.shots = new ArrayList<>();
-            if (s.camera == null) s.camera = new Shot();
-            if (s.cracks == null) s.cracks = new ArrayList<>();
-            s.cracks.removeIf(java.util.Objects::isNull);
-            s.shots.removeIf(java.util.Objects::isNull);
-            for (Shot k : s.shots) if (k.name == null) k.name = "";
-            s.figures.removeIf(f -> f == null || f.role == null || f.role.indexOf(':') < 0);
-            for (Figure f : s.figures) {
-                if (f.limbs == null) f.limbs = new java.util.TreeMap<>();
-                f.limbs.values().removeIf(java.util.Objects::isNull);
-                if (f.stance == null) f.stance = "";
-                if (f.action == null) f.action = "";
-                if (f.cape == null) f.cape = "";
-                if (!(f.scale > 0)) f.scale = 1;
-                f.count = Math.clamp(f.count, 1, Figure.MOST);
-                f.cracks = Math.clamp(f.cracks, 0, 10);
-                String[] gear = new String[Figure.GEAR];
-                for (int i = 0; i < gear.length; i++) gear[i] = f.gear != null && i < f.gear.length && f.gear[i] != null ? f.gear[i] : "";
-                f.gear = gear;
-            }
+            s.mend();
             return s;
         } catch (JsonSyntaxException e) {
             return null;
+        }
+    }
+
+    /** Un fichier écrit à la main ou par une vieille version peut avoir des trous. */
+    private void mend() {
+        if (figures == null) figures = new ArrayList<>();
+        if (shots == null) shots = new ArrayList<>();
+        if (camera == null) camera = new Shot();
+        if (cracks == null) cracks = new ArrayList<>();
+        cracks.removeIf(java.util.Objects::isNull);
+        shots.removeIf(java.util.Objects::isNull);
+        for (Shot k : shots) if (k.name == null) k.name = "";
+        figures.removeIf(f -> f == null || f.role == null || f.role.indexOf(':') < 0);
+        for (Figure f : figures) {
+            if (f.limbs == null) f.limbs = new java.util.TreeMap<>();
+            f.limbs.values().removeIf(java.util.Objects::isNull);
+            if (f.stance == null) f.stance = "";
+            if (f.action == null) f.action = "";
+            if (f.cape == null) f.cape = "";
+            if (!(f.scale > 0)) f.scale = 1;
+            if (!(f.wide > 0)) f.wide = 1;
+            if (!(f.tall > 0)) f.tall = 1;
+            if (!(f.deep > 0)) f.deep = 1;
+            if (f.tag == null) f.tag = "";
+            if (f.coat == null) f.coat = "";
+            f.fire = Math.floorMod(f.fire, 32);
+            // Avant, le contour était un numéro de teinture.
+            if (f.glow > 0 && f.glow <= Dyes.COUNT) f.glow = Figure.LIT | Dyes.color(f.glow - 1);
+            f.hooks = whole(f.hooks);
+            f.count = Math.clamp(f.count, 1, Figure.MOST);
+            f.cracks = Math.clamp(f.cracks, 0, 10);
+            f.gear = whole(f.gear);
+        }
+        if (variants == null) variants = new ArrayList<>();
+        variants.removeIf(java.util.Objects::isNull);
+        variant = variants.isEmpty() ? 0 : Math.clamp(variant, 0, variants.size() - 1);
+        for (Variant v : variants) {
+            if (v.name == null) v.name = "";
+            if (v.scene == null) continue;
+            v.scene.variants = null;
+            v.scene.mend();
+        }
+    }
+
+    private static String[] whole(String[] some) {
+        String[] all = new String[Figure.GEAR];
+        for (int i = 0; i < all.length; i++) all[i] = some != null && i < some.length && some[i] != null ? some[i] : "";
+        return all;
+    }
+
+    // Versions
+
+    public int versions() {
+        return Math.max(1, variants.size());
+    }
+
+    /** Une nouvelle version, copie de celle qu'on règle, tout de suite choisie. */
+    public void addVariant() {
+        if (variants.isEmpty()) variants.add(new Variant());
+        Variant made = new Variant();
+        made.scene = aside();
+        variants.add(made);
+        toVariant(variants.size() - 1);
+    }
+
+    public void toVariant(int to) {
+        if (to < 0 || to >= variants.size() || to == variant) return;
+        PhotoScene next = variants.get(to).scene;
+        variants.get(variant).scene = aside();
+        // Le cadrage ne saute pas en passant d'une version à l'autre.
+        if (next != null) take(next);
+        variants.get(to).scene = null;
+        variant = to;
+    }
+
+    public void dropVariant(int which) {
+        if (variants.size() < 2 || which < 0 || which >= variants.size()) return;
+        if (which == variant) toVariant(which == 0 ? 1 : which - 1);
+        variants.remove(which);
+        if (variant > which) variant--;
+        if (variants.size() == 1) variants.clear();
+        variant = variants.isEmpty() ? 0 : variant;
+    }
+
+    /** Une copie de cette version, sans les autres. */
+    private PhotoScene aside() {
+        List<Variant> all = variants;
+        variants = List.of();
+        String json = GSON.toJson(this);
+        variants = all;
+        PhotoScene s = GSON.fromJson(json, PhotoScene.class);
+        s.variants = new ArrayList<>();
+        s.variant = 0;
+        return s;
+    }
+
+    /** Prend les réglages d'une autre version, sauf ce qui est commun à toutes. */
+    private void take(PhotoScene from) {
+        for (var field : PhotoScene.class.getFields()) {
+            if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+            boolean mine = switch (field.getName()) {
+                case "variants", "variant", "sameCast", "sameShots", "sameCracks", "camera" -> true;
+                case "figures" -> sameCast;
+                case "shots" -> sameShots;
+                case "cracks" -> sameCracks;
+                default -> false;
+            };
+            if (mine) continue;
+            try {
+                field.set(this, field.get(from));
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
         }
     }
 
@@ -160,6 +279,10 @@ public final class PhotoScene {
 
     /** Déplace toute la scène, caméras comprises, comme si on l'avait montée depuis ce cadrage. */
     public void moveTo(Shot to) {
+        for (Variant v : variants) if (v.scene != null) {
+            v.scene.camera = camera.copy();
+            v.scene.moveTo(to);
+        }
         double turn = to.yaw - camera.yaw;
         // Une lumière réglée à la main reste du même côté des personnages. Le ciel tourne dans l'autre sens que les regards.
         if (sunTurn != 0) sunTurn = (float) Ease.wrap(sunTurn - turn);

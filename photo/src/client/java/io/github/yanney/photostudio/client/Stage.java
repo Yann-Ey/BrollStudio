@@ -10,8 +10,10 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
+import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.film.Shaders;
 import io.github.yanney.photostudio.math.Ease;
+import io.github.yanney.photostudio.model.Bones;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Framing;
 import io.github.yanney.photostudio.model.PhotoScene;
@@ -30,6 +32,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.Equipable;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
@@ -55,6 +59,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -81,6 +86,7 @@ final class Stage implements Game {
     final Studio studio;
     final Cast cast;
     final Props props;
+    final Outfit outfit;
     final View view = new View();
     private final Map<Integer, List<Limbs.Spot>> spots = new HashMap<>();
     private boolean open;
@@ -89,6 +95,10 @@ final class Stage implements Game {
     private final BlockPos[] corners = new BlockPos[2];
     private final Map<String, List<String>> known = new HashMap<>();
     private final Map<String, ItemStack> icons = new HashMap<>();
+    /** Des joueurs qui ne sont pas dans la scène, seulement pour leur visage dans les menus. */
+    private final Map<String, FigurePlayer> faces = new HashMap<>();
+    /** Où étaient les personnages posés au sol à l'image d'avant. */
+    private final Map<Integer, Vec3> stood = new HashMap<>();
     private Shooting shooting;
     private boolean benching;
     /** Vrai pendant qu'on dessine un personnage à part : ses membres ne sont pas relevés. */
@@ -110,6 +120,7 @@ final class Stage implements Game {
         studio = new Studio(this, FabricLoader.getInstance().getGameDir().resolve("photostudio"));
         cast = new Cast(this);
         props = new Props(this);
+        outfit = new Outfit(this);
         monitor = new Monitor(studio);
     }
 
@@ -182,6 +193,8 @@ final class Stage implements Game {
         props.clear();
         screen = null;
         spots.clear();
+        faces.clear();
+        stood.clear();
         studio.commit();
         studio.saveLast();
     }
@@ -194,20 +207,34 @@ final class Stage implements Game {
     void frame() {
         if (mc.level == null || mc.player == null) return;
         zoom();
-        cast.sync(studio.scene);
         PhotoScene s = studio.scene;
+        if (shooting == null) land(s);
+        cast.sync(s);
         mc.options.gamma().set(s.light < 0 ? oldLight : (double) s.light);
-        sky(s.time(realTime), s.weather < 0 ? realRain : s.weather > 0 ? 1 : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
+        sky(s.time(realTime), s.weather < 0 ? realRain * s.rain : s.weather > 0 ? s.rain : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
         cracks(s.cracks);
         if (shooting != null) Shaders.freeze();
     }
+
+    /** Ceux qui doivent rester au sol y retournent dès qu'on les déplace. */
+    private void land(PhotoScene s) {
+        for (Figure f : s.figures) {
+            Vec3 now = new Vec3(f.x, f.y, f.z);
+            if (!f.falls || now.equals(stood.get(f.id))) continue;
+            toGround(f);
+            stood.put(f.id, new Vec3(f.x, f.y, f.z));
+        }
+    }
+
+    /** La hauteur, en pixels du menu, où tout l'écran du studio tient à l'aise. */
+    private static final int ROOM = 480;
 
     /** La taille du menu, le temps du studio. */
     private void zoom() {
         // Pendant une photo, la fenêtre a une autre taille : le jeu s'en occupe.
         if (shooting != null) return;
         var w = mc.getWindow();
-        int wanted = open && studio.settings.zoom > 0 ? studio.settings.zoom : mc.options.guiScale().get();
+        int wanted = !open ? mc.options.guiScale().get() : studio.settings.zoom > 0 ? studio.settings.zoom : Math.max(1, w.getHeight() / ROOM);
         int scale = w.calculateScale(wanted, mc.isEnforceUnicode());
         if (w.getGuiScale() == scale) return;
         w.setGuiScale(scale);
@@ -263,7 +290,7 @@ final class Stage implements Game {
     Boolean shown(Entity e, Figure f) {
         if (f != null) return shooting != null ? shooting.shows(f) : !f.hidden;
         if (e == mc.player) return studio.settings.hideSelf ? false : null;
-        boolean hide = e instanceof ItemEntity ? studio.settings.hideItems : studio.settings.hideMobs && (e instanceof LivingEntity && !(e instanceof ArmorStand) || e instanceof ExperienceOrb);
+        boolean hide = e instanceof ItemEntity ? studio.settings.hideItems : e instanceof ExperienceOrb ? studio.settings.hideOrbs : studio.settings.hideMobs && e instanceof LivingEntity && !(e instanceof ArmorStand);
         return hide ? false : null;
     }
 
@@ -294,8 +321,10 @@ final class Stage implements Game {
             if (s.key().endsWith(Poses.LOW)) continue;
             all.add(new Part(s.key(), name(s.key()), human && Poses.folds(s.key())));
         }
-        if (human && !f.gear[0].isBlank()) all.add(new Part(Poses.RIGHT_ITEM, text("photostudio.limb.right_item"), false));
-        if (human && !f.gear[1].isBlank()) all.add(new Part(Poses.LEFT_ITEM, text("photostudio.limb.left_item"), false));
+        if (!f.isBody()) return all;
+        // Sur un corps humain, l'armure suit les membres : seuls les objets en main se règlent à part.
+        for (int slot = 0; slot < (human ? 2 : Figure.GEAR); slot++) if (!f.gear[slot].isBlank()) all.add(new Part(Bones.key(slot), name(Bones.key(slot)), false));
+        if (!human && !f.isPlayer() && !f.cape.isEmpty() && !f.cape.equals(Figure.NO_CAPE)) all.add(new Part(Bones.CAPE, name(Bones.CAPE), false));
         return all;
     }
 
@@ -426,15 +455,57 @@ final class Stage implements Game {
     }
 
     @Override
-    public void icon(String role, int x, int y) {
-        if (screen != null) screen.icon(icons.computeIfAbsent(role, this::stack), x, y);
+    public void icon(String role, int x, int y, int size) {
+        if (screen == null) return;
+        if (role.startsWith(Figure.PLAYER)) screen.face(face(role).getSkin(), x, y, size);
+        else screen.icon(icons.computeIfAbsent(role, this::stack), x, y, size);
+    }
+
+    private FigurePlayer face(String role) {
+        for (Figure f : studio.scene.figures) if (f.role.equals(role) && cast.entity(f) instanceof FigurePlayer p) return p;
+        return faces.computeIfAbsent(role, r -> new FigurePlayer(mc.level, Costume.parse(r.substring(Figure.PLAYER.length()), studio.folder)));
+    }
+
+    @Override
+    public boolean suits(String role, int slot) {
+        ItemStack stack = props.item(role.substring(role.indexOf(':') + 1));
+        Equipable worn = Equipable.get(stack);
+        if (slot < 2) return stack.isDamageableItem() && (worn == null || worn.getEquipmentSlot() == EquipmentSlot.OFFHAND);
+        return worn != null && worn.getEquipmentSlot() == Cast.SLOTS[slot];
+    }
+
+    @Override
+    public boolean human(Figure f) {
+        return cast.entity(f) instanceof LivingEntity e && Outfit.human(e);
+    }
+
+    @Override
+    public void copyTexture(Figure f) {
+        Entity e = cast.entity(f);
+        if (e == null) return;
+        ResourceLocation from = mc.getEntityRenderDispatcher().getRenderer(e).getTextureLocation(e);
+        Path to = studio.folder.resolve(Props.TEXTURES);
+        String name = Studio.clean(f.title());
+        try (InputStream in = mc.getResourceManager().open(from)) {
+            Files.createDirectories(to);
+            Path file = to.resolve(name + ".png");
+            // Une image déjà repeinte n'est jamais remplacée.
+            for (int i = 2; Files.exists(file); i++) file = to.resolve(name + "-" + i + ".png");
+            Files.copy(in, file);
+            f.coat = file.getFileName().toString();
+            studio.notice = text("photostudio.saved", f.coat);
+            openFolder(to);
+        } catch (IOException wrong) {
+            System.getLogger("photostudio").log(System.Logger.Level.WARNING, "Image introuvable : " + from, wrong);
+            studio.notice = text("photostudio.error.write", name);
+        }
     }
 
     private ItemStack stack(String role) {
         String what = role.substring(role.indexOf(':') + 1);
         if (role.startsWith(Figure.POKEMON)) {
             Species s = PokemonSpecies.getByName(what.split(" ")[0]);
-            return s == null ? ItemStack.EMPTY : PokemonItem.from(s, what.endsWith(" shiny") ? Set.of("shiny") : Set.of(), 1, null);
+            return s == null ? ItemStack.EMPTY : PokemonItem.from(s, Lineage.aspects(what), 1, null);
         }
         if (what.startsWith(Figure.TRINKETS)) return props.item(what);
         ResourceLocation id = ResourceLocation.tryParse(what);
@@ -500,6 +571,7 @@ final class Stage implements Game {
 
     @Override
     public List<Trait> traits(Figure f) {
+        if (f.isPokemon()) return Lineage.traits(f.subject());
         if (!f.role.startsWith(Figure.BLOCK)) return List.of();
         BlockState s = Props.block(f.subject().trim());
         if (s == null) return List.of();
@@ -514,6 +586,7 @@ final class Stage implements Game {
 
     @Override
     public String withTrait(String role, String name, String value) {
+        if (role.startsWith(Figure.POKEMON)) return Figure.POKEMON + Lineage.with(role.substring(Figure.POKEMON.length()), name, value);
         BlockState s = Props.block(role.substring(Figure.BLOCK.length()).trim());
         Property<?> p = s == null ? null : s.getBlock().getStateDefinition().getProperty(name);
         return p == null ? role : Figure.BLOCK + BlockStateParser.serialize(with(s, p, value)).replaceFirst("^minecraft:", "");

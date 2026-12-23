@@ -34,8 +34,17 @@ public interface Game {
     /** Le nom affiché par le jeu, dans la langue du joueur. */
     String roleName(String role);
 
-    /** Dessine une petite image de 16 pixels de ce rôle. */
-    void icon(String role, int x, int y);
+    /** Dessine une petite image carrée de ce rôle : la tête d'un joueur, le portrait d'un Pokémon, un objet. */
+    void icon(String role, int x, int y, int size);
+
+    /** Vrai si ce corps sait porter lui-même une armure et tenir un objet dans chaque main. */
+    boolean human(Figure f);
+
+    /** Vrai si cet objet est fait pour cette case d'équipement : un casque pour la tête, une arme pour la main. */
+    boolean suits(String role, int slot);
+
+    /** Écrit dans le dossier {@code textures} l'image que porte ce personnage, pour la repeindre. */
+    void copyTexture(Figure f);
 
     /** Dessine une image du dossier {@code guides}, étirée. @param strength opacité de 0 à 1 */
     void guide(String name, int x, int y, int w, int h, float strength);
@@ -43,12 +52,12 @@ public interface Game {
     /** Les images et constructions déposées par le joueur. */
     List<String> files(String folder);
 
-    /** Un réglage propre à un bloc, comme {@code facing} ou {@code lit}. */
+    /** Un réglage propre à un bloc, comme {@code facing} ou {@code lit}, ou à une espèce de Pokémon : son sexe, sa forme. */
     record Trait(String name, String value, List<String> values) {}
 
     List<Trait> traits(Figure f);
 
-    /** Le même bloc avec un autre réglage. */
+    /** Le même bloc, ou le même Pokémon, avec un autre réglage. */
     String withTrait(String role, String name, String value);
 
     /** Ce qui se règle sur un objet porté : motif d'armure, teinture, arbalète chargée. */

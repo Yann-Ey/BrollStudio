@@ -13,13 +13,15 @@ import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Shortcut;
-import io.github.yanney.photostudio.ui.Canvas;
+import io.github.yanney.photostudio.ui.Board;
 import io.github.yanney.photostudio.ui.Editor;
 import io.github.yanney.photostudio.ui.Fair;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -36,10 +38,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** L'écran du studio : le monde au milieu se règle à la souris, le menu commun s'occupe des bords. */
-final class StudioScreen extends Screen implements Canvas {
+final class StudioScreen extends Screen implements Board {
     private static final ResourceLocation SHEET = ResourceLocation.fromNamespaceAndPath("photostudio", "textures/gui/fairground.png");
     /** Distance de la souris à un point de membre, en pixels de l'interface. */
     private static final double REACH = 7;
+    private static final int RAISED = 250;
 
     private enum Drag { NONE, FIGURE, LIMB, LOW, HANDLE, LOOK, PAN, CAMERA }
 
@@ -81,26 +84,26 @@ final class StudioScreen extends Screen implements Canvas {
             lastFrame = System.nanoTime();
             return;
         }
-        boolean thumb = studio.settings.thumb && !editor.adding();
+        boolean thumb = studio.settings.thumb && !editor.covered();
         // Avant tout dessin de l'interface : la miniature ne doit montrer que le monde.
         if (thumb) this.thumb.take(studio.settings.aspect());
         fly();
         editor.fine(hasShiftDown());
         Figure f = studio.figure();
-        if (f != null && !f.hidden && !editor.adding()) mark(f, mouseX, mouseY);
-        if (!editor.adding()) for (Figure o : studio.chosen()) if (o != f && !o.hidden) arrow(o, 0xFF000000 | studio.settings.others);
-        if (f != null && !f.hidden && !editor.adding()) handles(f, mouseX, mouseY);
-        if (!editor.adding() && (editor.filming() || studio.settings.cameras)) cameras(mouseX, mouseY);
+        if (f != null && !f.hidden && !editor.covered()) mark(f, mouseX, mouseY);
+        if (!editor.covered()) for (Figure o : studio.chosen()) if (o != f && !o.hidden) arrow(o, 0xFF000000 | studio.settings.others);
+        if (f != null && !f.hidden && !editor.covered()) handles(f, mouseX, mouseY);
+        if (!editor.covered() && (editor.filming() || studio.settings.cameras)) cameras(mouseX, mouseY);
         if (editor.aiming()) {
             fill(width / 2 - 3, height / 2, width / 2 + 4, height / 2 + 1, Fair.CREAM);
             fill(width / 2, height / 2 - 3, width / 2 + 1, height / 2 + 4, Fair.CREAM);
         }
         int[] between = editor.free(width);
-        if (!editor.adding()) stage.monitor.show(this, g, between[0], between[1], height - 18, stage.monitor.over(mouseX, mouseY));
+        if (!editor.covered()) stage.monitor.show(this, g, between[0], between[1], editor.floor(height), mouseX, mouseY);
         editor.draw(this, mouseX, mouseY);
         if (thumb) {
             int[] free = editor.free(width);
-            this.thumb.draw(g, font, free[0], free[1], height - 18);
+            this.thumb.draw(g, font, free[0], free[1], editor.floor(height));
         }
         if (editor.takeSound()) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
     }
@@ -113,7 +116,7 @@ final class StudioScreen extends Screen implements Canvas {
 
     /** Chaque vue gardée est une petite caméra : son œil, et le cadre de ce qu'elle voit. */
     private void cameras(int mouseX, int mouseY) {
-        int near = editor.filming() && drag == Drag.NONE && !editor.over(mouseX, width) ? camera(mouseX, mouseY) : drag == Drag.CAMERA ? shot : -1;
+        int near = editor.filming() && drag == Drag.NONE && !editor.over(mouseX, mouseY, width, height) ? camera(mouseX, mouseY) : drag == Drag.CAMERA ? shot : -1;
         for (int i = 0; i < studio.scene.shots.size(); i++) {
             PhotoScene.Shot s = studio.scene.shots.get(i);
             Vector3f eye = eye(s), at = stage.view.screen(eye);
@@ -166,6 +169,7 @@ final class StudioScreen extends Screen implements Canvas {
     /** Les poignées de ce qu'on règle, ou {@code null} dans les onglets où il n'y en a pas. */
     private Gizmo gizmo(Figure f) {
         if (editor.posing()) {
+            if (!studio.settings.gizmo) return null;
             Limbs.Spot s = held(f);
             return s == null ? null : new Gizmo(stage.view, width, height, studio.settings.limbTool, s.pivot(), axes(s, studio.settings.limbTool));
         }
@@ -203,7 +207,7 @@ final class StudioScreen extends Screen implements Canvas {
     private void handles(Figure f, int mouseX, int mouseY) {
         Gizmo gizmo = gizmo(f);
         if (gizmo == null) return;
-        int near = drag == Drag.HANDLE ? pull.axis : drag == Drag.NONE && !editor.over(mouseX, width) ? gizmo.over(mouseX, mouseY) : -1;
+        int near = drag == Drag.HANDLE ? pull.axis : drag == Drag.NONE && !editor.over(mouseX, mouseY, width, height) ? gizmo.over(mouseX, mouseY) : -1;
         for (int i = 0; i <= Gizmo.CENTER; i++) {
             if (drag == Drag.HANDLE && i != near) continue;
             for (float[] l : gizmo.lines(i)) line(l, i == near ? Fair.YELLOW : AXES[i]);
@@ -246,7 +250,7 @@ final class StudioScreen extends Screen implements Canvas {
     private void pullHandle(Figure f, double x, double y) {
         PhotoSettings o = studio.settings;
         boolean snap = o.snap != hasControlDown();
-        double far = snap ? o.snapMove : 0, turn = snap ? o.snapTurn : 0, size = snap ? .1 : 0;
+        double far = snap ? o.snapMove : 0, turn = snap ? o.snapTurn : 0, size = snap ? o.snapSize : 0;
         if (startSpot != null) pullLimb(f, x, y, turn, size, snap);
         else pullFigure(f, x, y, far, turn, size);
     }
@@ -422,9 +426,9 @@ final class StudioScreen extends Screen implements Canvas {
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         if (stage.shooting() != null) return true;
-        if (editor.press(x, y, button, width)) return true;
+        if (editor.press(x, y, button, width, height)) return true;
         if (button == 0 && stage.monitor.over(x, y)) {
-            studio.view(studio.settings.monitor - 1);
+            stage.monitor.press(x, y);
             return true;
         }
         if (button != 0) {
@@ -440,6 +444,7 @@ final class StudioScreen extends Screen implements Canvas {
                 studio.view(camera);
                 return true;
             }
+            if (studio.scene.shots.get(camera).locked) return true;
             drag = Drag.CAMERA;
             hold = null;
             return true;
@@ -603,7 +608,13 @@ final class StudioScreen extends Screen implements Canvas {
 
     @Override
     public boolean mouseScrolled(double x, double y, double dx, double dy) {
-        if (stage.shooting() != null || editor.scroll(x, dy, width)) return true;
+        if (stage.shooting() != null || editor.scroll(x, y, dy, width, height)) return true;
+        if (hasControlDown()) {
+            // Zoomer change l'angle de vue, sans avancer.
+            PhotoScene.Shot c = studio.scene.camera;
+            c.fov = (float) Math.clamp(c.fov - dy * (hasShiftDown() ? .5 : 2), 5, 110);
+            return true;
+        }
         move(forward().scale(dy * (hasShiftDown() ? .1 : .5)));
         return true;
     }
@@ -649,7 +660,7 @@ final class StudioScreen extends Screen implements Canvas {
             editor.paste(minecraft.keyboardHandler.getClipboard());
             return true;
         }
-        if (editor.key(key == GLFW.GLFW_KEY_BACKSPACE, key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_ESCAPE)) return true;
+        if (editor.key(key == GLFW.GLFW_KEY_BACKSPACE, key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER, key == GLFW.GLFW_KEY_ESCAPE)) return true;
         if (hasControlDown()) {
             // GLFW donne la place de la touche sur un clavier américain : Z et W sont échangés sur un clavier français.
             String letter = GLFW.glfwGetKeyName(key, scan);
@@ -682,8 +693,16 @@ final class StudioScreen extends Screen implements Canvas {
 
     // Dessin
 
-    void icon(ItemStack stack, int x, int y) {
-        g.renderItem(stack, x, y);
+    void icon(ItemStack stack, int x, int y, int size) {
+        g.pose().pushPose();
+        g.pose().translate(x, y, 0);
+        g.pose().scale(size / 16f, size / 16f, 1);
+        g.renderItem(stack, 0, 0);
+        g.pose().popPose();
+    }
+
+    void face(PlayerSkin skin, int x, int y, int size) {
+        PlayerFaceRenderer.draw(g, skin, x, y, size);
     }
 
     void picture(ResourceLocation id, int x, int y, int w, int h, float strength) {
@@ -706,6 +725,28 @@ final class StudioScreen extends Screen implements Canvas {
     @Override
     public void fill(int x0, int y0, int x1, int y1, int argb) {
         g.fill(x0, y0, x1, y1, argb);
+    }
+
+    @Override
+    public void clip(int x0, int y0, int x1, int y1) {
+        g.enableScissor(x0, y0, x1, y1);
+    }
+
+    @Override
+    public void unclip() {
+        g.disableScissor();
+    }
+
+    @Override
+    public void raise() {
+        // Les petites images d'objets sont dessinées loin devant le reste.
+        g.pose().pushPose();
+        g.pose().translate(0, 0, RAISED);
+    }
+
+    @Override
+    public void lower() {
+        g.pose().popPose();
     }
 
     @Override
