@@ -66,14 +66,20 @@ class ReelTest {
         Film.replay(profile, "a.zip", "{\"uuid\":\"" + ID + "\",\"name\":\"Le grand jour\",\"total_ticks\":5000}");
         Film.journal(profile, ID, Film.mark("SHINY", "Shiny Pikachu", 300, -1, -1), Film.mark("CAPTURE", "Capture Pikachu", 600, -1, -1), Film.mark("KO", "K.O. Ronflex", 1500, -1, -1), Film.mark("BATTLE", "Combat contre Ronflex", 1600, 1000, 1600),
                 Film.mark("SHINY", "Shiny Mew", 4990, -1, -1),
-                // Le shiny apparaît trop près, puis recule ; il disparaît dans la Ball après 560.
-                glance(300, 1), glance(320, 2), glance(340, 6), glance(560, 5), glance(580, 0),
+                Film.mark("CAPTURE", "Capture Mew", 3000, -1, -1), Film.mark("MISS", "Ball ratée : Mew", 3500, -1, -1), Film.mark("MISS", "Ball ratée", 3600, -1, -1),
+                // Le shiny apparaît trop près, puis recule. Le joueur regarde encore l'endroit de la capture alors qu'il n'est déjà plus visible.
+                glance(300, 1), glance(320, 2), glance(340, 6), glance(420, 5), glance(560, 5), glance(580, 0),
                 round(1000, true, false), round(1020, true, true), round(1040, true, true), round(1060, true, true), round(1080, true, true), round(1480, true, true), round(1495, true, true), round(1520, true, false));
         Reel r = only();
         assertEquals("Le grand jour", r.title());
         assertEquals(340, named(r, "Shiny Pikachu").shot());
         assertEquals(6, named(r, "Shiny Pikachu").star().z());
-        assertEquals(560, named(r, "Capture Pikachu").shot());
+        // Avant que la Ball l'avale, tombe et remue.
+        assertEquals(420, named(r, "Capture Pikachu").shot());
+        assertEquals(5, named(r, "Capture Pikachu").star().z());
+        assertEquals(2820, named(r, "Capture Mew").shot());
+        assertEquals(3510, named(r, "Ball ratée : Mew").shot());
+        assertEquals(3580, named(r, "Ball ratée").shot());
         // Le combat deux secondes après l'entrée des deux camps, le K.O. juste avant la chute.
         assertEquals(1060, named(r, "Combat contre Ronflex").shot());
         assertEquals(1480, named(r, "K.O. Ronflex").shot());

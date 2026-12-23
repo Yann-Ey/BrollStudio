@@ -12,12 +12,16 @@ import java.util.zip.ZipOutputStream;
 public final class Film {
     private Film() {}
 
-    /** Un replay sans image : le studio n'en lit que la fiche. */
-    public static Path replay(Path profile, String file, String meta) throws IOException {
+    /** Un replay sans image : le studio n'en lit que la fiche et, si on lui en donne, les déplacements. */
+    public static Path replay(Path profile, String file, String meta, byte[]... parts) throws IOException {
         Path to = Files.createDirectories(profile.resolve("flashback/replays")).resolve(file);
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(to))) {
             zip.putNextEntry(new ZipEntry("metadata.json"));
             zip.write(meta.getBytes(StandardCharsets.UTF_8));
+            for (int i = 0; i < parts.length; i++) {
+                zip.putNextEntry(new ZipEntry("c" + i + ".flashback"));
+                zip.write(parts[i]);
+            }
         }
         return to;
     }

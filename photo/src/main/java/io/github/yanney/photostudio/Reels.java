@@ -41,6 +41,14 @@ public final class Reels {
         this.game = studio.game;
     }
 
+    /**
+     * Vrai si c'est le menu d'un autre mod. Un replay rejoue les messages qui en ont ouvert un pendant la partie, comme le choix du starter
+     * ou un combat : il passerait devant le studio. Les écrans du jeu et ceux de Flashback servent à ouvrir et à fermer le replay.
+     */
+    public static boolean intrudes(String screen) {
+        return !screen.startsWith("net.minecraft.") && !screen.startsWith("com.moulberry.flashback.");
+    }
+
     /** Les dossiers sont relus à côté : le jeu ne s'arrête pas. */
     public List<Reel> all() {
         long now = System.currentTimeMillis();

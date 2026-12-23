@@ -61,6 +61,8 @@ final class Cast {
     private record Look(String role, String guise) {}
 
     private static final class Puppet {
+        /** Celui qu'il joue. Dans une autre scène, le même numéro est quelqu'un d'autre. */
+        Figure figure;
         /** Ce qu'il est, et ce qu'on lui demande d'être. */
         Look look, wanted;
         long since;
@@ -120,8 +122,10 @@ final class Cast {
             Look look = new Look(f.role, f.guise);
             if (!look.equals(p.wanted)) {
                 p.wanted = look;
-                p.since = p.look == null ? 0 : System.currentTimeMillis();
+                // Seul un nom qu'on est en train d'écrire se fait attendre.
+                p.since = p.look == null || p.figure != f ? 0 : System.currentTimeMillis();
             }
+            p.figure = f;
             if (!p.wanted.equals(p.look) && (stage.shooting() != null || System.currentTimeMillis() - p.since > PATIENCE)) {
                 p.look = p.wanted;
                 Entity made = create(f);

@@ -300,4 +300,12 @@ class ReelsTest {
         assertEquals(yaw, studio.scene.camera.yaw);
         assertEquals(1, studio.scene.take.angle);
     }
+
+    @Test
+    void menusReplayedByOtherModsStayAway() {
+        assertTrue(Reels.intrudes("com.cobblemon.mod.common.client.gui.startselection.StarterSelectionScreen"));
+        // Dans le jeu installé, les classes de Minecraft gardent leur paquet mais pas leur nom.
+        assertFalse(Reels.intrudes("net.minecraft.class_434"));
+        assertFalse(Reels.intrudes("com.moulberry.flashback.screen.SaveReplayScreen"));
+    }
 }

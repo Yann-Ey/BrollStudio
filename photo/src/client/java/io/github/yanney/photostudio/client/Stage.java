@@ -857,6 +857,7 @@ final class Stage implements Game {
 
     @Override
     public List<Figure> around() {
+        Moment.settle(Projector.places());
         return Moment.around(this);
     }
 
@@ -941,6 +942,11 @@ final class Stage implements Game {
 
     Trip trip() {
         return trip;
+    }
+
+    /** Vrai pendant un voyage, et tant que le studio est ouvert dans une partie filmée. */
+    boolean filmed() {
+        return trip != null || open && !replay().isEmpty();
     }
 
     /** Le voyage est fini, ou abandonné. */

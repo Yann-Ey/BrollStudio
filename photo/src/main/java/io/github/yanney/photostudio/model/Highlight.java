@@ -46,6 +46,11 @@ public record Highlight(Kind kind, String name, int tick, int shot, Vec star, Li
     }
 
     private static final int SECOND = 20;
+    /**
+     * De la Ball qui touche le Pokémon à la capture : entre 6,5 et 9,5 secondes, selon sa chute et ses secousses. Il y rétrécit presque tout
+     * de suite. Neuf secondes avant, il est encore entier, et la Ball vole, le touche ou va partir.
+     */
+    private static final int CATCH = 9 * SECOND;
 
     /** Ce que le joueur avait sous les yeux à cet instant. @param other ce qu'il regardait, ou {@code null} */
     record Glance(int tick, Vec eye, Vec other) {
@@ -61,12 +66,12 @@ public record Highlight(Kind kind, String name, int tick, int shot, Vec star, Li
     static Highlight of(Kind kind, String name, int tick, int from, int to, List<Glance> glances, List<Round> rounds, int last) {
         int shot = switch (kind) {
             case SHINY, LEGENDARY -> glances.stream().filter(g -> g.tick >= tick && g.tick <= tick + 5 * SECOND && g.apart() >= 3 && g.apart() <= 14).mapToInt(Glance::tick).findFirst().orElse(tick + SECOND / 2);
-            // Attrapé, le Pokémon n'est plus là : le dernier moment où on le voyait.
-            case CAPTURE -> glances.stream().filter(g -> g.other != null && g.tick >= tick - 10 * SECOND && g.tick < tick).mapToInt(Glance::tick).max().orElse(tick - 3 * SECOND);
+            case CAPTURE -> tick - CATCH;
             case BATTLE -> fight(from < 0 ? 0 : from, to < 0 ? tick : to, rounds, tick - 3 * SECOND);
             case KO -> rounds.stream().filter(r -> r.both && r.tick < tick - SECOND / 2 && r.tick >= tick - 30 * SECOND).mapToInt(Round::tick).max().orElse(tick - SECOND);
             case DEATH -> tick - SECOND / 2;
-            case MISS -> tick - SECOND;
+            // Avec le nom d'un Pokémon, il vient de sortir de sa Ball. Sans, elle n'a rien touché, et elle vole encore.
+            case MISS -> name.contains(" : ") ? tick + SECOND / 2 : tick - SECOND;
             case KEEP -> from < 0 ? tick : (from + to) / 2;
             // Le temps que le nouvel endroit se charge.
             case DIMENSION -> tick + 2 * SECOND;
