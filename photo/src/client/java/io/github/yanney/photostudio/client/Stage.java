@@ -439,7 +439,7 @@ final class Stage implements Game {
                 List<Species> species = new ArrayList<>(PokemonSpecies.getSpecies());
                 species.sort(java.util.Comparator.comparingInt(Species::getNationalPokedexNumber));
                 // Le modèle manque pour une partie du Pokédex : ne proposer que ceux qui existent.
-                for (Species s : species) if (s.getImplemented()) all.add(s.getResourceIdentifier().getPath());
+                for (Species s : species) if (s.getImplemented()) all.add(Lineage.name(s.getResourceIdentifier()));
             }
             case Figure.MOB, Figure.ENTITY -> {
                 boolean living = kind.equals(Figure.MOB);
@@ -482,7 +482,7 @@ final class Stage implements Game {
         ResourceLocation id = ResourceLocation.tryParse(what);
         if (id == null) return what;
         if (role.startsWith(Figure.POKEMON)) {
-            Species s = PokemonSpecies.getByName(what);
+            Species s = Lineage.species(what);
             return s == null ? what : s.getTranslatedName().getString();
         }
         if (role.startsWith(Figure.MOB) || role.startsWith(Figure.ENTITY)) return BuiltInRegistries.ENTITY_TYPE.get(id).getDescription().getString();
@@ -546,7 +546,7 @@ final class Stage implements Game {
     private ItemStack stack(String role) {
         String what = role.substring(role.indexOf(':') + 1);
         if (role.startsWith(Figure.POKEMON)) {
-            Species s = PokemonSpecies.getByName(what.split(" ")[0]);
+            Species s = Lineage.species(what);
             return s == null ? ItemStack.EMPTY : PokemonItem.from(s, Lineage.aspects(what), 1, null);
         }
         if (what.startsWith(Figure.TRINKETS)) return props.item(what);
@@ -690,7 +690,7 @@ final class Stage implements Game {
         if (id == null) return "";
         StringBuilder words = new StringBuilder();
         if (role.startsWith(Figure.POKEMON)) {
-            Species s = PokemonSpecies.getByName(id.getPath());
+            Species s = Lineage.species(id.toString().replaceFirst("^minecraft:", ""));
             if (s == null) return "";
             s.getTypes().forEach(t -> words.append(t.getDisplayName().getString()).append(' '));
             for (String label : s.getLabels()) words.append(I18n.exists("photostudio.tag." + label) ? I18n.get("photostudio.tag." + label) : label).append(' ');

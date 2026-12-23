@@ -10,6 +10,7 @@ import com.cobblemon.mod.common.pokemon.Gender;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.cobblemon.mod.common.pokemon.Species;
 import io.github.yanney.photostudio.Game;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -124,13 +125,21 @@ final class Lineage {
         return new ArrayList<>(List.of(subject.trim().split(" +")));
     }
 
-    private static Species species(List<String> words) {
-        return PokemonSpecies.getByName(words.getFirst().toLowerCase(Locale.ROOT).replaceFirst("^cobblemon:", ""));
+    /** L'espèce de « pikachu shiny » ou de « autremod:nom » ; null quand le jeu ne la connaît pas, même si le nom est impossible. */
+    static Species species(String subject) {
+        String name = words(subject).getFirst().toLowerCase(Locale.ROOT);
+        ResourceLocation id = ResourceLocation.tryParse(name.contains(":") ? name : "cobblemon:" + name);
+        return id == null ? null : PokemonSpecies.getByIdentifier(id);
+    }
+
+    /** Le nom court des espèces de Cobblemon, le nom complet de celles qu'un autre mod ajoute. */
+    static String name(ResourceLocation id) {
+        return id.getNamespace().equals("cobblemon") ? id.getPath() : id.toString();
     }
 
     static List<Game.Trait> traits(String subject) {
         List<String> words = words(subject);
-        Species s = species(words);
+        Species s = species(subject);
         List<Game.Trait> all = new ArrayList<>();
         if (s == null) return all;
         choices(s).forEach((name, values) -> {
@@ -148,7 +157,7 @@ final class Lineage {
 
     static String with(String subject, String name, String value) {
         List<String> words = words(subject);
-        Species s = species(words);
+        Species s = species(subject);
         var values = s == null ? null : choices(s).get(name);
         if (values == null) return subject;
         values.values().forEach(words::removeAll);

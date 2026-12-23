@@ -97,7 +97,7 @@ final class Gear {
     /** « Ornement d'armure sentinelle » : le début et la fin communs à tous les noms n'apprennent rien. */
     private static <T> String bare(ResourceKey<Registry<T>> registry, String id, Function<T, Component> description) {
         Registry<T> all = Minecraft.getInstance().level.registryAccess().registryOrThrow(registry);
-        T one = all.get(ResourceLocation.parse(id));
+        T one = all.get(ResourceLocation.tryParse(id));
         if (one == null) return null;
         return Names.bare(description.apply(one).getString(), all.stream().map(t -> description.apply(t).getString()).toList());
     }
