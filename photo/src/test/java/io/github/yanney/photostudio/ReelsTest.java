@@ -16,10 +16,13 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,6 +41,10 @@ class ReelsTest {
     private final List<Integer> trips = new ArrayList<>();
     private String playing = "";
     private boolean deserted;
+    /** Un autre mod empêche de dessiner les personnages hors du monde. */
+    private boolean blind;
+    /** Ceux d'après qui on a cadré. */
+    private final Set<String> framed = new HashSet<>();
 
     private final Game game = (Game) Proxy.newProxyInstance(Game.class.getClassLoader(), new Class<?>[] {Game.class}, (proxy, method, args) -> switch (method.getName()) {
         case "text" -> ((Object[]) args[1]).length == 0 ? args[0] : args[0] + " " + ((Object[]) args[1])[0];
@@ -59,10 +66,11 @@ class ReelsTest {
         case "seen" -> deserted ? List.of() : List.of(seen("player:Yann", "Yann", Scout.Part.SELF, 0), seen("mob:cow", "Vache", Scout.Part.OTHER, 2), seen("pokemon:pikachu shiny", "Pikachu", Scout.Part.OTHER, 5));
         case "sight" -> {
             @SuppressWarnings("unchecked") List<Figure> who = (List<Figure>) args[0];
+            who.forEach(f -> framed.add(f.role));
             yield new Fit.Eye() {
                 @Override
                 public float[] see(PhotoScene.Shot from) {
-                    return new float[] {.3f, .3f, .7f, .7f};
+                    return blind ? null : new float[] {.3f, .3f, .7f, .7f};
                 }
 
                 @Override
@@ -116,6 +124,30 @@ class ReelsTest {
 
     private List<String> shown() {
         return studio.scene.figures.stream().filter(f -> !f.hidden).map(f -> f.role).toList();
+    }
+
+    @Test
+    void theCameraStepsBackEvenWhenNothingCanBeMeasured() {
+        blind = true;
+        studio.reels.visit(reel, shiny);
+        PhotoScene.Shot from = studio.scene.camera;
+        Figure star = studio.figure();
+        // Sans cela, elle resterait dans la tête de celui qui filmait.
+        assertTrue(from.position().sub(new Vec(star.x, 65, star.z)).length() > 1.5);
+        int angle = studio.scene.take.angle;
+        studio.reels.turn();
+        assertNotEquals(angle, studio.scene.take.angle);
+        assertTrue(studio.reels.made(reel, shiny));
+    }
+
+    @Test
+    void aPasserByNeverChangesTheFraming() {
+        studio.reels.visit(reel, shiny);
+        studio.reels.extras(true);
+        assertTrue(shown().contains("mob:cow"));
+        framed.clear();
+        studio.reels.turn();
+        assertEquals(Set.of("pokemon:pikachu shiny", "player:Yann"), framed);
     }
 
     @Test

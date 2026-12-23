@@ -17,6 +17,12 @@ abstract class MinecraftMixin {
         if (Hooks.glowing(entity)) cir.setReturnValue(true);
     }
 
+    /** Ici, le monde d'avant est fermé pour de bon, et le suivant n'existe pas encore. */
+    @Inject(method = "doWorldLoad", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;disconnect()V", shift = At.Shift.AFTER))
+    private void photostudio$between(CallbackInfo ci) {
+        Hooks.worldOpening();
+    }
+
     /** Dans un replay, Flashback remet l'écran ouvert à chaque message d'un mod : pour le studio, ce serait se fermer. */
     @Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
     private void photostudio$stays(Screen next, CallbackInfo ci) {

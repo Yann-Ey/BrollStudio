@@ -37,6 +37,7 @@ import java.nio.file.Path;
 /** Ce que les mixins ont le droit de demander au studio. */
 public final class Hooks {
     private static Limbs posed;
+    private static Path opening;
 
     private Hooks() {}
 
@@ -49,9 +50,15 @@ public final class Hooks {
         return e.getId() < 0 && stage() != null ? stage().cast.figure(e) : null;
     }
 
-    /** Entre deux mondes, juste avant que Flashback ouvre une partie filmée. */
+    /** Flashback commence à ouvrir cette partie filmée, ou {@code null} quand c'est fait. */
     public static void replayOpening(Path replay) {
-        Order.restore(replay);
+        opening = replay;
+    }
+
+    /** Entre deux mondes. */
+    public static void worldOpening() {
+        if (opening != null) Order.restore(opening);
+        opening = null;
     }
 
     /** Vrai si un écran du studio est ouvert : il a besoin de la souris. */

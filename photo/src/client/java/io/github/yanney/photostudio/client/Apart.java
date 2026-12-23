@@ -55,6 +55,9 @@ final class Apart {
                 Hooks.lamps();
             }
             dispatcher.setRenderShadow(false);
+            // À l'arrivée dans un monde, le jeu n'y a encore rien dessiné : il ne sait pas d'où l'on regarde, et d'autres mods le lui demandent.
+            dispatcher.prepare(mc.level, mc.gameRenderer.getMainCamera(), mc.crosshairPickEntity);
+            mc.getBlockEntityRenderDispatcher().prepare(mc.level, mc.gameRenderer.getMainCamera(), mc.hitResult);
             if (!hiding.isEmpty()) {
                 bodies(stage, hiding);
                 RenderSystem.clearColor(0, 0, 0, 0);

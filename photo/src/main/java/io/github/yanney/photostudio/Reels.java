@@ -175,8 +175,9 @@ public final class Reels {
 
     // Le point de vue
 
+    /** Ceux qu'on photographie. Un passant montré peut être à trente blocs : il se verra s'il est dans le champ. */
     private List<Figure> actors() {
-        return studio.scene.figures.stream().filter(f -> !f.hidden && f.isBody()).toList();
+        return studio.scene.figures.stream().filter(f -> !f.hidden && f.isBody() && !take().extras.contains(f.id)).toList();
     }
 
     /** L'angle suivant parmi ceux qui montrent bien les visages. */
@@ -202,10 +203,16 @@ public final class Reels {
             PhotoScene.Shot s = all.get(at);
             s.fov = new PhotoScene.Shot().fov;
             if (!settle(s)) continue;
-            studio.scene.camera = s;
-            take().angle = at;
+            look(s, at);
             return;
         }
+        // Rien de mesurable : chaque angle est déjà à une distance qui convient à leur taille.
+        look(all.get(which % all.size()), which % all.size());
+    }
+
+    private void look(PhotoScene.Shot from, int angle) {
+        studio.scene.camera = from;
+        take().angle = angle;
     }
 
     private boolean settle(PhotoScene.Shot s) {

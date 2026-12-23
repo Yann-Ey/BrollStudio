@@ -1104,8 +1104,9 @@ final class Stage implements Game {
     void bare() {
         if (snapshot == null) return;
         long waited = System.currentTimeMillis() - snapshotAsked;
-        // Quand la caméra vient d'arriver quelque part, le décor se dessine morceau par morceau.
-        if (++snapshotFrames < 4 || waited < 300 || waited < 8000 && !mc.levelRenderer.hasRenderedAllSections()) return;
+        // Quand la caméra vient d'arriver quelque part, le décor se dessine par vagues : une image sans rien à ajouter ne suffit pas.
+        snapshotFrames = mc.levelRenderer.hasRenderedAllSections() ? snapshotFrames + 1 : 0;
+        if (waited < 300 || waited < 8000 && snapshotFrames < 10) return;
         Path to = snapshot;
         snapshot = null;
         var main = mc.getMainRenderTarget();
