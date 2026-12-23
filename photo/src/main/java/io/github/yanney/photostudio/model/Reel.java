@@ -120,7 +120,7 @@ public record Reel(Path file, String id, String title, String profile, LocalDate
     }
 
     /** Ce que Flashback a noté sur la partie, vide si le fichier est illisible. */
-    private static JsonObject meta(Path file) {
+    static JsonObject meta(Path file) {
         try (ZipFile zip = new ZipFile(file.toFile())) {
             ZipEntry entry = zip.getEntry("metadata.json");
             if (entry != null) try (InputStream in = zip.getInputStream(entry)) {
@@ -226,7 +226,7 @@ public record Reel(Path file, String id, String title, String profile, LocalDate
         return new Vec(o.get("x").getAsDouble(), o.get("y").getAsDouble(), o.get("z").getAsDouble());
     }
 
-    private static JsonObject object(JsonObject from, String key) {
+    static JsonObject object(JsonObject from, String key) {
         return from.has(key) && from.get(key).isJsonObject() ? from.getAsJsonObject(key) : new JsonObject();
     }
 
@@ -234,7 +234,7 @@ public record Reel(Path file, String id, String title, String profile, LocalDate
         return from.has(key) && from.get(key).isJsonPrimitive() ? from.get(key).getAsString() : "";
     }
 
-    private static int number(JsonObject from, String key, int other) {
+    static int number(JsonObject from, String key, int other) {
         try {
             return from.has(key) ? from.get(key).getAsInt() : other;
         } catch (RuntimeException e) {

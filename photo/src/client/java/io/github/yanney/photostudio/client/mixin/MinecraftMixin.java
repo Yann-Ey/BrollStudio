@@ -23,7 +23,7 @@ abstract class MinecraftMixin {
         Hooks.worldOpening();
     }
 
-    /** Dans un replay, Flashback remet l'écran ouvert à chaque message d'un mod : pour le studio, ce serait se fermer. */
+    /** Dans un replay, les messages des mods rouvrent leurs menus, et Flashback remet après chacun l'écran d'avant : pour le studio, ce serait se fermer. */
     @Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
     private void photostudio$stays(Screen next, CallbackInfo ci) {
         if (Hooks.stays(next)) ci.cancel();

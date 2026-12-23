@@ -1,6 +1,7 @@
 package io.github.yanney.photostudio.client;
 
 import io.github.yanney.photostudio.model.Reel;
+import io.github.yanney.photostudio.model.Tape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -12,14 +13,17 @@ import net.minecraft.client.gui.screens.ReceivingLevelScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+
 /** Le voyage jusqu'à un instant d'une partie filmée : ouvrir son replay, y avancer, attendre le décor, puis ouvrir le studio. */
 final class Trip {
     enum Step { OPEN, LOAD, SEEK, SETTLE, LOST }
 
     /** Le plus long de chaque étape, en ticks. Un gros replay relit jusqu'à cinq minutes de partie pour arriver au bon instant. */
     private static final int LOADING = 90 * 20, SEEKING = 240 * 20, SETTLING = 12 * 20;
-    /** Le temps que chacun arrive à sa place : le jeu adoucit les déplacements. */
-    private static final int STILL = 15;
+    /** Une fois le replay au bon instant, l'écran reçoit encore ce qu'il en a tiré. Il faut avoir vu tant d'images, et tant de ticks, du monde figé. */
+    private static final int STILL = 5;
 
     private final Minecraft mc = Minecraft.getInstance();
     private final Stage stage;
@@ -28,8 +32,12 @@ final class Trip {
     final String name;
     private final Runnable then;
     private final WaitScreen screen;
+    /** Lue à côté pendant le voyage. */
+    private final CompletableFuture<Map<Integer, Tape.Place>> places;
+    /** Le replay a fini de rejouer. */
+    private CompletableFuture<?> done;
     private Step step = Step.OPEN;
-    private int waited, from;
+    private int waited, from, still, drawn;
     /** Le jeu a rendu la main après l'ouverture : s'il n'y a pas de monde, c'est qu'elle a échoué. */
     private boolean opened;
     /** L'interface du jeu était déjà cachée, ou {@code null} tant qu'on n'y a pas touché. */
@@ -41,6 +49,7 @@ final class Trip {
         this.tick = tick;
         this.name = name;
         this.then = then;
+        places = CompletableFuture.supplyAsync(() -> Tape.places(reel.file(), tick));
         screen = new WaitScreen(stage, this);
         mc.setScreen(screen);
     }
@@ -64,7 +73,13 @@ final class Trip {
 
     private void to(Step next) {
         step = next;
-        waited = 0;
+        waited = still = drawn = 0;
+        done = null;
+    }
+
+    /** À chaque image de l'attente. */
+    void drawn() {
+        drawn++;
     }
 
     private void lost(Throwable why) {
@@ -96,7 +111,12 @@ final class Trip {
                 }
                 case SETTLE -> {
                     if (mc.level == null || mc.player == null) lost(null);
-                    else if (waited >= STILL && (mc.levelRenderer.hasRenderedAllSections() || waited > SETTLING)) arrive();
+                    else if (done == null) done = Projector.done();
+                    else {
+                        still++;
+                        if (!done.isDone() || mc.level.tickRateManager().runsNormally()) still = drawn = 0;
+                        if (Math.min(still, drawn) >= STILL && places.isDone() && mc.levelRenderer.hasRenderedAllSections() || waited > SETTLING) arrive();
+                    }
                 }
                 case LOST -> {}
             }
@@ -147,6 +167,9 @@ final class Trip {
         stage.arrived();
         mc.setScreen(null);
         stage.enter();
-        stage.between(then);
+        stage.between(() -> {
+            Moment.settle(places.join());
+            then.run();
+        });
     }
 }

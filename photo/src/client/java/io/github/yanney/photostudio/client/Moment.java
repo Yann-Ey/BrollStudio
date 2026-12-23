@@ -5,6 +5,7 @@ import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Scout;
+import io.github.yanney.photostudio.model.Tape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.commands.arguments.item.ItemInput;
@@ -17,7 +18,9 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
@@ -27,6 +30,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -34,11 +38,36 @@ import java.util.TreeSet;
 final class Moment {
     private static final double FAR = 32, BACK = 5;
     private static final int MOST = 40;
+    /** En degrés : un joueur ne tourne pas la tête plus loin sans tourner les épaules. */
+    private static final float SHOULDERS = 50;
     private static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
     /** Ce qui change l'allure d'un mob. Le reste de ses données ne se voit pas. */
     private static final List<String> LOOKS = List.of("Color", "Variant", "variant", "Type", "Size", "VillagerData", "CollarColor", "Sheared", "powered", "HasStung", "Tame", "Sitting", "DecorItem", "MainGene", "HiddenGene", "Pumpkin", "IsCharged");
 
     private Moment() {}
+
+    /**
+     * Remet chacun là où il était en filmant. Après un saut dans un replay, l'écran en montre certains là où ils sont apparus, d'autres
+     * à mi-chemin ou tournés comme au moment d'avant.
+     */
+    static void settle(Map<Integer, Tape.Place> places) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || places.isEmpty()) return;
+        List<Entity> all = new ArrayList<>();
+        mc.level.entitiesForRendering().forEach(all::add);
+        for (Entity e : all) {
+            Tape.Place at = places.get(e.getId());
+            if (at == null || e == mc.player || !(e instanceof LivingEntity || e instanceof Projectile || e instanceof ItemEntity)) continue;
+            // Sur une monture, c'est elle qui le porte.
+            Vec3 where = e.isPassenger() ? e.position() : new Vec3(at.x(), at.y(), at.z());
+            e.moveTo(where.x, where.y, where.z, at.yaw(), at.pitch());
+            if (!(e instanceof LivingEntity l)) continue;
+            l.yHeadRot = l.yHeadRotO = at.head();
+            l.yBodyRot = l.yBodyRotO = l instanceof Player ? Mth.rotateIfNecessary(l.yBodyRot, at.yaw(), SHOULDERS) : at.body();
+            l.walkAnimation.setSpeed(at.stride());
+        }
+        for (Entity e : all) if (e.getVehicle() != null) e.getVehicle().positionRider(e);
+    }
 
     /** Les êtres vivants qu'on voit autour de cet endroit, le plus proche d'abord. */
     private static List<LivingEntity> near(Stage stage, Vec3 eye) {

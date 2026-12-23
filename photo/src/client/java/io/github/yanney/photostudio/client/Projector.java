@@ -1,9 +1,13 @@
 package io.github.yanney.photostudio.client;
 
+import io.github.yanney.photostudio.model.Tape;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.server.MinecraftServer;
 
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /** Conduit Flashback, par la réflexion : le studio marche aussi sans lui. */
 final class Projector {
@@ -78,6 +82,21 @@ final class Projector {
             return server == null ? -1 : (int) call(server, "getLocalPlayerId");
         } catch (ReflectiveOperationException e) {
             return -1;
+        }
+    }
+
+    /** Se termine quand le replay a fini le travail en cours : tout ce qu'il en a tiré est alors en route vers l'écran. */
+    static CompletableFuture<?> done() throws ReflectiveOperationException {
+        return server() instanceof MinecraftServer replay ? replay.submit(() -> {}) : CompletableFuture.completedFuture(null);
+    }
+
+    /** La place de chacun à cet instant, telle que Flashback l'a notée en filmant. Vide hors d'un replay. */
+    static Map<Integer, Tape.Place> places() {
+        Path film = id().isEmpty() ? null : Hooks.film();
+        try {
+            return film == null ? Map.of() : Tape.places(film, at());
+        } catch (ReflectiveOperationException e) {
+            return Map.of();
         }
     }
 }

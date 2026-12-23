@@ -32,6 +32,7 @@ final class WaitScreen extends BoardScreen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
         g = graphics;
+        trip.drawn();
         int accent = 0xFF000000 | stage.studio.settings.accent, x = width / 2, y = height / 2;
         fill(0, 0, width, height, BACK);
         Fair.centered(this, Fair.fit(this, trip.name, width - 40), x, y - 30, accent);

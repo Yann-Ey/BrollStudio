@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import io.github.yanney.photostudio.Reels;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.PhotoScene;
@@ -37,7 +38,8 @@ import java.nio.file.Path;
 /** Ce que les mixins ont le droit de demander au studio. */
 public final class Hooks {
     private static Limbs posed;
-    private static Path opening;
+    /** Le replay en train de s'ouvrir, et le dernier qui s'est ouvert. */
+    private static Path opening, film;
 
     private Hooks() {}
 
@@ -53,6 +55,11 @@ public final class Hooks {
     /** Flashback commence à ouvrir cette partie filmée, ou {@code null} quand c'est fait. */
     public static void replayOpening(Path replay) {
         opening = replay;
+        if (replay != null) film = replay;
+    }
+
+    static Path film() {
+        return film;
     }
 
     /** Entre deux mondes. */
@@ -66,11 +73,13 @@ public final class Hooks {
         return Minecraft.getInstance().screen instanceof BoardScreen;
     }
 
-    /** Vrai si l'écran du studio doit rester comme il est : on lui demande de se remplacer lui-même, ou on le fait hors du jeu. */
+    /** Vrai si cet écran ne doit pas s'ouvrir : il remplacerait celui du studio par lui-même, hors du jeu, ou par le menu d'un autre mod que le replay rejoue. */
     public static boolean stays(Screen next) {
         Minecraft mc = Minecraft.getInstance();
         // Tout au début, le jeu ouvre un écran avant d'exister pour les autres.
-        return mc != null && mc.screen instanceof BoardScreen && (next == mc.screen || !mc.isSameThread());
+        if (mc == null) return false;
+        if (mc.screen instanceof BoardScreen && (next == mc.screen || !mc.isSameThread())) return true;
+        return next != null && stage() != null && stage().filmed() && !(next instanceof BoardScreen) && !Trip.loading(next) && Reels.intrudes(next.getClass().getName());
     }
 
     /** Au tout début de chaque image. */
