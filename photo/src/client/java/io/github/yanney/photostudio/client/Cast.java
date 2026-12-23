@@ -2,7 +2,6 @@ package io.github.yanney.photostudio.client;
 
 import com.cobblemon.mod.common.CobblemonEntities;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
-import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.entity.PoseType;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
@@ -164,7 +163,7 @@ final class Cast {
 
     private Entity pokemon(String properties) {
         PokemonProperties wanted = PokemonProperties.Companion.parse(properties);
-        Species species = wanted.getSpecies() == null ? null : PokemonSpecies.getByIdentifier(species(wanted.getSpecies()));
+        Species species = wanted.getSpecies() == null ? null : Lineage.species(wanted.getSpecies());
         if (species == null) return null;
         Lineage.settle(wanted, species);
         var pokemon = wanted.create();
@@ -178,10 +177,6 @@ final class Cast {
         // À son apparition, Cobblemon tourne un Pokémon dans une direction au hasard pendant une seconde.
         entity.setTicksLived(20);
         return entity;
-    }
-
-    private static ResourceLocation species(String name) {
-        return name.contains(":") ? ResourceLocation.parse(name) : ResourceLocation.fromNamespaceAndPath("cobblemon", name);
     }
 
     /** Accessoires, bateaux, flèches… : pas de tête ni de membres. */

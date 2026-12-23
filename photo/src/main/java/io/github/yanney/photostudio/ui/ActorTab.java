@@ -199,7 +199,7 @@ final class ActorTab {
     private String stance(String id) {
         String pose = Stance.pose(id);
         if (pose != null) return studio.game.poseName(pose);
-        return e.t("stance." + (id.isEmpty() ? "none" : id.toLowerCase(Locale.ROOT)));
+        return e.named("stance", id.toLowerCase(Locale.ROOT));
     }
 
     // Équipement

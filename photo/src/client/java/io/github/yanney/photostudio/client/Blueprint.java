@@ -1,6 +1,7 @@
 package io.github.yanney.photostudio.client;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.yanney.photostudio.film.Inside;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
@@ -51,8 +52,8 @@ final class Blueprint {
             if (file == null) throw new IOException("Construction inconnue : " + name);
             tag = read(file);
         } else {
-            Path root = folder.resolve(FOLDER).normalize(), file = root.resolve(name).normalize();
-            if (!file.startsWith(root)) throw new IOException("Hors du dossier : " + name);
+            Path file = Inside.of(folder.resolve(FOLDER), name);
+            if (file == null) throw new IOException("Hors du dossier : " + name);
             tag = read(file);
         }
         Blueprint b = new Blueprint();

@@ -101,7 +101,7 @@ final class Moment {
         if (e instanceof Player p) return Figure.PLAYER + p.getGameProfile().getName();
         if (e instanceof PokemonEntity p) {
             ResourceLocation id = ResourceLocation.parse(p.getEntityData().get(PokemonEntity.getSPECIES()));
-            StringBuilder role = new StringBuilder(Figure.POKEMON).append(id.getNamespace().equals("cobblemon") ? id.getPath() : id.toString());
+            StringBuilder role = new StringBuilder(Figure.POKEMON).append(Lineage.name(id));
             Set<String> aspects = new TreeSet<>(p.getEntityData().get(PokemonEntity.getASPECTS()));
             if (aspects.remove("shiny")) role.append(" shiny");
             for (String a : aspects) role.append(" aspect=").append(a);

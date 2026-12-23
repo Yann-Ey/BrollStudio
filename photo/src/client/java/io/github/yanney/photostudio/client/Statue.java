@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.client;
 import com.google.gson.JsonParseException;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.yanney.photostudio.film.Inside;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Limb;
 import io.github.yanney.photostudio.model.Sculpt;
@@ -38,8 +39,8 @@ final class Statue {
 
     /** @param studio le dossier du studio @param folder celui du modèle, dedans */
     static Statue load(Props props, Path studio, String folder, String name) throws IOException {
-        Path root = studio.resolve(folder).normalize(), file = root.resolve(name).normalize();
-        if (!file.startsWith(root) || !Files.isRegularFile(file)) throw new IOException("Fichier absent : " + name);
+        Path root = studio.resolve(folder), file = Inside.of(root, name);
+        if (file == null || !Files.isRegularFile(file)) throw new IOException("Fichier absent : " + name);
         Statue s;
         try {
             s = new Statue(Sculpt.read(Files.readString(file)));
@@ -56,7 +57,8 @@ final class Statue {
             // Un modèle Bedrock a son image à côté de lui, avec le même nom.
             Props.Picture beside = null;
             for (String wanted : new String[]{image.name(), base + ".png"}) {
-                if (beside == null && wanted.toLowerCase(java.util.Locale.ROOT).endsWith(".png") && Files.isRegularFile(root.resolve(wanted).normalize())) beside = props.picture(folder, wanted);
+                Path near = beside == null && wanted.toLowerCase(java.util.Locale.ROOT).endsWith(".png") ? Inside.of(root, wanted) : null;
+                if (near != null && Files.isRegularFile(near)) beside = props.picture(folder, wanted);
             }
             s.pictures.add(beside);
         }

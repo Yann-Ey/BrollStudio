@@ -92,6 +92,7 @@ final class StudioScreen extends Screen implements Board {
             lastFrame = System.nanoTime();
             return;
         }
+        stage.bare();
         boolean thumb = studio.settings.thumb && !editor.covered();
         // Avant tout dessin de l'interface : la miniature ne doit montrer que le monde.
         if (thumb) this.thumb.take(studio.settings.aspect());
@@ -714,6 +715,7 @@ final class StudioScreen extends Screen implements Board {
             editor.paste(minecraft.keyboardHandler.getClipboard());
             return true;
         }
+        if ((key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) && editor.turnPage(key == GLFW.GLFW_KEY_LEFT ? -1 : 1)) return true;
         if (editor.key(key == GLFW.GLFW_KEY_BACKSPACE, key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER, key == GLFW.GLFW_KEY_ESCAPE)) return true;
         if (hasControlDown()) {
             // GLFW donne la place de la touche sur un clavier américain : Z et W sont échangés sur un clavier français.

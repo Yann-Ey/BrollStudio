@@ -93,6 +93,16 @@ public record Shoot(String look, Kind kind, Who who, Batch batch, String file, i
         return all;
     }
 
+    /** L'image qui montre le mieux cette photo, plutôt avec un shader ; {@code null} pour un clip. */
+    public static Shoot cover(List<Shoot> plan) {
+        for (Kind kind : List.of(Kind.WHOLE, Kind.SKYLESS, Kind.GROUP, Kind.ONE, Kind.EMPTY, Kind.DEPTH, Kind.SHADOW)) {
+            Shoot found = null;
+            for (Shoot s : plan) if (s.kind == kind && (found == null || found.look.equals(PhotoSettings.PLAIN) && !s.look.equals(PhotoSettings.PLAIN))) found = s;
+            if (found != null) return found;
+        }
+        return null;
+    }
+
     private static String label(String look) {
         return look.equals(PhotoSettings.PLAIN) ? "sans-shader" : slug(look);
     }

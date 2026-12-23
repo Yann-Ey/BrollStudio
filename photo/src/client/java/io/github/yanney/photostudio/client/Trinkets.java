@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import io.github.yanney.photostudio.film.Inside;
 import io.github.yanney.photostudio.model.Cutout;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.ItemText;
@@ -84,10 +85,10 @@ final class Trinkets {
         long now = System.currentTimeMillis();
         if (now - t.looked > LOOK) {
             t.looked = now;
-            Path root = stage.studio.folder.resolve(FOLDER).normalize(), at = root.resolve(file).normalize();
+            Path at = Inside.of(stage.studio.folder.resolve(FOLDER), file);
             long changed = 0;
             try {
-                if (at.startsWith(root) && Files.isRegularFile(at)) changed = Math.max(1, Files.getLastModifiedTime(at).toMillis());
+                if (at != null && Files.isRegularFile(at)) changed = Math.max(1, Files.getLastModifiedTime(at).toMillis());
             } catch (IOException e) {
                 // Le fichier vient de disparaître : c'est comme s'il manquait.
             }
