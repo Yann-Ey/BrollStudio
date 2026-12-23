@@ -123,7 +123,8 @@ public final class OutsideShot {
         return Vec.heading(angle).scale(Math.cos(s)).add(0, Math.sin(s), 0);
     }
 
-    static List<Key> path(List<Sample> samples, Plan plan) {
+    static List<Key> path(List<Sample> known, Plan plan) {
+        List<Sample> samples = foreseen(known);
         List<Key> keys = new ArrayList<>();
         int from = 0;
         for (int i = 1; i <= samples.size(); i++) {
@@ -133,6 +134,18 @@ public final class OutsideShot {
             from = i;
         }
         return keys;
+    }
+
+    /** Le replay connaît la suite : la caméra se tourne vers un Pokémon une mesure avant qu'il apparaisse, il entre donc en plein cadre. */
+    private static List<Sample> foreseen(List<Sample> samples) {
+        List<Sample> out = new ArrayList<>(samples);
+        for (int i = 1; i < samples.size(); i++) {
+            Sample s = samples.get(i - 1), next = samples.get(i);
+            if (s.other == null && next.other != null && follows(s, next)) {
+                out.set(i - 1, new Sample(s.tick, s.dimension, s.eye, s.yaw, next.other, next.size, s.free, s.blind, s.own));
+            }
+        }
+        return out;
     }
 
     /** Filme tout le passage d'une seule place : à cet angle du regard de celui qu'on suit. @return ce que coûtent les obstacles */
@@ -159,27 +172,49 @@ public final class OutsideShot {
             double t = Ease.smooth((run.get(i).tick - first) / (double) length);
             wanted[i] = normal(run.get(i), Ease.lerp(plan.fov, plan.fovEnd, t)) * Ease.lerp(plan.distance, plan.distanceEnd, t);
         }
-        // Une orbite peut partir de n'importe où et un profil a deux côtés : on garde le départ le mieux dégagé.
+        // Une orbite peut partir de n'importe où et un profil a deux côtés : on garde le départ d'où l'on voit le mieux.
         double[] starts = !Double.isNaN(lean) ? new double[] {lean} : switch (plan.move) {
             case ORBIT -> new double[] {0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330};
             case SIDE -> new double[] {90, -90};
             default -> new double[] {0};
         };
         double best = Double.MAX_VALUE;
-        int[] choice = null;
-        double[] angle = null;
+        List<Key> kept = List.of();
         for (double start : starts) {
             double[] a = angles(run, plan.move, TURN[plan.calm], start, !Double.isNaN(lean));
             int[] c = new int[n];
             double cost = choose(run, wanted, a, plan.height, c);
+            List<Key> keys = new ArrayList<>(n);
+            place(run, plan, wanted, a, c, to < all.size(), keys);
+            if (starts.length > 1) cost += missed(run, keys, plan);
             if (cost < best) {
                 best = cost;
-                choice = c;
-                angle = a;
+                kept = keys;
             }
         }
-        place(run, plan, wanted, angle, choice, to < all.size(), out);
+        out.addAll(kept);
         return best;
+    }
+
+    /** Ce que coûte de mal voir l'autre : au bord de l'image, ou dans l'alignement du joueur, où l'un cache l'autre. */
+    private static double missed(List<Sample> run, List<Key> keys, Plan plan) {
+        double sum = 0;
+        for (int i = 0; i < run.size(); i++) {
+            Sample s = run.get(i);
+            if (s.other == null) continue;
+            Key k = keys.get(i);
+            Vec at = new Vec(k.x, k.y, k.z);
+            double edge = edge(s.other.sub(at), k.yaw, k.pitch, Math.min(plan.fov, plan.fovEnd));
+            double line = Math.abs(Math.cos(Math.toRadians(at.sub(s.eye).yaw() - s.other.sub(s.eye).yaw())));
+            sum += s.together() * (3 * Math.clamp((edge - .55) / .45, 0, 1) + 1.5 * line);
+        }
+        return sum;
+    }
+
+    /** Où tombe un point dans l'image : 0 au centre, 1 au bord, davantage en dehors. */
+    private static double edge(Vec to, double yaw, double pitch, double fov) {
+        double tall = Math.tan(Math.toRadians(fov / 2)), side = Math.toRadians(Ease.wrap(to.yaw() - yaw)), up = Math.toRadians(to.pitch() - pitch);
+        return Math.abs(side) > 1.5 ? 9 : Math.max(Math.abs(Math.tan(side)) / (tall * ASPECT), Math.abs(Math.tan(up)) / tall);
     }
 
     /** Une seule place pour tout le passage : là où l'on voit le mieux l'endroit où le joueur est resté. */
@@ -214,14 +249,9 @@ public final class OutsideShot {
 
     /** La part du passage où le joueur sort de l'image d'une caméra qui ne bouge pas. */
     private static double lost(List<Sample> run, Vec eye, Vec look, double fov) {
-        double tall = Math.tan(Math.toRadians(fov / 2)) * .85, wide = tall * ASPECT;
         Vec d = look.sub(eye);
         int out = 0;
-        for (Sample s : run) {
-            Vec to = s.eye.sub(eye);
-            double side = Math.toRadians(Ease.wrap(to.yaw() - d.yaw())), up = Math.toRadians(to.pitch() - d.pitch());
-            if (Math.abs(side) > 1.5 || Math.abs(Math.tan(side)) > wide || Math.abs(Math.tan(up)) > tall) out++;
-        }
+        for (Sample s : run) if (edge(s.eye.sub(eye), d.yaw(), d.pitch(), fov) > .85) out++;
         return (double) out / run.size();
     }
 

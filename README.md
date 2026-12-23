@@ -49,7 +49,7 @@ Le même repère, avec le même nom, est posé à deux endroits :
 
 ### Plans extérieurs
 
-Pour chaque grand moment, le mod note pendant la partie la place libre autour du joueur. À l'ouverture du replay, chaque plan est déjà là : une scène Flashback par moment, avec ses points de caméra à déplacer, supprimer ou exporter. La caméra montre le joueur et ce qu'il regarde, sans traverser les murs. Un plan effacé ne revient pas.
+Pour chaque grand moment, le mod note pendant la partie la place libre autour du joueur. À l'ouverture du replay, chaque plan est déjà là : une scène Flashback par moment, avec ses points de caméra à déplacer, supprimer ou exporter. La caméra montre le joueur et ce qu'il regarde, sans traverser les murs. Elle se tourne vers un Pokémon juste avant qu'il apparaisse, pour qu'il soit en plein cadre dès la première image. Un plan effacé ne revient pas.
 
 L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi, orbite, approche, recul, épaule, visage, profil, plongée, tour de l'île, timelapse, combat. Chacun se règle (trajet, distance, hauteur, angle de vue, durée avant et après, vitesse, calme) et se copie sous un autre nom. Dans un replay, **Refaire** ajoute les plans avec les réglages actuels, sans toucher aux anciens.
 

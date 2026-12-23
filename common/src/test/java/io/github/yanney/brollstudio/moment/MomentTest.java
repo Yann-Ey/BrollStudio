@@ -197,6 +197,25 @@ class MomentTest {
         }
     }
 
+    /** Un shiny apparaît après quatre secondes : il doit être en plein cadre dès la première image où on le voit. */
+    @Test
+    void orbitFramesAPokemonAsSoonAsItAppears() {
+        for (int turn = 0; turn < 360; turn += 30) {
+            Vec spot = Vec.heading(turn).scale(4);
+            Subject shiny = new Subject(new Vec(spot.x(), 64, spot.z()), .6, .8, 0);
+            List<OutsideShot.Sample> run = new ArrayList<>();
+            for (int i = 0; i < 13; i++) run.add(OutsideShot.look(i * 20, "a", at(0, 0), i < 4 ? null : shiny, (a, b) -> 1));
+            Plan orbit = Plan.original("orbit");
+            for (OutsideShot.Key k : OutsideShot.path(run, orbit).subList(4, 13)) {
+                Vec eye = new Vec(k.x(), k.y(), k.z()), to = shiny.feet().add(0, .4, 0).sub(eye);
+                double tall = Math.tan(Math.toRadians(orbit.fov / 2.)), side = Ease.wrap(to.yaw() - k.yaw());
+                assertTrue(Math.abs(Math.tan(Math.toRadians(side))) < tall * 16 / 9 * .75, turn + " : trop sur le côté, " + k);
+                assertTrue(Math.abs(Math.tan(Math.toRadians(to.pitch() - k.pitch()))) < tall * .75, turn + " : trop haut ou trop bas, " + k);
+                assertTrue(Math.abs(Ease.wrap(to.yaw() - new Vec(0, 64, 0).sub(eye).yaw())) > 10, turn + " : caché par le joueur, " + k);
+            }
+        }
+    }
+
     @Test
     void settingsKeepPlansAfterRenameAndBadFile() {
         Settings set = new Settings().clean();
