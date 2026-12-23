@@ -47,7 +47,6 @@ import org.joml.Vector3f;
  */
 final class Outfit {
     private static final ResourceLocation WINGS = ResourceLocation.withDefaultNamespace("textures/entity/elytra.png");
-    private static final int CHEST = 4, LEGS = 3;
     private static final int LEATHER = -6265536;
 
     /** Le volume qu'une pièce d'armure couvre sur un joueur, en pixels, dans son propre repère. */
@@ -64,6 +63,8 @@ final class Outfit {
     private static final Box HEAD = new Box(-4, -8, -4, 4, 0, 4), BODY = new Box(-4, 0, -2, 4, 12, 2), RIGHT_ARM = new Box(-3, -2, -2, 1, 10, 2), LEFT_ARM = new Box(-1, -2, -2, 3, 10, 2),
             LEG = new Box(-2, 0, -2, 2, 12, 2), FOOT = new Box(-2, 7, -2, 2, 12, 2);
 
+    /** Vrai pendant le dessin d'un corps couché sur ses pattes. */
+    private boolean lying;
     private final Stage stage;
     private final Minecraft mc = Minecraft.getInstance();
     private ModelPart inner, outer, cloak;
@@ -97,13 +98,15 @@ final class Outfit {
 
     /** Juste après l'animation, dans le repère du modèle. */
     void draw(LivingEntity e, Figure f, Limbs limbs, PoseStack pose, MultiBufferSource buffers, int light) {
+        lying = Bones.lying(limbs.parts.keySet());
         for (int slot = 0; slot < Figure.GEAR; slot++) {
             ItemStack stack = stage.cast.worn(f, slot);
             if (stack.isEmpty()) continue;
             Limb l = f.limb(Bones.key(slot));
             if (l.hidden) continue;
             for (Bones.Worn worn : Bones.wear(limbs.parts.keySet(), slot, f.hooks[slot])) {
-                Limbs.Bone bone = limbs.bone(worn.key());
+                boolean wings = stack.getItem() instanceof ElytraItem && worn.piece() == Bones.Piece.BODY && f.hooks[slot].isEmpty();
+                Limbs.Bone bone = limbs.bone(wings ? Bones.back(limbs.parts.keySet()) : worn.key());
                 boolean mouth = worn.piece() == Bones.Piece.ITEM && Bones.wear(limbs.parts.keySet(), 5, "").stream().anyMatch(w -> w.key().equals(worn.key()));
                 if (bone != null) piece(e, f, slot, stack, worn.piece(), mouth, bone, l, pose, buffers, light);
             }
@@ -143,6 +146,8 @@ final class Outfit {
         if (mouth) {
             turn(pose, l);
             pose.mulPose(Axis.XP.rotationDegrees(90));
+            // Une épée est dessinée en biais : la voilà en travers.
+            pose.mulPose(Axis.ZP.rotationDegrees(-45));
             item(e, stack, ItemDisplayContext.GROUND, left, pose, buffers, light);
             return;
         }
@@ -172,10 +177,10 @@ final class Outfit {
      * @param stretch vrai pour épouser le volume, faux pour garder les proportions de la pièce
      * @param back    vrai pour la coller au dos au lieu du milieu
      */
-    private static void fit(PoseStack pose, Limbs.Bone bone, Box box, Limb l, boolean stretch, boolean back) {
+    private void fit(PoseStack pose, Limbs.Bone bone, Box box, Limb l, boolean stretch, boolean back) {
         Vector3f middle = bone.middle(), size = bone.size(), of = box.size();
         // Le corps d'un quadrupède est couché : le haut de la pièce va vers l'avant.
-        boolean flat = box == BODY && size.z > size.y * 1.3f;
+        boolean flat = box == BODY && (size.z > size.y * 1.3f || lying && size.y < size.z * 1.3f);
         if (flat) size = new Vector3f(size.x, size.z, size.y);
         Vector3f by = new Vector3f(Math.max(size.x, .5f) / of.x, Math.max(size.y, .5f) / of.y, Math.max(size.z, .5f) / of.z);
         if (!stretch) by.set((float) Math.cbrt(by.x * by.y * by.z));
@@ -246,8 +251,8 @@ final class Outfit {
     private void cape(Figure f, Limbs limbs, PoseStack pose, MultiBufferSource buffers, int light) {
         Props.Picture image = stage.props.picture(Props.CAPES, f.cape);
         Limb l = f.limb(Bones.CAPE);
-        var worn = Bones.wear(limbs.parts.keySet(), CHEST, "");
-        Limbs.Bone bone = image == null || l.hidden || worn.isEmpty() ? null : limbs.bone(worn.getFirst().key());
+        String back = Bones.back(limbs.parts.keySet());
+        Limbs.Bone bone = image == null || l.hidden || back == null ? null : limbs.bone(back);
         if (bone == null) return;
         if (cloak == null) cloak = mc.getEntityModels().bakeLayer(ModelLayers.PLAYER).getChild("cloak");
         pose.pushPose();

@@ -382,9 +382,4 @@ final class ActorTab {
         suggest(r, studio.game.suggestRole(Figure.BLOCK + text.substring(cut).trim()), s -> chosen[0] = text.substring(0, cut) + s);
         return chosen[0];
     }
-
-    // Pour le pilote d'essai
-    Crowd crowd() {
-        return crowd;
-    }
 }

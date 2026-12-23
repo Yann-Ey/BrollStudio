@@ -57,6 +57,15 @@ class BonesTest {
     }
 
     @Test
+    void capeLiesNearTheNeckOnFourLegs() {
+        assertEquals("body/torso", Bones.back(BIPED));
+        assertEquals("body", Bones.back(DOG));
+        List<String> long4 = List.of("body", "body/torso", "body/torso/upper_torso", "body/torso/upper_torso/neck", "body/torso/upper_torso/neck/head", "body/leg_front_left", "body/leg_front_right", "body/leg_back_left", "body/leg_back_right");
+        assertTrue(Bones.lying(long4));
+        assertEquals("body/torso/upper_torso", Bones.back(long4));
+    }
+
+    @Test
     void armorAndCharmAreNotArms() {
         assertEquals("body", one(List.of("body", "body/armor_left", "body/charm_right"), 4));
     }

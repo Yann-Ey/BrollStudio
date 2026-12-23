@@ -71,6 +71,20 @@ public final class Bones {
         return all;
     }
 
+    /** Vrai pour un corps couché sur au moins trois pattes : ce qui pend dans le dos se pose alors dessus. */
+    public static boolean lying(Collection<String> keys) {
+        return feet(keys).size() > 2;
+    }
+
+    /** Le morceau du corps qui porte une cape ou des ailes. Couché, c'est le plus proche du cou. */
+    public static String back(Collection<String> keys) {
+        List<Worn> chest = wear(keys, 4, "");
+        if (chest.isEmpty()) return null;
+        String head = first(keys, HEAD), body = chest.getFirst().key();
+        if (head == null || !lying(keys)) return body;
+        return keys.stream().filter(k -> head.startsWith(k + "/") && CHEST.matcher(last(k)).find()).max(Comparator.comparingInt(Bones::depth)).orElse(body);
+    }
+
     private static Piece piece(int slot, String key) {
         boolean left = side(key) < 0;
         return switch (slot) {
