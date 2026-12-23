@@ -27,6 +27,8 @@ public final class PhotoSettings {
 
     public int size;
     public boolean whole = true, empty = true, group = true, each = true, depth, skyless, shadow;
+    /** Avec un shader, mettre à part la lumière que les attaques répandent autour d'elles. */
+    public boolean glow = true;
     /** Prendre toutes les vues gardées, et pas seulement la vue actuelle. */
     public boolean views;
     /** Prendre toutes les versions de la scène, et pas seulement celle qu'on règle. */
@@ -97,6 +99,8 @@ public final class PhotoSettings {
 
     /** Les poignées à tirer, pour un personnage entier et pour un membre. */
     public Gizmo.Tool tool = Gizmo.Tool.MOVE, limbTool = Gizmo.Tool.TURN;
+    /** Une composition prend d'abord les personnages choisis, et place aussi la caméra. */
+    public boolean layoutChosen = true, layoutCamera = true;
     /** Tirer ou tourner un membre entraîne toute la queue, tout le cou ou tout le serpent. */
     public boolean chain;
     /** Suivre les axes du personnage au lieu de ceux du monde. */

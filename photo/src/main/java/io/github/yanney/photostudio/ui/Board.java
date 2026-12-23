@@ -6,6 +6,9 @@ public interface Board extends Canvas {
 
     void unclip();
 
+    /** Ce qui suit passe devant tout ce qui est déjà dessiné dans la partie découpée, même devant les petites images. */
+    void over();
+
     /** Ce qui suit passe devant tout le reste, même devant les petites images. À annuler avec {@link #lower}. */
     void raise();
 

@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.client;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.entity.PoseType;
+import com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.cobblemon.mod.common.item.PokemonItem;
 import com.cobblemon.mod.common.pokemon.Species;
@@ -14,6 +15,7 @@ import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.film.Shaders;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.Bones;
+import io.github.yanney.photostudio.model.Effects;
 import io.github.yanney.photostudio.model.Face;
 import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
@@ -240,7 +242,7 @@ final class Stage implements Game {
         if (shooting == null) land(s);
         s.tether();
         attacks.choose(s);
-        cast.sync(s);
+        cast.sync(s, false);
         attacks.play(s);
         mc.options.gamma().set(s.light < 0 ? oldLight : (double) s.light);
         sky(s.time(realTime), s.weather < 0 ? realRain * s.rain : s.weather > 0 ? s.rain : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
@@ -351,7 +353,7 @@ final class Stage implements Game {
     Boolean shown(Entity e, Figure f) {
         if (f != null) return shooting != null ? shooting.shows(f) : !f.hidden;
         if (e == mc.player) return studio.settings.hideSelf ? false : null;
-        boolean hide = e instanceof ItemEntity ? studio.settings.hideItems : e instanceof ExperienceOrb ? studio.settings.hideOrbs : studio.settings.hideMobs && e instanceof LivingEntity && !(e instanceof ArmorStand);
+        boolean hide = e instanceof ItemEntity ? studio.settings.hideItems : e instanceof ExperienceOrb ? studio.settings.hideOrbs : studio.settings.hideMobs && (e instanceof LivingEntity && !(e instanceof ArmorStand) || e instanceof EmptyPokeBallEntity);
         return hide ? false : null;
     }
 
@@ -367,6 +369,11 @@ final class Stage implements Game {
         List<Limbs.Spot> found = new ArrayList<>();
         spots.put(f.id, found);
         return found;
+    }
+
+    /** Un nouveau corps n'a pas les membres du précédent : certains n'en ont aucun. */
+    void forget(int id) {
+        spots.remove(id);
     }
 
     List<Limbs.Spot> spots(Figure f) {
@@ -489,6 +496,10 @@ final class Stage implements Game {
             }
             case Figure.IMAGE -> all.addAll(files(Props.IMAGES));
             case Figure.ATTACK -> all.addAll(attacks.arsenal.names());
+            case Effects.KIND -> {
+                return attacks.arsenal.effects().stream().map(Figure.ATTACK::concat).toList();
+            }
+            case Figure.BALL -> all.addAll(Balls.names());
             case Figure.MODEL -> all.addAll(files(Statue.FOLDER));
             default -> {}
         }
@@ -499,6 +510,7 @@ final class Stage implements Game {
     public String roleName(String role) {
         String what = role.substring(role.indexOf(':') + 1);
         if (role.startsWith(Figure.ATTACK)) return attacks.arsenal.title(what);
+        if (role.startsWith(Figure.BALL)) return stack(role).getHoverName().getString();
         if (role.startsWith(Figure.ITEM + Figure.TRINKETS)) return what.substring(Figure.TRINKETS.length()).replaceFirst("(?i)\\.(png|bbmodel|geo\\.json)$", "").replace('_', ' ');
         ResourceLocation id = ResourceLocation.tryParse(what);
         if (id == null) return what;
@@ -522,6 +534,11 @@ final class Stage implements Game {
         if (board == null) return;
         if (role.startsWith(Figure.PLAYER)) board.face(player(role).getSkin().texture(), null, false, x, y, size);
         else board.icon(icons.computeIfAbsent(role, this::stack), x, y, size);
+    }
+
+    @Override
+    public void body(String role, boolean back, int x, int y, int tall) {
+        if (board != null) board.body(player(role).getSkin(), back, x, y, tall);
     }
 
     @Override
@@ -583,6 +600,8 @@ final class Stage implements Game {
             return s == null ? ItemStack.EMPTY : PokemonItem.from(s, Lineage.aspects(what), 1, null);
         }
         if (role.startsWith(Figure.ATTACK)) return attacks.arsenal.icon(what);
+        // Chaque Ball a un objet du même nom.
+        if (role.startsWith(Figure.BALL)) return new ItemStack(BuiltInRegistries.ITEM.get(Lineage.id(what)));
         if (what.startsWith(Figure.TRINKETS)) return props.item(what);
         ResourceLocation id = ResourceLocation.tryParse(what);
         if (id == null) return ItemStack.EMPTY;
@@ -694,7 +713,7 @@ final class Stage implements Game {
     @Override
     public Attack attack(Figure f) {
         Strike s = attacks.strike(f);
-        return s == null ? null : new Attack(attacks.length(f), s.aims(), s.bursts.stream().anyMatch(Strike.Burst::onTarget) || s.moves.stream().anyMatch(Strike.Move::onTarget), !s.moves.isEmpty());
+        return s == null ? null : new Attack(attacks.length(f), s.aims(), s.bursts.stream().anyMatch(Strike.Burst::onTarget) || s.moves.stream().anyMatch(Strike.Move::onTarget), !s.moves.isEmpty(), Arsenal.effect(f.subject()));
     }
 
     @Override
@@ -926,8 +945,8 @@ final class Stage implements Game {
 
     @Override
     public Fit.Eye sight(List<Figure> who) {
-        // Ceux qu'on vient d'ajouter n'ont pas encore de corps.
-        cast.sync(studio.scene);
+        // Ceux qu'on vient d'ajouter ou de remplacer n'ont pas encore leur corps.
+        cast.sync(studio.scene, true);
         return new Sight(this, who);
     }
 

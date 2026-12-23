@@ -132,6 +132,12 @@ public final class Editor implements Rows.Host {
         return type(line.substring(0, Math.min(300, line.length())));
     }
 
+    /** Ctrl et une lettre, dans un champ. @param letter ce qui est écrit sur la touche, {@code null} si rien */
+    public boolean edit(String letter, java.util.function.Supplier<String> clipboard) {
+        if ("a".equalsIgnoreCase(letter)) return kit.whole();
+        return "v".equalsIgnoreCase(letter) && paste(clipboard.get());
+    }
+
     /** @param enter la touche Entrée, qui valide mais ne ferme rien */
     public boolean key(boolean backspace, boolean enter, boolean escape) {
         boolean editing = kit.editing();
@@ -388,10 +394,14 @@ public final class Editor implements Rows.Host {
         if (!f.isPlayer() || !role.startsWith(Figure.PLAYER)) {
             f.limbs.clear();
             f.hooks = new Figure().hooks;
-            f.stance = f.action = f.coat = f.guise = "";
+            // Une Ball reste ouverte ou fermée quand elle en devient une autre.
+            if (!f.isBall() || !role.startsWith(Figure.BALL)) f.stance = "";
+            f.action = f.coat = f.guise = "";
         }
-        f.role = role;
+        if (f.isAttack() && role.startsWith(Figure.ATTACK)) studio.become(f, role);
+        else f.role = role;
         studio.part = "";
+        studio.refill(f);
     }
 
     static String costume(String pseudo, String skin) {

@@ -744,10 +744,7 @@ final class StudioScreen extends BoardScreen {
             editor.bind(kept ? 0 : key == GLFW.GLFW_KEY_BACKSPACE ? Shortcut.NONE : key);
             return true;
         }
-        if (editor.typing() && hasControlDown() && "v".equalsIgnoreCase(GLFW.glfwGetKeyName(key, scan))) {
-            editor.paste(minecraft.keyboardHandler.getClipboard());
-            return true;
-        }
+        if (hasControlDown() && editor.edit(GLFW.glfwGetKeyName(key, scan), minecraft.keyboardHandler::getClipboard)) return true;
         if ((key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) && editor.turnPage(key == GLFW.GLFW_KEY_LEFT ? -1 : 1)) return true;
         if (editor.key(key == GLFW.GLFW_KEY_BACKSPACE, key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER, key == GLFW.GLFW_KEY_ESCAPE)) return true;
         if (hasControlDown()) {

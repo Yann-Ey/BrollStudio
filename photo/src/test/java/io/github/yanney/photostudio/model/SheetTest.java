@@ -193,6 +193,12 @@ class SheetTest {
             psd.write(file, List.of(new Psd.Layer("a", true, Psd.Blend.NORMAL, red), new Psd.Layer("b", true, Psd.Blend.LIGHTEN, blue),
                     new Psd.Folder("éteint", false, List.of(new Psd.Layer("c", true, Psd.Blend.NORMAL, veil)))));
             assertEquals(0xFFC050F0, read(file).flat[77]);
+            // Une lueur s'ajoute, jusqu'au blanc. Sans rien dessous, on la voit telle quelle.
+            psd.write(file, List.of(new Psd.Layer("a", true, Psd.Blend.NORMAL, red), new Psd.Layer("b", true, Psd.Blend.ADD, blue)));
+            assertEquals(0xFFE090FF, read(file).flat[77]);
+            assertEquals("lddg", read(file).layers.getLast().blend);
+            psd.write(file, List.of(new Psd.Layer("b", true, Psd.Blend.ADD, blue)));
+            assertEquals(0xFF2050F0, read(file).flat[77]);
             // Sans décor, le document reste transparent, et l'image à plat est sur fond blanc.
             psd.write(file, List.of(new Psd.Layer("c", true, Psd.Blend.NORMAL, psd.keep(plain(0x80000000)))));
             File clear = read(file);
@@ -228,7 +234,11 @@ class SheetTest {
     }
 
     private File shoot(PhotoSettings o, PhotoScene s) throws IOException {
-        List<Shoot> plan = Shoot.plan(o, s, List.of(PhotoSettings.PLAIN), Figure::subject);
+        return shoot(o, s, PhotoSettings.PLAIN);
+    }
+
+    private File shoot(PhotoSettings o, PhotoScene s, String look) throws IOException {
+        List<Shoot> plan = Shoot.plan(o, s, List.of(look), Figure::subject);
         assertEquals(1, plan.stream().map(Shoot::sheet).distinct().count());
         try (Sheet sheet = new Sheet(folder, plan.getFirst().sheet(), W, H)) {
             for (int i = 0; i < plan.size(); i++) sheet.add(plan.get(i), picture(i, plan.get(i).kind() != Shoot.Kind.EMPTY), null);
@@ -253,6 +263,27 @@ class SheetTest {
         o = new PhotoSettings();
         o.empty = o.group = o.each = false;
         assertEquals(List.of("image.whole"), lines(shoot(o, one)));
+    }
+
+    @Test
+    void theGlowOfAttacksLightsEverythingBelow() throws IOException {
+        PhotoSettings o = new PhotoSettings();
+        PhotoScene s = scene();
+        s.add(new Figure()).role = "attack:flamethrower";
+        File f = shoot(o, s, "a.zip");
+        assertEquals(List.of("image.empty", "eevee", "pikachu", "flamethrower", "(image.group)", "image.glow", "(image.whole)"), lines(f));
+        assertEquals("lddg", f.layers.stream().filter(l -> l.name.equals("image.glow")).findFirst().orElseThrow().blend);
+        // Une lampe de plus éclaircit, mais chacune garde sa lueur.
+        o.whole = o.group = false;
+        o.lights = EnumSet.of(Sunlight.Side.BEHIND, Sunlight.Side.FRONT);
+        assertEquals(List.of("norm", "lite", "pass", "norm", "lite", "pass", "norm", "lite", "pass", "norm", "lite", "pass", "lddg", "lddg", "pass"), shoot(o, s, "a.zip").layers.stream().filter(l -> l.section != 3).map(Read::blend).toList());
+        // Sans shader rien ne brille, et sans personnage à part il n'y a rien à compléter.
+        assertFalse(lines(shoot(o, s)).contains("image.glow"));
+        o.each = false;
+        assertFalse(lines(shoot(o, s, "a.zip")).contains("image.glow"));
+        o.each = true;
+        o.glow = false;
+        assertFalse(lines(shoot(o, s, "a.zip")).contains("image.glow"));
     }
 
     @Test

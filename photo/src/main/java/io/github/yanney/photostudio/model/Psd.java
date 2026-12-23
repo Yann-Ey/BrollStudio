@@ -21,7 +21,9 @@ public final class Psd implements AutoCloseable {
     public enum Blend {
         NORMAL("norm"),
         /** « Éclaircir » : chaque couleur garde la plus claire des deux, comme si on allumait une lampe de plus. */
-        LIGHTEN("lite");
+        LIGHTEN("lite"),
+        /** « Densité linéaire - (Ajout) » : sa lumière s'ajoute à ce qu'il y a dessous. */
+        ADD("lddg");
 
         private final String key;
 
@@ -258,6 +260,7 @@ public final class Psd implements AutoCloseable {
             for (int c = 1; c < colors.length; c++) {
                 int top = colors[c][n] & 255, low = under >> SHIFTS[c] & 255;
                 if (l.blend == Blend.LIGHTEN && low > top) top += (low - top) * b / 255;
+                if (l.blend == Blend.ADD) top += (Math.min(255, low + top) - top) * b / 255;
                 color = color << 8 | (top * a * 255 + low * b * (255 - a) + whole / 2) / whole;
             }
             flat[spot] = (whole + 127) / 255 << 24 | color;

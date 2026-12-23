@@ -16,6 +16,10 @@ public final class Figure {
     public static final String ATTACK = "attack:";
     /** Le début du nom des coups sans effet propre, un par type : {@code attack:impact_fire}. */
     public static final String IMPACT = "impact_";
+    /** Le début du nom des effets que le studio pose sur quelqu'un, sans attaque : {@code attack:effect_shiny}. */
+    public static final String EFFECT = "effect_";
+    /** Une Poké Ball, dans l'état donné par {@link #stance} : {@code ball:great_ball}. */
+    public static final String BALL = "ball:";
     /** Pour {@link #to} : l'attaque vise un point fixe. */
     public static final int SPOT = -1;
     /** Le dossier des objets du joueur, et le début de leur nom : {@code objets/epee.png}. */
@@ -25,6 +29,8 @@ public final class Figure {
     public static final int LIT = 0x1000000;
     public static final String NO_CAPE = "-";
     public static final int MOST = 400;
+    /** Une attaque ou un effet peut lancer ses particules plusieurs fois, pas plus. */
+    public static final int DENSE = 10;
 
     public int id;
     /** {@code player:Pseudo skin=fichier}, {@code pokemon:pikachu shiny}, {@code mob:creeper}, {@code block:lantern[hanging=true]}. */
@@ -65,7 +71,7 @@ public final class Figure {
     public String[] hooks = blank();
     /** Couleur posée par-dessus celles du personnage ou de l'accessoire, 0xRRGGBB. Noir : une silhouette. */
     public int tint = 0xFFFFFF;
-    /** Nombre de particules, et la place qu'elles prennent en blocs. */
+    /** Nombre de particules, et la place qu'elles prennent en blocs. Pour une attaque : combien de fois les siennes partent. */
     public int count = 1;
     public float spread = 1;
     /** Une image ou une particule qui reste face à la caméra. */
@@ -100,6 +106,11 @@ public final class Figure {
     public boolean acted = true;
     /** L'attaque montre aussi ce qui se passe sur sa cible. */
     public boolean impact = true;
+    /**
+     * La place qu'il garde quand un autre prend son rôle : sa hauteur et sa largeur en blocs, et la taille {@link #scale} qui les lui
+     * donne. {@code null} : celui qui le remplace vient avec sa propre taille.
+     */
+    public float[] room;
     /** L'expression dessinée sur le visage d'un joueur, ou {@code null} pour celui de son skin. */
     public Face face;
 
@@ -121,7 +132,7 @@ public final class Figure {
 
     /** Vrai pour ce qui est dessiné par le studio et n'est pas une créature du jeu. */
     public boolean isProp() {
-        return !isPlayer() && !isPokemon() && !isMob() && !role.startsWith(ENTITY);
+        return !isPlayer() && !isPokemon() && !isMob() && !isBall() && !role.startsWith(ENTITY);
     }
 
     /** Vrai pour ce qui a une tête, une main et un équipement. */
@@ -140,6 +151,15 @@ public final class Figure {
     /** Vrai pour une attaque qui ne montre que le coup reçu : elle se règle sur celui qui le prend. */
     public boolean isImpact() {
         return role.startsWith(ATTACK + IMPACT);
+    }
+
+    /** Combien de fois une attaque lance ses particules. */
+    public int density() {
+        return Math.clamp(count, 1, DENSE);
+    }
+
+    public boolean isBall() {
+        return role.startsWith(BALL);
     }
 
     /** Vrai pour ce qui applique déjà sa couleur en se dessinant. */

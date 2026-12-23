@@ -199,13 +199,43 @@ public final class Pixels {
         return out;
     }
 
+    /**
+     * La lumière qu'une image a en plus d'une autre, sur fond transparent : ajoutée à la seconde, on retrouve la première.
+     * @param lit l'image avec cette lumière @param dull la même sans elle
+     */
+    public static int[] glow(int[] lit, int[] dull) {
+        int[] out = new int[lit.length];
+        for (int i = 0; i < out.length; i++) {
+            int most = 0;
+            float a = 0;
+            for (int c = 16; c >= 0; c -= 8) {
+                int to = lit[i] >> c & 255, from = dull[i] >> c & 255;
+                if (to <= from) continue;
+                most = Math.max(most, to - from);
+                // Juste assez opaque pour que l'ajout ne dépasse pas le blanc : au-delà, une partie serait perdue.
+                a = Math.max(a, (float) (to - from) / (255 - from));
+            }
+            int alpha = Math.round(a * Math.clamp((most - GRAIN) / (float) GRAIN, 0, 1) * 255);
+            if (alpha == 0) continue;
+            int color = 0;
+            for (int c = 16; c >= 0; c -= 8) color |= Math.clamp(Math.round(((lit[i] >> c & 255) - (dull[i] >> c & 255)) / a), 0, 255) << c;
+            out[i] = alpha << 24 | color;
+        }
+        return out;
+    }
+
     /** Retire les points isolés : un pixel reste si la majorité de ceux qui l'entourent sont visibles aussi. */
     public static int[] tidy(int[] argb, int w, int h) {
+        return tidy(argb, argb, w, h);
+    }
+
+    /** @param beside une image posée contre celle-ci : ses pixels visibles comptent aussi, sinon le bord commun serait rogné */
+    public static int[] tidy(int[] argb, int[] beside, int w, int h) {
         // Combien de pixels visibles entre le coin de l'image et chaque pixel : n'importe quel carré se compte en trois opérations.
         int row = w + 1;
         int[] seen = new int[row * (h + 1)], out = argb.clone();
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            seen[(y + 1) * row + x + 1] = (argb[y * w + x] >>> 24 == 0 ? 0 : 1) + seen[y * row + x + 1] + seen[(y + 1) * row + x] - seen[y * row + x];
+            seen[(y + 1) * row + x + 1] = ((argb[y * w + x] | beside[y * w + x]) >>> 24 == 0 ? 0 : 1) + seen[y * row + x + 1] + seen[(y + 1) * row + x] - seen[y * row + x];
         }
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             int left = Math.max(0, x - 2), right = Math.min(w, x + 3), top = Math.max(0, y - 2) * row, bottom = Math.min(h, y + 3) * row;

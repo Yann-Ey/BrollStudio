@@ -1,7 +1,9 @@
 package io.github.yanney.photostudio.client;
 
 import com.cobblemon.mod.common.entity.PoseType;
+import com.cobblemon.mod.common.entity.pokeball.EmptyPokeBallEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import io.github.yanney.photostudio.model.BallState;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Scout;
@@ -17,6 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -79,12 +82,22 @@ final class Moment {
         return near.subList(0, Math.min(MOST, near.size()));
     }
 
+    /** Les Poké Balls lancées autour de cet endroit. */
+    private static List<Figure> balls(Stage stage, Vec3 eye) {
+        List<Figure> all = new ArrayList<>();
+        for (Entity e : Minecraft.getInstance().level.entitiesForRendering()) {
+            if (e instanceof EmptyPokeBallEntity ball && stage.cast.figure(e) == null && e.distanceToSqr(eye) < FAR * FAR && all.size() < MOST) all.add(figure(ball));
+        }
+        return all;
+    }
+
     /** Ceux qu'on voit autour du joueur, et ce qu'ils font là. */
     static List<Scout.Seen> seen(Stage stage) {
         Minecraft mc = Minecraft.getInstance();
         int recorder = Projector.recorder();
         List<Scout.Seen> all = new ArrayList<>();
         for (LivingEntity e : near(stage, mc.player.getEyePosition())) all.add(new Scout.Seen(figure(e, mc.level), name(e), part(e, recorder)));
+        for (Figure f : balls(stage, mc.player.getEyePosition())) all.add(new Scout.Seen(f, stage.roleName(f.role), Scout.Part.BALL));
         return all;
     }
 
@@ -110,6 +123,7 @@ final class Moment {
         List<LivingEntity> near = near(stage, eye);
         List<Figure> all = new ArrayList<>();
         for (LivingEntity e : near) all.add(figure(e, level));
+        all.addAll(balls(stage, eye));
         // En jeu comme au début d'un replay, la caméra est dans la tête du joueur : elle recule pour le montrer.
         if (near.stream().anyMatch(e -> e.getBoundingBox().inflate(0.4).contains(eye))) stepBack(c, eye, mc);
         return all;
@@ -134,6 +148,11 @@ final class Moment {
         f.yaw = Mth.wrapDegrees(e.yBodyRot);
         f.headYaw = Math.clamp(Mth.wrapDegrees(e.yHeadRot - e.yBodyRot), -90, 90);
         f.headPitch = e.getXRot();
+        if (e instanceof EnderDragon) {
+            // Il vole tourné à l'opposé des autres.
+            f.yaw = Mth.wrapDegrees(e.getYRot() + 180);
+            f.headYaw = 0;
+        }
         f.scale = e.getScale() > 0 ? e.getScale() : 1;
         f.moment = e.tickCount % 200 / 20f;
         f.stride = Math.min(1, e.walkAnimation.speed());
@@ -155,6 +174,28 @@ final class Moment {
         for (int i = 0; i < SLOTS.length; i++) f.gear[i] = item(e.getItemBySlot(SLOTS[i]), level);
         // Ceux du jeu se décrivent en clair dans leur nom, comme dans /summon.
         if (f.isMob() && !EntityType.getKey(e.getType()).getNamespace().equals("minecraft")) f.guise = Guise.of(e);
+        return f;
+    }
+
+    /** La même Ball, au même endroit. Ses animations durent peu : on montre leur instant le plus parlant. */
+    private static Figure figure(EmptyPokeBallEntity e) {
+        BallState now = switch (e.getCaptureState()) {
+            case NOT -> BallState.FLYING;
+            case HIT -> BallState.OPEN;
+            case SHAKE -> BallState.ROCKING;
+            case CRITICAL -> BallState.TREMBLING;
+            case BROKEN_FREE -> BallState.BREAKING;
+            case FALL, CAPTURED -> BallState.SHUT;
+        };
+        Figure f = new Figure();
+        f.role = Figure.BALL + Lineage.name(e.getPokeBall().getName());
+        f.x = e.getX();
+        f.y = e.getY();
+        f.z = e.getZ();
+        // Ce qu'on lance se tourne à l'envers de ce qui marche.
+        f.yaw = Mth.wrapDegrees(-e.getYRot());
+        f.stance = now.id;
+        f.moment = now.best;
         return f;
     }
 

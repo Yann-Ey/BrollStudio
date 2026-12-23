@@ -29,6 +29,7 @@ class StudioTest {
         if (method.getName().equals("text")) return ((Object[]) args[1]).length == 0 ? (String) args[0] : args[0] + " " + ((Object[]) args[1])[0];
         if (method.getName().equals("shader") && args == null) return shader;
         if (method.getName().equals("shaders")) return List.of("a.zip", "b.zip", "c.zip");
+        if (method.getName().equals("attack")) return new Game.Attack(1, false, false, false, ((Figure) args[0]).subject().startsWith(Figure.EFFECT));
         Class<?> r = method.getReturnType();
         return r == boolean.class ? false : r == int.class ? 0 : r == float.class ? 0f : r == List.class ? List.of() : r == String.class ? "" : null;
     });
@@ -193,5 +194,41 @@ class StudioTest {
         s.select(fox.id);
         s.delete();
         assertEquals(0, s.scene.find(fire.id).from);
+    }
+
+    @Test
+    void anEffectStaysAroundOneFigure() {
+        Studio s = open();
+        add(s, "pokemon:charizard");
+        add(s, "pokemon:pikachu");
+        add(s, "ball:great_ball");
+        Figure dragon = s.scene.figures.get(0), mouse = s.scene.figures.get(1), ball = s.scene.figures.get(2);
+        mouse.z = 6;
+        mouse.yaw = 180;
+        ball.z = 30;
+        // Le dragon est juste en face, mais un soin ne vise personne.
+        s.select(mouse.id);
+        Figure heal = s.add("attack:effect_heal");
+        assertEquals(mouse.id, heal.from);
+        assertEquals(0, heal.to);
+        assertEquals(6, heal.z);
+        // Autour d'une Ball, la sortie de Ball prend ses couleurs.
+        s.select(ball.id);
+        assertEquals("attack:effect_send[ball=great_ball]", s.add("attack:effect_send").role);
+        // Devenu une attaque, il part de celui qu'il entourait vers celui d'en face.
+        s.become(heal, "attack:flamethrower");
+        assertEquals(mouse.id, heal.from);
+        assertEquals(dragon.id, heal.to);
+        assertEquals(6, heal.z);
+        // Un impact se voit sur celui qui le reçoit : il le rejoint.
+        s.become(heal, "attack:impact_fire");
+        assertEquals(dragon.id, heal.to);
+        assertEquals(0, heal.z);
+        // De nouveau un effet, il reste là où on le voyait.
+        s.become(heal, "attack:effect_shiny");
+        assertEquals(dragon.id, heal.from);
+        assertEquals(0, heal.to);
+        assertEquals(0, heal.z);
+        assertFalse(s.away(heal));
     }
 }

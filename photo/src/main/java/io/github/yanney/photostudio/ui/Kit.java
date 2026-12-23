@@ -45,6 +45,8 @@ final class Kit {
     private boolean clicked, soundDue, above;
     private int clickX, clickY, blink;
     private String focus = "", typed = "";
+    /** Vrai quand tout le texte du champ est choisi : la prochaine lettre le remplace. */
+    private boolean whole;
     private boolean typing;
     private String held = "";
     private int heldX;
@@ -263,12 +265,16 @@ final class Kit {
         if (!mine) shown = fit(shown, w - 7);
         else while (c.textWidth(shown) > w - 9) shown = shown.substring(1);
         int ty = y + (h - 8) / 2;
+        if (mine && whole) c.fill(x + 3, ty - 2, x + 5 + c.textWidth(shown), ty + 10, mix(WELL, accent, .45f));
         if (shown.isEmpty()) c.text(fit(hint, w - 7), x + 4, ty, OFF);
         else c.text(shown, x + 4, ty, TEXT);
-        if (mine && blink / 15 % 2 == 0) c.fill(x + 4 + c.textWidth(shown), ty - 1, x + 5 + c.textWidth(shown), ty + 9, accent);
+        if (mine && !whole && blink / 15 % 2 == 0) c.fill(x + 4 + c.textWidth(shown), ty - 1, x + 5 + c.textWidth(shown), ty + 9, accent);
         if (hit(x, y, w, h)) {
+            // Un second clic choisit tout, un troisième rend le curseur.
+            boolean all = mine && !whole;
             focus(id, rightClick ? "" : value);
             if (rightClick) return "";
+            if (all) whole();
         }
         return value;
     }
@@ -283,7 +289,7 @@ final class Kit {
     void focus(String id, String value) {
         focus = id;
         typed = value;
-        typing = false;
+        typing = whole = false;
     }
 
     /** Ce qui vient d'être tapé dans ce champ, ou {@code null} si rien n'a changé. */
@@ -298,19 +304,28 @@ final class Kit {
     }
 
     void type(String s) {
-        if (typed.length() >= LONGEST && s.length() < 2) return;
-        typed += s;
+        if (!whole && typed.length() >= LONGEST && s.length() < 2) return;
+        typed = whole ? s : typed + s;
+        whole = false;
         typing = true;
     }
 
     void backspace() {
         if (typed.isEmpty()) return;
-        typed = typed.substring(0, typed.length() - 1);
+        typed = whole ? "" : typed.substring(0, typed.length() - 1);
+        whole = false;
         typing = true;
+    }
+
+    /** Choisit tout le texte du champ. @return faux si on n'en écrit aucun */
+    boolean whole() {
+        whole = editing() && !typed.isEmpty();
+        return editing();
     }
 
     void blur() {
         focus = "";
+        whole = false;
     }
 
     // Glisser

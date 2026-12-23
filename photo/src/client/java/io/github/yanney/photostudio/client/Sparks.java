@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -122,13 +123,16 @@ final class Sparks implements VertexConsumer {
                 Particle p = blast.living.get(i);
                 s.sheet = p.getRenderType();
                 if (s.sheet == ParticleRenderType.NO_RENDER || s.sheet == ParticleRenderType.CUSTOM) continue;
-                s.glows = p instanceof SnowstormParticle own && own.getStorm().getEffect().getParticle().getMaterial() == ParticleMaterial.ADD;
+                SnowstormParticle own = p instanceof SnowstormParticle q ? q : null;
+                // Quelques particules de Cobblemon n'ont pas d'image : elles feraient un damier violet et noir.
+                if (own != null && own.getSprite().contents().name().equals(MissingTextureAtlasSprite.getLocation())) continue;
+                s.glows = own != null && own.getStorm().getEffect().getParticle().getMaterial() == ParticleMaterial.ADD;
                 // Cobblemon tire de nouveaux hasards à chaque dessin : sans ce numéro, une attaque arrêtée tremblerait.
                 Attacks.dice = new Random(blast.seed * 31 + blast.tick * 8191L + i);
                 AABB box = p.getBoundingBox();
                 p.setBoundingBox(EVERYWHERE);
                 try {
-                    p.render(s, eye, partial);
+                    Blast.safely(p, () -> p.render(s, eye, partial));
                 } finally {
                     p.setBoundingBox(box);
                 }

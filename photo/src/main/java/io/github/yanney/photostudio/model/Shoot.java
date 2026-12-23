@@ -33,7 +33,9 @@ public record Shoot(String look, Kind kind, Who who, Batch batch, String file, i
         /** Une image d'un clip : tous les personnages en mouvement, fond transparent. */
         CLIP,
         /** Les personnages dans le décor, sans leurs attaques. Jamais enregistrée : elle sert à détacher les flammes de ce qu'on voit au travers. */
-        CALM
+        CALM,
+        /** La lumière que les attaques répandent autour d'elles avec un shader, à ajouter par-dessus tout le reste, fond transparent. */
+        GLOW
     }
 
     public Shoot(String look, Kind kind, Who who, Batch batch, String file) {
@@ -87,6 +89,7 @@ public record Shoot(String look, Kind kind, Who who, Batch batch, String file, i
             // La profondeur ne dépend ni des couleurs ni de la lumière : une seule par vue suffit.
             if (s.depth && look.equals(order.getFirst()) && measured.add(batch.name())) all.add(new Shoot(look, Kind.DEPTH, Who.ALL, batch, "profondeur" + batch.name()));
             if (s.group && !cast.isEmpty()) all.add(new Shoot(look, Kind.GROUP, cast.size() > 1 ? Who.ALL : new Who(0, cast.getFirst().name, 0), batch, prefix + "_3-sujet"));
+            if (s.glow && (s.group || s.each) && !attacks.isEmpty() && !look.equals(PhotoSettings.PLAIN)) all.add(new Shoot(look, Kind.GLOW, Who.ALL, batch, prefix + "_7-lueur"));
             // Avec un seul personnage, son image serait la même que celle du sujet.
             if (s.each && (cast.size() > 1 || !s.group) && cast.size() <= EACH) {
                 int n = 0;

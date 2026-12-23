@@ -8,6 +8,7 @@ import com.cobblemon.mod.common.client.render.models.blockbench.PosableState;
 import com.cobblemon.mod.common.entity.PosableEntity;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.yanney.photostudio.model.Effects;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Strike;
@@ -82,6 +83,7 @@ final class Fighter {
         plain(ROOT, 0, 0);
         plain("middle", high / 2, 0);
         plain("top", high, 0);
+        plain(Effects.OVER, high + .5f * size, 0);
         plain(FRONT, high / 2, wide * .6f);
         plain("special_attack", high / 2, wide * .6f);
     }

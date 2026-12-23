@@ -105,6 +105,29 @@ public final class Fit {
         return true;
     }
 
+    /**
+     * Mesure le sujet, vu de très loin pour qu'aucun bout ne paraisse plus gros qu'un autre.
+     * @param yaw le sens de la caméra
+     * @return sa hauteur et sa largeur en blocs, ou {@code null} si on ne le voit pas
+     */
+    public static float[] span(Eye eye, double aspect, float yaw) {
+        PhotoScene.Shot far = new PhotoScene.Shot();
+        far.yaw = yaw;
+        double half = eye.size() * 1.3 / Math.min(1, aspect);
+        for (int i = 0; i < TRIES; i++, half *= 1.7) {
+            double away = half * 12;
+            far.fov = (float) Math.toDegrees(2 * Math.atan(1 / 12.));
+            Vec at = eye.middle().add(Vec.heading(yaw).scale(-away));
+            far.x = at.x();
+            far.y = at.y();
+            far.z = at.z();
+            float[] r = eye.see(far);
+            if (r == null) return null;
+            if (whole(r)) return new float[] {(float) ((r[3] - r[1]) * 2 * half), (float) ((r[2] - r[0]) * 2 * half * aspect)};
+        }
+        return null;
+    }
+
     private static double widest() {
         return Math.tan(Math.toRadians(MOST) / 2);
     }

@@ -16,7 +16,9 @@ public final class Scout {
         /** Un Pokémon sorti par un joueur. */
         PARTNER,
         /** Un dresseur qui n'est pas un joueur. */
-        TRAINER, OTHER
+        TRAINER, OTHER,
+        /** Une Poké Ball lancée, ou qui bouge au sol. */
+        BALL
     }
 
     /** Quelqu'un vu à cet instant. @param name comme le jeu l'écrit, pour le reconnaître dans le nom du temps fort */
@@ -54,6 +56,8 @@ public final class Scout {
         for (Seen s : all) {
             boolean near = center != null && at(s).sub(center).length() <= COMPANY;
             if (near && (s.part == Part.PLAYER || s.part == Part.PARTNER && !h.kind().fight())) add(kept, s);
+            // La Ball est entre celui qui la lance et le Pokémon, ou au pied de celui-ci.
+            if (h.kind().sort == Highlight.Sort.BALLS && s.part == Part.BALL && (near || star != null && at(s).sub(at(star)).length() <= COMPANY)) add(kept, s);
             // Le dresseur d'en face se tient derrière son Pokémon.
             if (h.kind().fight() && (s.part == Part.TRAINER || s.part == Part.PLAYER) && h.star() != null && at(s).sub(h.star()).length() <= CORNER) add(kept, s);
         }
@@ -86,7 +90,7 @@ public final class Scout {
         // Dans un combat entre deux Ronflex, le sien n'est pas le sujet.
         if (named.size() > 1 && named.stream().anyMatch(s -> s.part != Part.PARTNER)) named = named.stream().filter(s -> s.part != Part.PARTNER).toList();
         if (!named.isEmpty()) return near == null ? named.getFirst() : nearest(named, near, Double.MAX_VALUE);
-        return h.star() == null || h.kind().sort == Highlight.Sort.FAILS ? null : nearest(all.stream().filter(s -> s.part != Part.SELF).toList(), h.star(), SAME);
+        return h.star() == null || h.kind().sort == Highlight.Sort.FAILS ? null : nearest(all.stream().filter(s -> s.part != Part.SELF && s.part != Part.BALL).toList(), h.star(), SAME);
     }
 
     /**

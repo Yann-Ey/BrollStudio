@@ -82,8 +82,8 @@ public interface Game {
     /** Le nom affiché d'un de ces réglages. */
     String gearValue(String name, String value);
 
-    /** Ce qu'il faut savoir d'une attaque. @param length en secondes, @param aims vrai si elle vise quelqu'un, @param hits vrai si la cible reçoit quelque chose, @param acts vrai si quelqu'un joue une animation */
-    record Attack(float length, boolean aims, boolean hits, boolean acts) {}
+    /** Ce qu'il faut savoir d'une attaque. @param length en secondes, @param aims vrai si elle vise quelqu'un, @param hits vrai si la cible reçoit quelque chose, @param acts vrai si quelqu'un joue une animation, @param effect vrai si elle reste autour de quelqu'un, comme un soin ou une brûlure */
+    record Attack(float length, boolean aims, boolean hits, boolean acts, boolean effect) {}
 
     /** @return {@code null} si cette attaque n'existe pas dans le jeu */
     Attack attack(Figure f);
@@ -123,6 +123,9 @@ public interface Game {
     String shader();
 
     void shader(String pack);
+
+    /** Un joueur en pied, de face ou de dos, dessiné d'après son skin. @param x le milieu @param y le haut de la tête */
+    void body(String role, boolean back, int x, int y, int tall);
 
     /** Pose un nouveau personnage là où la caméra regarde. */
     void bringInFront(Figure f);
