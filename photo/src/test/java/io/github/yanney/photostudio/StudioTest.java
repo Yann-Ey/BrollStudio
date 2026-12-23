@@ -1,6 +1,7 @@
 package io.github.yanney.photostudio;
 
 import io.github.yanney.photostudio.model.Album;
+import io.github.yanney.photostudio.model.Compare;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import org.junit.jupiter.api.Test;
@@ -126,5 +127,25 @@ class StudioTest {
         s.loadPhoto(photo, false);
         assertEquals("Salamèche", s.scene.name);
         assertEquals(1, s.scene.figures.size());
+    }
+
+    @Test
+    void theVersionsAreTakenSmallToBeCompared() {
+        Studio s = open();
+        add(s, "pokemon:pikachu");
+        s.compareVersions();
+        // Une seule version : il n'y a rien à comparer.
+        assertTrue(s.compare.cards.isEmpty());
+        s.addVersion();
+        s.addVersion();
+        s.compareVersions();
+        assertEquals(List.of(0, 1, 2), s.compare.cards.stream().map(Compare.Card::version).toList());
+        // Elles ne vont pas dans l'album.
+        assertFalse(Files.exists(s.photos()));
+        s.compared(true);
+        assertTrue(s.compared);
+        s.compareVersions();
+        s.compared(false);
+        assertTrue(s.compare.cards.isEmpty());
     }
 }

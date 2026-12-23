@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.ui;
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.model.Album;
+import io.github.yanney.photostudio.model.Compare;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Shortcut;
@@ -14,7 +15,7 @@ import java.util.Locale;
 
 /** Les fenêtres au milieu de l'écran : réglages du studio, versions de la scène, photos en série. */
 final class Windows {
-    private static final int HELP = 9, HEAD = 22, FOOT = 26;
+    private static final int HELP = 9, HEAD = 22, FOOT = 26, MARK = 108;
 
     private final Editor e;
     private final Studio studio;
@@ -64,6 +65,7 @@ final class Windows {
             case VERSIONS -> page(e.t("versions"), 300, 250, this::versions);
             case SERIES -> page(e.t("series"), 340, 400, this::series);
             case PHOTO -> photo();
+            case COMPARE -> compare();
             case NONE -> {}
         }
     }
@@ -131,7 +133,15 @@ final class Windows {
             if (k.icon(Sign.LEFT, e.t("album.back"), x + 6, row, 18, 16, false, true)) turn(-1);
             if (k.icon(Sign.RIGHT, e.t("album.next"), x + w - 24, row, 18, 16, false, true)) turn(1);
         }
-        k.centered(k.fit((page + 1) + "/" + pages.size() + "   " + now.getFileName(), w - 60), x + w / 2, row + 4, Kit.TEXT);
+        k.centered(k.fit((page + 1) + "/" + pages.size() + "   " + now.getFileName(), w - 64 - 2 * MARK), x + w / 2, row + 4, Kit.TEXT);
+        Path seen = flat ? studio.small("photos", photo.id()) : now;
+        boolean marked = studio.compare.has(seen);
+        int count = studio.compare.cards.size();
+        if (count > 1 && k.strong(e.t("compare.open", count), x + 28, row, MARK, 16, true)) {
+            e.window(Editor.Window.COMPARE);
+            return;
+        }
+        if (k.button(Sign.COMPARE, e.t(marked ? "compare.added" : "compare.add"), x + w - 28 - MARK, row, MARK, 16, marked, true)) e.saved.compare(studio.compare.toggle(photo, seen));
         int by = row + 19, step = (w - 12 + 4) / 4, wide = step - 4;
         if (k.strong(e.t("album.scene"), x + 6, by, wide, 16, photo.scene())) load(false);
         if (k.button(Sign.CAMERA, e.t("album.here"), x + 6 + step, by, wide, 16, false, photo.scene())) load(true);
@@ -144,6 +154,54 @@ final class Windows {
     private void load(boolean here) {
         studio.loadPhoto(photo, here);
         e.window(Editor.Window.NONE);
+    }
+
+    // Comparer
+
+    /** Des miniatures côte à côte, à la taille où YouTube les montre. */
+    private void compare() {
+        Compare c = studio.compare;
+        boolean light = studio.settings.lightPage;
+        frame(e.t("compare.window"), k.c.width() - 12, k.c.height() - 12);
+        int top = y + HEAD, from = top + 20, to = y + h - 6, n = c.cards.size();
+        c.title = k.field("compare.title", c.title, e.t("compare.title"), x + 6, top, w - 16 - MARK, 16);
+        if (k.button(light ? Sign.SUN : Sign.MOON, e.t(light ? "compare.light" : "compare.dark"), x + w - 6 - MARK, top, MARK, 16, false, true)) studio.settings.lightPage = !light;
+        k.c.fill(x + 6, from, x + w - 6, to, light ? 0xFFFFFFFF : 0xFF0F0F0F);
+        if (n == 0) k.centered(k.fit(e.t("compare.none"), w - 20), x + w / 2, (from + to) / 2 - 4, Kit.DIM);
+        for (int i = 0; i < n; i++) {
+            int a = x + 8 + (w - 16) * i / n, b = x + 8 + (w - 16) * (i + 1) / n;
+            // La liste vient de changer : la suite attend l'image d'après.
+            if (card(c.cards.get(i), a + 2, from + 4, b - a - 4, to - from - 8)) return;
+        }
+        if (k.icon(Sign.CROSS, e.t("close"), x + w - 20, y + 2, 18, 16, false, true)) e.window(Editor.Window.NONE);
+    }
+
+    /** @return vrai si l'image s'en va, ou si l'on a choisi */
+    private boolean card(Compare.Card card, int cx, int cy, int cw, int ch) {
+        Album.Photo of = card.photo();
+        int low = cy + ch - 16, half = (cw - 2) / 2, rank = studio.compare.rank(card);
+        String name = of == null ? version(card.version()) : (rank > 0 ? rank + ". " : "") + (of.name().isEmpty() ? e.when(of) : of.name());
+        k.c.fill(cx, cy, cx + cw, cy + 14, Kit.LIFT);
+        k.c.text(k.fit(name, cw - 22), cx + 4, cy + 3, Kit.TEXT);
+        Game.Shown shown = studio.game.card(card.image(), studio.compare.title, studio.settings.lightPage, cx, cy + 18, cw, ch - 38);
+        if (shown != Game.Shown.YES) k.centered(e.t(shown == Game.Shown.SOON ? "album.soon" : "album.none"), cx + cw / 2, cy + 40, Kit.DIM);
+        if (k.icon(Sign.CROSS, e.t("compare.drop"), cx + cw - 16, cy, 16, 14, false, true)) return studio.compare.cards.remove(card);
+        if (of == null) {
+            if (!k.strong(e.t("compare.keep"), cx, low, cw, 16, true)) return false;
+            studio.version(card.version());
+        } else {
+            Path sheet = of.sheet(card.image());
+            if (k.button(Sign.TWO, e.t("album.sheet"), cx + half + 2, low, cw - half - 2, 16, false, sheet != null)) studio.game.openFile(sheet);
+            if (!k.button(Sign.CAMERA, e.t("album.scene"), cx, low, half, 16, false, of.scene())) return false;
+            studio.loadPhoto(of, false);
+        }
+        e.window(Editor.Window.NONE);
+        return true;
+    }
+
+    private String version(int i) {
+        String name = i < studio.scene.variants.size() ? studio.scene.variants.get(i).name : "";
+        return e.t("compare.version", letter(i)) + (name.isBlank() ? "" : " : " + name);
     }
 
     // Réglages
@@ -219,6 +277,11 @@ final class Windows {
             }
         }
         if (r.strong(e.t("versions.add"), true)) studio.addVersion();
+        if (r.button(Sign.COMPARE, e.t("versions.compare"), s.versions() > 1 && studio.game.shooting() == null)) {
+            e.window(Editor.Window.NONE);
+            studio.compareVersions();
+            return;
+        }
         r.title(e.t("versions.same"));
         s.sameCast = r.check(e.t("versions.cast"), s.sameCast);
         s.sameShots = r.check(e.t("shots"), s.sameShots);

@@ -3,6 +3,7 @@ package io.github.yanney.photostudio.ui;
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.model.Album;
+import io.github.yanney.photostudio.model.Compare;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -77,6 +78,15 @@ final class SavedTab {
         String wanted = Picker.plain(search).trim();
         List<Album.Photo> found = all.stream().filter(p -> Picker.plain(p.name() + " " + e.when(p)).contains(wanted)).toList();
         r.text(e.t(found.isEmpty() ? "empty.photos" : "album.hint"));
+        // Toujours là : une ligne qui apparaît ferait descendre les photos sous la souris.
+        int ry = found.isEmpty() ? Integer.MIN_VALUE : r.line(Rows.STEP, null);
+        if (ry != Integer.MIN_VALUE) {
+            int marked = studio.compare.cards.size(), half = (r.w - 2) / 2;
+            boolean open = marked > 1 ? k.strong(e.t("compare.open", marked), r.x, ry, half, Rows.TALL, true)
+                    : k.button(Sign.COMPARE, e.t("compare.pick"), r.x, ry, half, Rows.TALL, false, false);
+            if (open) e.window(Editor.Window.COMPARE);
+            if (k.button(Sign.CROSS, e.t("compare.clear"), r.x + half + 2, ry, r.w - half - 2, Rows.TALL, false, marked > 0)) studio.compare.cards.clear();
+        }
         int tall = picture(r);
         tiles(r, 2, tall, found.size(), (i, x, y, w) -> photo(found.get(i), x, y, w, tall));
     }
@@ -103,13 +113,22 @@ final class SavedTab {
 
     /** Une photo de l'album. Un clic l'ouvre en grand. */
     void photo(Album.Photo p, int x, int y, int w, int tall) {
-        boolean hover = k.over(x, y, w, tall);
-        k.c.fill(x, y, x + w, y + tall, hover ? Kit.HOVER : Kit.LIFT);
+        boolean hover = k.over(x, y, w, tall), marked = studio.compare.has(p);
+        k.c.fill(x, y, x + w, y + tall, marked ? k.accent : hover ? Kit.HOVER : Kit.LIFT);
         Game.Shown there = studio.game.picture(studio.small("photos", p.id()), p.best(), x + 1, y + 1, w - 2, tall - LABEL);
         if (there != Game.Shown.YES) Sign.CAMERA.in(k.c, x, y, w, tall - LABEL, there == Game.Shown.SOON ? Kit.OFF : Kit.DIM);
-        k.centered(k.fit(p.name().isEmpty() ? e.when(p) : p.name(), w - 4), x + w / 2, y + tall - 10, Kit.TEXT);
+        k.centered(k.fit(p.name().isEmpty() ? e.when(p) : p.name(), w - 4), x + w / 2, y + tall - 10, marked ? Kit.WELL : Kit.TEXT);
+        if ((hover || marked) && corner(Sign.COMPARE, marked ? "compare.added" : "compare.add", x + w - 16, y + 2, marked)) {
+            compare(studio.compare.toggle(p, p.whole(), studio.small("photos", p.id())));
+            return;
+        }
         if (hover) k.tip((p.name().isEmpty() ? "" : p.name() + ", ") + e.when(p));
         if (k.hit(x, y, w, tall)) e.windows.show(p);
+    }
+
+    /** @param all faux si une image n'a pas trouvé de place */
+    void compare(boolean all) {
+        if (!all) studio.notice = e.t("compare.full", Compare.MOST);
     }
 
     private void tile(boolean scenes, String id, int x, int y, int w, int tall) {
@@ -125,11 +144,11 @@ final class SavedTab {
         k.centered(k.fit(id, w - 4), x + w / 2, y + tall - 11, Kit.TEXT);
         if (hover) {
             k.tip(id);
-            if (corner(Sign.BIN, "trash", x + w - 13, y + 1)) {
+            if (corner(Sign.BIN, "trash", x + w - 13, y + 1, false)) {
                 studio.trash(kind, at);
                 return;
             }
-            if (scenes && corner(Sign.CAMERA, "scene.here", x + 1, y + 1)) {
+            if (scenes && corner(Sign.CAMERA, "scene.here", x + 1, y + 1, false)) {
                 name = id;
                 studio.loadScene(at, true);
                 return;
@@ -142,8 +161,9 @@ final class SavedTab {
     }
 
     /** Un petit bouton posé sur une image : son fond le garde lisible. */
-    private boolean corner(Sign sign, String tip, int x, int y) {
-        k.c.fill(x, y, x + 12, y + 12, 0xB0141119);
-        return k.icon(sign, e.t(tip), x, y, 12, 12, false, true);
+    private boolean corner(Sign sign, String tip, int x, int y, boolean on) {
+        int wide = Math.max(12, sign.width + 3);
+        k.c.fill(x, y, x + wide, y + 12, 0xB0141119);
+        return k.icon(sign, e.t(tip), x, y, wide, 12, on, true);
     }
 }

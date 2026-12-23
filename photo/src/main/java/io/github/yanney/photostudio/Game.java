@@ -2,6 +2,7 @@ package io.github.yanney.photostudio;
 
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
+import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Shoot;
 
 import java.nio.file.Path;
@@ -133,7 +134,8 @@ public interface Game {
     /** Le sens d'où vient la lumière du ciel avant qu'on le tourne, voir {@link io.github.yanney.photostudio.model.Sunlight#heading}. */
     float sunHeading();
 
-    void shoot(List<Shoot> list, Path folder);
+    /** @param how la taille et la qualité des images */
+    void shoot(List<Shoot> list, Path folder, PhotoSettings how);
 
     /** Images déjà prises et total, ou {@code null} si aucune photo n'est en cours. */
     int[] shooting();
@@ -152,6 +154,14 @@ public interface Game {
      * @param from  l'image entière, d'où l'on tire la petite si elle manque ; {@code null} s'il n'y en a pas
      */
     Shown picture(Path small, Path from, int x, int y, int w, int h);
+
+    /**
+     * Montre une miniature à sa vraie taille sur YouTube, au pixel près : comme sur l'accueil, puis comme à côté d'une vidéo.
+     * Elle est réduite si la largeur manque, et la seconde attend d'avoir la place.
+     * @param title le titre de la vidéo, ou vide
+     * @param light sur le fond clair du site
+     */
+    Shown card(Path image, String title, boolean light, int x, int y, int w, int h);
 
     /** Une image demandée : à l'écran, en train d'arriver, ou impossible à montrer. */
     enum Shown { YES, SOON, NEVER }

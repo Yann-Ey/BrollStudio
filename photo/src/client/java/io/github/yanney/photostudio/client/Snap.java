@@ -56,8 +56,11 @@ final class Snap extends AbstractTexture {
         v0 = 1 - (float) f[1] / height;
     }
 
-    void image(GuiGraphics g, int x, int y, int w, int h) {
+    /** @param sharp pour une image à peine réduite, que les images intermédiaires rendraient floue */
+    void image(GuiGraphics g, int x, int y, int w, int h, boolean sharp) {
         RenderSystem.setShaderTexture(0, texture);
+        RenderSystem.bindTexture(texture);
+        GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, sharp ? GL11C.GL_LINEAR : GL11C.GL_LINEAR_MIPMAP_LINEAR);
         RenderSystem.setShader(GameRenderer::getPositionTexShader);
         RenderSystem.setShaderColor(1, 1, 1, 1);
         RenderSystem.disableBlend();

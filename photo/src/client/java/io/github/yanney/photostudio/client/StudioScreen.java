@@ -11,6 +11,7 @@ import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Gizmo;
 import io.github.yanney.photostudio.model.Grip;
 import io.github.yanney.photostudio.model.Limb;
+import io.github.yanney.photostudio.model.Pane;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
@@ -45,6 +46,8 @@ final class StudioScreen extends Screen implements Board {
     /** Distance de la souris à un point de membre, en pixels de l'interface. */
     private static final double REACH = 7;
     private static final int RAISED = 250;
+    /** Autour de la photo réduite. */
+    private static final int BACK = 0xFF0E0C12;
 
     private enum Drag { NONE, FIGURE, LIMB, LOW, HANDLE, LOOK, PAN, CAMERA }
 
@@ -54,8 +57,12 @@ final class StudioScreen extends Screen implements Board {
     private final Stage stage;
     private final Studio studio;
     private final Editor editor;
-    private final Thumb thumb = new Thumb();
+    private final Snap snap = new Snap();
+    private final Thumb thumb = new Thumb(snap);
     private GuiGraphics g;
+    /** Où se montre ce que voit la caméra. */
+    private Pane pane = Pane.whole(16, 9, 1);
+    private int monitorBottom, thumbLeft, thumbRight;
     private Drag drag = Drag.NONE;
     /** Où le personnage a été attrapé, par rapport à ses pieds. */
     private Vec3 hold = Vec3.ZERO;
@@ -93,9 +100,15 @@ final class StudioScreen extends Screen implements Board {
             return;
         }
         stage.bare();
-        boolean thumb = studio.settings.thumb && !editor.covered();
-        // Avant tout dessin de l'interface : la miniature ne doit montrer que le monde.
-        if (thumb) this.thumb.take(studio.settings.aspect());
+        boolean thumb = studio.settings.thumb && !editor.covered(), beside = editor.beside();
+        previews(thumb, beside);
+        // Avant tout dessin de l'interface : la copie ne doit montrer que le monde.
+        if (thumb || beside) snap.take(studio.settings.aspect());
+        if (beside) {
+            fill(0, 0, width, height, BACK);
+            g.flush();
+            snap.image(g, pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top, true);
+        }
         fly(mouseX, mouseY);
         editor.fine(hasShiftDown());
         Figure f = studio.figure();
@@ -104,17 +117,40 @@ final class StudioScreen extends Screen implements Board {
         if (f != null && !f.hidden && !editor.covered()) handles(f, mouseX, mouseY);
         if (!editor.covered() && (editor.filming() || studio.settings.cameras)) cameras(mouseX, mouseY);
         if (editor.aiming()) {
-            fill(width / 2 - 3, height / 2, width / 2 + 4, height / 2 + 1, Fair.CREAM);
-            fill(width / 2, height / 2 - 3, width / 2 + 1, height / 2 + 4, Fair.CREAM);
+            int x = (int) pane.x(.5), y = (int) pane.y(.5);
+            fill(x - 3, y, x + 4, y + 1, Fair.CREAM);
+            fill(x, y - 3, x + 1, y + 4, Fair.CREAM);
         }
-        int[] between = editor.free(width);
-        if (!editor.covered()) stage.monitor.show(this, g, between[0], between[1], editor.floor(height), mouseX, mouseY);
-        editor.draw(this, mouseX, mouseY);
-        if (thumb) {
-            int[] free = editor.free(width);
-            this.thumb.draw(g, font, free[0], free[1], editor.floor(height));
-        }
+        if (!editor.covered()) stage.monitor.show(this, g, editor.free(width), monitorBottom, mouseX, mouseY);
+        editor.draw(this, pane, mouseX, mouseY);
+        if (thumb) this.thumb.draw(g, font, studio.settings.aspect(), thumbLeft, thumbRight, editor.floor(height));
         if (editor.takeSound()) minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
+    }
+
+    /** Range la photo et ses aperçus : en bas, ou à droite quand la photo y gagne en taille, comme une photo verticale. */
+    private void previews(boolean thumb, boolean beside) {
+        double aspect = studio.settings.aspect();
+        int[] free = editor.free(width);
+        int wide = editor.covered() ? 0 : stage.monitor.wide(free), tall = editor.covered() ? 0 : stage.monitor.tall(free);
+        int thumbWide = thumb ? this.thumb.wide(aspect) : 0, thumbTall = thumb ? this.thumb.tall(aspect) : 0;
+        pane = editor.pane(width, height, 0, Math.max(tall, thumbTall));
+        monitorBottom = editor.floor(height);
+        thumbLeft = free[0];
+        thumbRight = free[1] - wide;
+        if (!beside || tall + thumbTall == 0 || tall + thumbTall > monitorBottom) return;
+        int side = Math.max(wide, thumbWide);
+        Pane next = editor.pane(width, height, side, 0);
+        if (next.bottom - next.top <= pane.bottom - pane.top) return;
+        pane = next;
+        monitorBottom -= thumbTall;
+        thumbLeft = free[1] - side;
+        thumbRight = free[1];
+    }
+
+    /** Ce point du monde, compté depuis l'œil, en pixels de l'interface. @return {@code null} derrière la caméra */
+    private Vector3f onScreen(Vector3f at) {
+        Vector3f p = stage.view.screen(at);
+        return p == null ? null : new Vector3f(pane.x(p.x), pane.y(p.y), p.z);
     }
 
     // Vues gardées
@@ -128,7 +164,7 @@ final class StudioScreen extends Screen implements Board {
         int near = editor.filming() && drag == Drag.NONE && !editor.over(mouseX, mouseY, width, height) ? camera(mouseX, mouseY) : drag == Drag.CAMERA ? shot : -1;
         for (int i = 0; i < studio.scene.shots.size(); i++) {
             PhotoScene.Shot s = studio.scene.shots.get(i);
-            Vector3f eye = eye(s), at = stage.view.screen(eye);
+            Vector3f eye = eye(s), at = onScreen(eye);
             // On est dedans : son cadre remplirait l'écran.
             if (at == null || eye.length() < .4f) continue;
             int color = i == near ? Fair.YELLOW : Fair.CREAM;
@@ -140,7 +176,7 @@ final class StudioScreen extends Screen implements Board {
             // La pointe dit où est le haut.
             between(new Vector3f(eye).add(ends[0]), new Vector3f(eye).add(ends[4]), color);
             between(new Vector3f(eye).add(ends[1]), new Vector3f(eye).add(ends[4]), color);
-            int x = (int) (at.x * width), y = (int) (at.y * height);
+            int x = (int) at.x, y = (int) at.y;
             fill(x - 3, y - 3, x + 4, y + 4, Fair.INK);
             fill(x - 2, y - 2, x + 3, y + 3, color);
             Fair.outlined(this, i == near ? studio.shotName(i) : String.valueOf(i + 1), x + 6, y - 4, color);
@@ -148,8 +184,8 @@ final class StudioScreen extends Screen implements Board {
     }
 
     private void between(Vector3f from, Vector3f to, int color) {
-        Vector3f a = stage.view.screen(from), b = stage.view.screen(to);
-        if (a != null && b != null) line(new float[] {a.x * width, a.y * height, b.x * width, b.y * height}, color);
+        Vector3f a = onScreen(from), b = onScreen(to);
+        if (a != null && b != null) line(new float[] {a.x, a.y, b.x, b.y}, color);
     }
 
     /** La caméra gardée sous la souris, ou -1. */
@@ -157,9 +193,9 @@ final class StudioScreen extends Screen implements Board {
         int best = -1;
         double near = REACH;
         for (int i = 0; i < studio.scene.shots.size(); i++) {
-            Vector3f eye = eye(studio.scene.shots.get(i)), p = stage.view.screen(eye);
+            Vector3f eye = eye(studio.scene.shots.get(i)), p = onScreen(eye);
             if (p == null || eye.length() < .4f) continue;
-            double d = Math.hypot(p.x * width - mouseX, p.y * height - mouseY);
+            double d = Math.hypot(p.x - mouseX, p.y - mouseY);
             if (d < near) {
                 near = d;
                 best = i;
@@ -180,11 +216,11 @@ final class StudioScreen extends Screen implements Board {
         if (editor.posing()) {
             if (!studio.settings.gizmo) return null;
             Limbs.Spot s = held(f);
-            return s == null ? null : new Gizmo(stage.view, width, height, studio.settings.limbTool, s.pivot(), axes(s, studio.settings.limbTool));
+            return s == null ? null : new Gizmo(stage.view, pane, studio.settings.limbTool, s.pivot(), axes(s, studio.settings.limbTool));
         }
         if (!editor.placing()) return null;
         Vector3f feet = new Vec3(f.x, f.y, f.z).subtract(stage.view.eye).toVector3f();
-        return new Gizmo(stage.view, width, height, studio.settings.tool, feet, axes(f, studio.settings.tool));
+        return new Gizmo(stage.view, pane, studio.settings.tool, feet, axes(f, studio.settings.tool));
     }
 
     private Vector3f[] axes(Figure f, Gizmo.Tool tool) {
@@ -244,8 +280,8 @@ final class StudioScreen extends Screen implements Board {
         // Un point de membre plus proche de la souris passe avant.
         Limbs.Spot s = editor.posing() && axis != Gizmo.CENTER ? spot(f, x, y) : null;
         if (s != null && !s.key().equals(studio.part)) {
-            Vector3f p = stage.view.screen(s.grip());
-            if (Math.hypot(p.x * width - x, p.y * height - y) < gizmo.distance(axis, x, y)) return false;
+            Vector3f p = onScreen(s.grip());
+            if (Math.hypot(p.x - x, p.y - y) < gizmo.distance(axis, x, y)) return false;
         }
         start = f.snapshot();
         startSpot = editor.posing() ? held(f) : null;
@@ -345,9 +381,9 @@ final class StudioScreen extends Screen implements Board {
         List<int[]> drawn = new ArrayList<>();
         List<String> chain = chain(near == null ? studio.part : near.key());
         for (Limbs.Spot s : stage.spots(f)) {
-            Vector3f p = stage.view.screen(s.grip());
+            Vector3f p = grip(s);
             if (p == null) continue;
-            int x = (int) (p.x * width), y = (int) (p.y * height);
+            int x = (int) p.x, y = (int) p.y;
             boolean chosen = s.key().equals(studio.part);
             // Doigts, griffes, yeux : de loin, un seul point suffit pour tout le paquet. En approchant, ils se séparent.
             boolean linked = chain.size() > 1 && chain.contains(s.key());
@@ -360,12 +396,18 @@ final class StudioScreen extends Screen implements Board {
         }
     }
 
+    /** Le point d'un membre à l'écran. À côté du menu, ce qui sort de la photo ne se voit pas : son point non plus. */
+    private Vector3f grip(Limbs.Spot s) {
+        Vector3f p = onScreen(s.grip());
+        return p == null || editor.beside() && !pane.holds(p.x, p.y) ? null : p;
+    }
+
     private void arrow(Figure f, int color) {
         Entity e = stage.cast.entity(f);
         if (e == null) return;
-        Vector3f top = stage.view.screen(new Vec3(f.x, e.getBoundingBox().maxY + .25, f.z).subtract(stage.view.eye).toVector3f());
+        Vector3f top = onScreen(new Vec3(f.x, e.getBoundingBox().maxY + .25, f.z).subtract(stage.view.eye).toVector3f());
         if (top == null) return;
-        int x = (int) (top.x * width), y = (int) (top.y * height);
+        int x = (int) top.x, y = (int) top.y;
         for (int i = 0; i < 4; i++) fill(x - 3 + i, y - 4 + i, x + 4 - i, y - 3 + i, color);
     }
 
@@ -373,9 +415,9 @@ final class StudioScreen extends Screen implements Board {
         Limbs.Spot best = null;
         double near = REACH * REACH;
         for (Limbs.Spot s : stage.spots(f)) {
-            Vector3f p = stage.view.screen(s.grip());
+            Vector3f p = grip(s);
             if (p == null) continue;
-            double dx = p.x * width - mouseX, dy = p.y * height - mouseY, d = dx * dx + dy * dy;
+            double dx = p.x - mouseX, dy = p.y - mouseY, d = dx * dx + dy * dy;
             if (d < near) {
                 near = d;
                 best = s;
@@ -426,7 +468,7 @@ final class StudioScreen extends Screen implements Board {
 
     /** Où le rayon de la souris coupe un plan qui passe par un point. @return {@code null} s'il ne le coupe pas */
     private Vec3 onPlane(double x, double y, Vec3 point, Vec3 normal) {
-        Vec3 ray = new Vec3(stage.view.ray(x / width, y / height));
+        Vec3 ray = new Vec3(stage.view.ray(pane.u(x), pane.v(y)));
         double facing = ray.dot(normal);
         if (Math.abs(facing) < .02) return null;
         double far = point.subtract(stage.view.eye).dot(normal) / facing;
@@ -485,7 +527,8 @@ final class StudioScreen extends Screen implements Board {
                 return true;
             }
         }
-        Figure hit = stage.pick(x / width, y / height);
+        // À côté de la photo réduite, on ne voit rien : on n'y attrape personne.
+        Figure hit = editor.beside() && !pane.holds(x, y) ? null : stage.pick(pane.u(x), pane.v(y));
         boolean twice = hit != null && hit == f && System.currentTimeMillis() - lastClick < 300;
         lastClick = System.currentTimeMillis();
         if (hit == null) {
@@ -738,7 +781,7 @@ final class StudioScreen extends Screen implements Board {
 
     @Override
     public void removed() {
-        thumb.close();
+        snap.close();
         stage.leave();
     }
 
@@ -759,6 +802,10 @@ final class StudioScreen extends Screen implements Board {
 
     void face(PlayerSkin skin, int x, int y, int size) {
         PlayerFaceRenderer.draw(g, skin, x, y, size);
+    }
+
+    io.github.yanney.photostudio.Game.Shown card(Gallery gallery, java.nio.file.Path image, String title, boolean light, int x, int y, int w, int h) {
+        return Thumb.card(g, font, gallery, image, title, light, x, y, w, h);
     }
 
     void picture(ResourceLocation id, int x, int y, int w, int h, float strength) {
