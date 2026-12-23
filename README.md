@@ -83,7 +83,7 @@ Le serveur est éteint par défaut. Il n'écoute que cet ordinateur (port 47815)
 
 ### Perso
 
-- **Qui** : joueurs (pseudo et skin au choix), Pokémon, mobs, blocs, objets, particules, constructions, images, modèles Blockbench. Un Pokémon a son sexe, sa forme et ses variantes ; il peut être figé à n'importe quel instant d'une attaque ou d'un cri.
+- **Qui** : joueurs (pseudo et skin au choix), Pokémon, mobs, blocs, objets, particules, constructions, images, modèles Blockbench. Un Pokémon a son sexe, sa forme et ses variantes ; il peut être figé à n'importe quel instant d'une attaque ou d'un cri. Ce que Cobblemon tire au sort d'habitude (taille, sexe, motif) reste fixe : une scène rouverte montre le même Pokémon, niveau 50 si rien n'est précisé. Une forme Méga ne se voit qu'avec un mod qui en apporte le modèle, comme Mega Showdown.
 - **Skin** : collez un pseudo, l'adresse d'une image de skin, ou la page d'un skin sur NameMC. The Skindex refuse les téléchargements : prenez-y le fichier, puis glissez-le sur la fenêtre du jeu. Pour un Pokémon ou un mob, **Copier pour repeindre** range son image dans un dossier : chaque retouche se voit tout de suite.
 - **Équipement** : armure avec ornements et teintures, objets en main, élytres, cape, arc plus ou moins tendu. Tout se met aussi sur un Pokémon : le studio choisit les membres, et vous pouvez en désigner d'autres. Chaque pièce se déplace et s'agrandit dans l'onglet Pose. Un Pokémon sans pattes n'a pas de bottes.
 - **Placer** : position, direction, taille, largeur, hauteur et épaisseur. Des flèches pour bouger, des anneaux pour tourner, un carré pour agrandir (touche **G** pour changer), avec ou sans crans.
@@ -162,4 +162,4 @@ cd recent && ./gradlew build      # Java 25
 cd photo && ./gradlew build       # Java 21
 ```
 
-GitHub fait ces trois compilations et leurs tests à chaque envoi. Rien n'est fusionné tant que le contrôle `build` est rouge ou absent. Un passage qui échoue en moins de 30 secondes vient presque toujours du workflow lui-même : le réparer avant d'envoyer autre chose.
+GitHub fait ces trois compilations et leurs tests à chaque envoi. Pour les deux mods Cobblemon, il vérifie aussi que la plus ancienne version acceptée, la 1.7.3, contient tout ce qu'ils appellent : une méthode absente fermerait le jeu en pleine partie. Rien n'est fusionné tant que le contrôle `build` est rouge ou absent. Un passage qui échoue en moins de 30 secondes vient presque toujours du workflow lui-même : le réparer avant d'envoyer autre chose.

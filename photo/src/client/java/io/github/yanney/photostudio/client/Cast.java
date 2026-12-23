@@ -3,10 +3,10 @@ package io.github.yanney.photostudio.client;
 import com.cobblemon.mod.common.CobblemonEntities;
 import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
-import com.cobblemon.mod.common.api.pokemon.aspect.AspectProvider;
 import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
 import com.cobblemon.mod.common.entity.PoseType;
 import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
+import com.cobblemon.mod.common.pokemon.Species;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.client.mixin.WalkAnimationAccessor;
@@ -164,13 +164,15 @@ final class Cast {
 
     private Entity pokemon(String properties) {
         PokemonProperties wanted = PokemonProperties.Companion.parse(properties);
-        if (wanted.getSpecies() == null || PokemonSpecies.getByIdentifier(species(wanted.getSpecies())) == null) return null;
+        Species species = wanted.getSpecies() == null ? null : PokemonSpecies.getByIdentifier(species(wanted.getSpecies()));
+        if (species == null) return null;
+        Lineage.settle(wanted, species);
         var pokemon = wanted.create();
+        Lineage.settle(pokemon, wanted);
         PokemonEntity entity = new PokemonEntity(level, pokemon, CobblemonEntities.POKEMON);
-        // Le serveur calcule d'habitude ces données : sans elles, un shiny garde ses couleurs normales.
-        Set<String> aspects = new HashSet<>(wanted.getAspects());
-        for (AspectProvider provider : AspectProvider.Companion.getProviders()) aspects.addAll(provider.provide(pokemon));
-        if (pokemon.getShiny()) aspects.add("shiny");
+        // Le serveur donne d'habitude ces mots au jeu : sans eux, un shiny garde ses couleurs normales.
+        Set<String> aspects = new HashSet<>(pokemon.getAspects());
+        aspects.addAll(wanted.getAspects());
         entity.getEntityData().set(PokemonEntity.getSPECIES(), pokemon.getSpecies().getResourceIdentifier().toString());
         entity.getEntityData().set(PokemonEntity.getASPECTS(), aspects);
         // À son apparition, Cobblemon tourne un Pokémon dans une direction au hasard pendant une seconde.
