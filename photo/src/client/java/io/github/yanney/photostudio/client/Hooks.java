@@ -18,6 +18,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.model.ElytraModel;
 import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.resources.model.BakedModel;
@@ -121,7 +122,7 @@ public final class Hooks {
 
     public static boolean frozen(Entity e) {
         Figure f = figure(e);
-        return f != null && !f.alive;
+        return f != null && (!f.alive || stage().attacks.act(f) != null);
     }
 
     /** @return {@code null} pour laisser le jeu décider */
@@ -131,8 +132,10 @@ public final class Hooks {
 
     public static float partial(Entity e, float partial) {
         Figure f = figure(e);
-        if (f == null || f.alive) return partial;
-        float ticks = f.moment * 20;
+        if (f == null) return partial;
+        Cast.Act act = stage().attacks.act(f);
+        if (act == null && f.alive) return partial;
+        float ticks = (act == null ? f.moment : act.now()) * 20;
         return ticks - (int) ticks;
     }
 
@@ -234,6 +237,26 @@ public final class Hooks {
         model.rightWing.yRot = -crouch * .087f;
     }
 
+    /** Au milieu des particules du jeu, là où il dessine celles qui sont à moitié transparentes. */
+    public static void sparks() {
+        if (stage() != null && stage().open()) stage().sparks();
+    }
+
+    /** @return vrai si cette particule appartient à une attaque du studio : le jeu ne doit pas la garder */
+    public static boolean caught(Particle particle) {
+        return Attacks.caught(particle);
+    }
+
+    /** Vrai pendant qu'on rejoue une attaque, bien plus vite qu'en vrai. */
+    public static boolean replaying() {
+        return Attacks.replaying();
+    }
+
+    /** Le hasard d'une attaque arrêtée, toujours le même, ou {@code null} pour celui du jeu. */
+    public static java.util.Random dice() {
+        return Attacks.dice;
+    }
+
     public static boolean glowing(Entity e) {
         Figure f = figure(e);
         return f != null && f.glow != 0;
@@ -278,8 +301,10 @@ public final class Hooks {
         if (f == null) return;
         posed = new Limbs(model);
         posed.apply(f);
+        Fighter.posed(e, model, posed, pose);
         if (stage().open()) stage().remember(f, posed, pose);
         stage().outfit.draw(e, f, posed, pose, buffers, light);
+        stage().faces.draw(e, f, posed, pose, buffers, light);
     }
 
     public static void restore() {

@@ -5,6 +5,8 @@ import com.google.gson.reflect.TypeToken;
 import io.github.yanney.photostudio.Game;
 import io.github.yanney.photostudio.Studio;
 import io.github.yanney.photostudio.math.Vec;
+import io.github.yanney.photostudio.model.Face;
+import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.PhotoScene;
@@ -120,6 +122,10 @@ class EditorWalkTest {
                 yield new ArrayList<>(List.of(f, new Figure()));
             }
             case "aimed" -> r.nextBoolean() ? new int[] {r.nextInt(9), 64, r.nextInt(9)} : null;
+            // Une attaque d'un mod qui n'est plus là reste dans la scène, sans rien montrer.
+            case "attack" -> r.nextInt(4) == 0 ? null : new Game.Attack(3.5f, r.nextBoolean(), r.nextBoolean(), r.nextBoolean());
+            case "strongest" -> 1.25f;
+            case "features" -> r.nextInt(4) == 0 ? null : FacePaint.traits(r.ints(64).toArray(), Face.OWN);
             case "between" -> {
                 ((Runnable) args[0]).run();
                 yield null;

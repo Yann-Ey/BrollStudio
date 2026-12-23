@@ -148,4 +148,50 @@ class StudioTest {
         s.compared(false);
         assertTrue(s.compare.cards.isEmpty());
     }
+
+    @Test
+    void aNewAttackGoesFromTheChosenOneToTheOther() {
+        Studio s = open();
+        add(s, "pokemon:charizard");
+        add(s, "pokemon:pikachu");
+        add(s, "pokemon:eevee");
+        Figure dragon = s.scene.figures.get(0), mouse = s.scene.figures.get(1), fox = s.scene.figures.get(2);
+        mouse.z = 6;
+        // Derrière lui : il ne l'attaque pas de lui-même.
+        fox.z = -3;
+        s.select(dragon.id);
+        Figure fire = s.add("attack:flamethrower");
+        assertEquals(dragon.id, fire.from);
+        assertEquals(mouse.id, fire.to);
+        // Une de plus alors que l'attaque est choisie : pour les mêmes.
+        Figure more = s.add("attack:thunderbolt");
+        assertEquals(dragon.id, more.from);
+        assertEquals(mouse.id, more.to);
+        s.select(fox.id);
+        s.toggle(mouse.id);
+        assertEquals(mouse.id, s.add("attack:tackle").to);
+        s.select(mouse.id);
+        Figure hit = s.add("attack:impact_fire");
+        assertEquals(mouse.id, hit.to);
+        assertEquals(0, hit.from);
+        assertEquals(6, hit.z);
+        // Changée de lanceur, elle rejoint le nouveau.
+        s.link(fire, fox.id, dragon.id);
+        assertEquals(-3, fire.z);
+        assertFalse(s.away(fire));
+        fire.y += 1;
+        assertTrue(s.away(fire));
+        s.home(fire);
+        assertFalse(s.away(fire));
+        // Le lanceur bouge et l'attaque suit : un seul geste à annuler.
+        s.commit();
+        fox.x = 20;
+        s.commit();
+        assertEquals(20, fire.x);
+        s.undo(true);
+        assertEquals(0, s.scene.find(fire.id).x);
+        s.select(fox.id);
+        s.delete();
+        assertEquals(0, s.scene.find(fire.id).from);
+    }
 }

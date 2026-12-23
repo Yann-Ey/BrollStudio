@@ -12,6 +12,12 @@ public final class Figure {
     public static final String MODEL = "model:";
     /** Un écran posé dans le monde, qui montre une vue gardée : {@code screen:1} pour la première. */
     public static final String SCREEN = "screen:";
+    /** Une attaque de Cobblemon avec ses vraies particules : {@code attack:flamethrower}. */
+    public static final String ATTACK = "attack:";
+    /** Le début du nom des coups sans effet propre, un par type : {@code attack:impact_fire}. */
+    public static final String IMPACT = "impact_";
+    /** Pour {@link #to} : l'attaque vise un point fixe. */
+    public static final int SPOT = -1;
     /** Le dossier des objets du joueur, et le début de leur nom : {@code objets/epee.png}. */
     public static final String TRINKETS = "objets/";
     public static final int GEAR = 6;
@@ -80,6 +86,20 @@ public final class Figure {
     public float open;
     /** Animation de Cobblemon jouée par-dessus la pose : cri, attaque… Vide : aucune. */
     public String action = "";
+    /** Qui lance cette attaque : son numéro, ou 0 pour personne. Elle part alors de sa propre place. */
+    public int from;
+    /** Qui elle vise : son numéro, 0 pour droit devant à {@link #reach} blocs, ou {@link #SPOT} pour un point fixe. */
+    public int to;
+    public double aimX, aimY, aimZ;
+    public float reach = 6;
+    /** Les particules d'une attaque partent au hasard. Un même numéro donne toujours le même hasard. */
+    public int seed;
+    /** Celui qui lance une attaque et celui qui la reçoit jouent son animation. */
+    public boolean acted = true;
+    /** L'attaque montre aussi ce qui se passe sur sa cible. */
+    public boolean impact = true;
+    /** L'expression dessinée sur le visage d'un joueur, ou {@code null} pour celui de son skin. */
+    public Face face;
 
     private static String[] blank() {
         return new String[] {"", "", "", "", "", ""};
@@ -111,9 +131,18 @@ public final class Figure {
         return role.startsWith(MODEL);
     }
 
+    public boolean isAttack() {
+        return role.startsWith(ATTACK);
+    }
+
+    /** Vrai pour une attaque qui ne montre que le coup reçu : elle se règle sur celui qui le prend. */
+    public boolean isImpact() {
+        return role.startsWith(ATTACK + IMPACT);
+    }
+
     /** Vrai pour ce qui applique déjà sa couleur en se dessinant. */
     public boolean dyesItself() {
-        return isModel() || role.startsWith(IMAGE) || role.startsWith(PARTICLE);
+        return isModel() || isAttack() || role.startsWith(IMAGE) || role.startsWith(PARTICLE);
     }
 
     /** Vrai pour ce qui a des membres. */
@@ -170,6 +199,7 @@ public final class Figure {
         String main = gear[0];
         gear[0] = gear[1];
         gear[1] = main;
+        if (face != null) face = face.mirrored();
     }
 
     /** Le personnage tel qu'il était : à comparer plus tard avec {@link #follow}. */
@@ -202,6 +232,24 @@ public final class Figure {
             for (int i = 0; i < GEAR; i++) if (!after.hooks[i].equals(before.hooks[i])) hooks[i] = after.hooks[i];
             if (!after.stance.equals(before.stance)) stance = after.stance;
             if (!after.action.equals(before.action)) action = after.action;
+            if (after.from != before.from) from = after.from;
+            if (after.to != before.to) to = after.to;
+            if (after.aimX != before.aimX || after.aimY != before.aimY || after.aimZ != before.aimZ) {
+                aimX = after.aimX;
+                aimY = after.aimY;
+                aimZ = after.aimZ;
+            }
+            if (after.reach != before.reach) reach = after.reach;
+            if (after.seed != before.seed) seed = after.seed;
+            acted = after.acted != before.acted ? after.acted : acted;
+            impact = after.impact != before.impact ? after.impact : impact;
+        }
+        if (after.face == null && before.face != null) {
+            face = null;
+        } else if (after.face != null) {
+            Face now = face == null ? new Face() : face.copy();
+            now.follow(before.face == null ? new Face() : before.face, after.face);
+            face = now.equals(new Face()) ? null : now;
         }
         if (after.moment != before.moment) moment = after.moment;
         if (after.stride != before.stride) stride = after.stride;

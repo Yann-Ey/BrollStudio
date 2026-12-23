@@ -14,6 +14,8 @@ import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.film.Shaders;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.Bones;
+import io.github.yanney.photostudio.model.Face;
+import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.Album;
@@ -25,6 +27,7 @@ import io.github.yanney.photostudio.model.PhotoSettings;
 import io.github.yanney.photostudio.model.Poses;
 import io.github.yanney.photostudio.model.Shoot;
 import io.github.yanney.photostudio.model.Stance;
+import io.github.yanney.photostudio.model.Strike;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.Util;
 import net.minecraft.client.CameraType;
@@ -94,6 +97,8 @@ final class Stage implements Game {
     final Cast cast;
     final Props props;
     final Outfit outfit;
+    final Faces faces = new Faces();
+    final Attacks attacks;
     final View view = new View();
     private final Map<Integer, List<Limbs.Spot>> spots = new HashMap<>();
     private boolean open;
@@ -103,7 +108,7 @@ final class Stage implements Game {
     private final Map<String, List<String>> known = new HashMap<>();
     private final Map<String, ItemStack> icons = new HashMap<>();
     /** Des joueurs qui ne sont pas dans la scène, seulement pour leur visage dans les menus. */
-    private final Map<String, FigurePlayer> faces = new HashMap<>();
+    private final Map<String, FigurePlayer> heads = new HashMap<>();
     /** Où étaient les personnages posés au sol à l'image d'avant. */
     private final Map<Integer, Vec3> stood = new HashMap<>();
     private Shooting shooting;
@@ -133,6 +138,7 @@ final class Stage implements Game {
         cast = new Cast(this);
         props = new Props(this);
         outfit = new Outfit(this);
+        attacks = new Attacks(this);
         monitor = new Monitor(studio);
     }
 
@@ -167,6 +173,7 @@ final class Stage implements Game {
         }
         // Des fichiers ont pu être ajoutés entre-temps.
         known.clear();
+        attacks.clear();
         studio.history.reset("");
         studio.commit();
         studio.opened();
@@ -209,19 +216,20 @@ final class Stage implements Game {
         monitor.close();
         zoom();
         cast.clear();
+        attacks.clear();
         props.clear();
         gallery.clear();
         snapshot = null;
         screen = null;
         spots.clear();
-        faces.clear();
+        heads.clear();
         stood.clear();
         studio.commit();
         studio.saveLast();
     }
 
     boolean paused() {
-        return shooting != null || studio.settings.freeze && studio.scene.figures.stream().noneMatch(f -> f.alive);
+        return shooting != null || studio.settings.freeze && studio.scene.figures.stream().noneMatch(f -> f.alive && !f.isAttack());
     }
 
     /** Avant chaque image. */
@@ -230,7 +238,10 @@ final class Stage implements Game {
         zoom();
         PhotoScene s = studio.scene;
         if (shooting == null) land(s);
+        s.tether();
+        attacks.choose(s);
         cast.sync(s);
+        attacks.play(s);
         mc.options.gamma().set(s.light < 0 ? oldLight : (double) s.light);
         sky(s.time(realTime), s.weather < 0 ? realRain * s.rain : s.weather > 0 ? s.rain : 0, s.weather < 0 ? realThunder : s.weather > 1 ? 1 : 0);
         // Arrêté, le jeu ne referait pas la lumière du sol : elle resterait à l'heure de la version d'avant.
@@ -320,6 +331,12 @@ final class Stage implements Game {
 
     void worldDrawn() {
         if (shooting != null) shooting.worldDrawn();
+    }
+
+    /** Les attaques, avec les particules du monde. */
+    void sparks() {
+        // Une image de l'ombre, ou du décor seul, n'en a pas.
+        if (shooting == null || shooting.sparks()) attacks.draw(studio.scene.figures.stream().filter(f -> shown(null, f)).toList(), false);
     }
 
     boolean ghosts() {
@@ -471,6 +488,7 @@ final class Stage implements Game {
                 all.addAll(Blueprint.known());
             }
             case Figure.IMAGE -> all.addAll(files(Props.IMAGES));
+            case Figure.ATTACK -> all.addAll(attacks.arsenal.names());
             case Figure.MODEL -> all.addAll(files(Statue.FOLDER));
             default -> {}
         }
@@ -480,6 +498,7 @@ final class Stage implements Game {
     @Override
     public String roleName(String role) {
         String what = role.substring(role.indexOf(':') + 1);
+        if (role.startsWith(Figure.ATTACK)) return attacks.arsenal.title(what);
         if (role.startsWith(Figure.ITEM + Figure.TRINKETS)) return what.substring(Figure.TRINKETS.length()).replaceFirst("(?i)\\.(png|bbmodel|geo\\.json)$", "").replace('_', ' ');
         ResourceLocation id = ResourceLocation.tryParse(what);
         if (id == null) return what;
@@ -501,13 +520,25 @@ final class Stage implements Game {
     @Override
     public void icon(String role, int x, int y, int size) {
         if (screen == null) return;
-        if (role.startsWith(Figure.PLAYER)) screen.face(face(role).getSkin(), x, y, size);
+        if (role.startsWith(Figure.PLAYER)) screen.face(player(role).getSkin().texture(), null, false, x, y, size);
         else screen.icon(icons.computeIfAbsent(role, this::stack), x, y, size);
     }
 
-    private FigurePlayer face(String role) {
+    @Override
+    public void face(Figure f, Face face, int x, int y, int size) {
+        if (screen == null) return;
+        ResourceLocation skin = player(f.role).getSkin().texture();
+        screen.face(skin, face == null || face.neutral() ? null : faces.image(skin, face), face != null && face.front, x, y, size);
+    }
+
+    @Override
+    public FacePaint.Traits features(Figure f) {
+        return faces.traits(player(f.role).getSkin().texture());
+    }
+
+    private FigurePlayer player(String role) {
         for (Figure f : studio.scene.figures) if (f.role.equals(role) && cast.entity(f) instanceof FigurePlayer p) return p;
-        return faces.computeIfAbsent(role, r -> new FigurePlayer(mc.level, Costume.parse(r.substring(Figure.PLAYER.length()), studio.folder)));
+        return heads.computeIfAbsent(role, r -> new FigurePlayer(mc.level, Costume.parse(r.substring(Figure.PLAYER.length()), studio.folder)));
     }
 
     @Override
@@ -551,6 +582,7 @@ final class Stage implements Game {
             Species s = Lineage.species(what);
             return s == null ? ItemStack.EMPTY : PokemonItem.from(s, Lineage.aspects(what), 1, null);
         }
+        if (role.startsWith(Figure.ATTACK)) return attacks.arsenal.icon(what);
         if (what.startsWith(Figure.TRINKETS)) return props.item(what);
         ResourceLocation id = ResourceLocation.tryParse(what);
         if (id == null) return ItemStack.EMPTY;
@@ -657,6 +689,19 @@ final class Stage implements Game {
         return known == null ? value : known;
     }
 
+    // Attaques
+
+    @Override
+    public Attack attack(Figure f) {
+        Strike s = attacks.strike(f);
+        return s == null ? null : new Attack(attacks.length(f), s.aims(), s.bursts.stream().anyMatch(Strike.Burst::onTarget) || s.moves.stream().anyMatch(Strike.Move::onTarget), !s.moves.isEmpty());
+    }
+
+    @Override
+    public float strongest(Figure attack) {
+        return attacks.strongest(attack);
+    }
+
     @Override
     public boolean opens(Figure f) {
         return f.role.startsWith(Figure.BLOCK) && Props.opens(Props.block(f.subject().trim()));
@@ -688,6 +733,7 @@ final class Stage implements Game {
 
     @Override
     public String keywords(String role) {
+        if (role.startsWith(Figure.ATTACK)) return attacks.arsenal.keywords(role.substring(Figure.ATTACK.length()));
         ResourceLocation id = ResourceLocation.tryParse(role.substring(role.indexOf(':') + 1));
         if (id == null) return "";
         StringBuilder words = new StringBuilder();
@@ -888,9 +934,10 @@ final class Stage implements Game {
         Vec3 from = view.eye, to = from.add(new Vec3(ray).scale(256));
         Figure best = null;
         double near = Double.MAX_VALUE;
-        for (Figure f : studio.scene.figures) {
+        // Une attaque enveloppe souvent son lanceur : elle ne se prend que là où il n'y a personne.
+        for (boolean attack : new boolean[] {false, true}) for (Figure f : studio.scene.figures) {
             Entity e = cast.entity(f);
-            if (f.hidden || e == null) continue;
+            if (f.hidden || e == null || f.isAttack() != attack || attack && best != null && !best.isAttack()) continue;
             AABB box = e.getBoundingBox().inflate(.08);
             var hit = box.contains(from) ? java.util.Optional.<Vec3>empty() : box.clip(from, to);
             if (hit.isPresent() && hit.get().distanceToSqr(from) < near) {

@@ -162,6 +162,9 @@ final class Props {
             case Figure.SCREEN -> {
                 if (f.watches() == 0) return false;
             }
+            case Figure.ATTACK -> {
+                if (stage.attacks.strike(f) == null) return false;
+            }
             default -> {
                 return false;
             }
@@ -172,6 +175,11 @@ final class Props {
 
     /** La place que prend l'accessoire, pour l'attraper à la souris. */
     AABB box(Figure f) {
+        if (f.isAttack()) {
+            AABB seen = stage.attacks.box(f);
+            // Avant sa première particule, elle s'attrape là d'où elle part.
+            return seen != null ? seen : new AABB(f.x, f.y, f.z, f.x, f.y, f.z).inflate(.4).move(0, .4, 0);
+        }
         Made m = made.get(f.id);
         double w = 1, h = 1;
         if (m != null && m.print != null) {

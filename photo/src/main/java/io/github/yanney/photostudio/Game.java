@@ -1,5 +1,7 @@
 package io.github.yanney.photostudio;
 
+import io.github.yanney.photostudio.model.Face;
+import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.PhotoSettings;
@@ -39,6 +41,12 @@ public interface Game {
     /** Dessine une petite image carrée de ce rôle : la tête d'un joueur, le portrait d'un Pokémon, un objet. */
     void icon(String role, int x, int y, int size);
 
+    /** Dessine la tête d'un joueur avec cette expression, ou la sienne si elle est {@code null}. */
+    void face(Figure f, Face face, int x, int y, int size);
+
+    /** Ce qu'on reconnaît sur le visage du skin d'un joueur : la couleur de ses yeux, de sa peau… {@code null} s'il n'est pas lisible. */
+    FacePaint.Traits features(Figure f);
+
     /** Vrai si ce corps sait porter lui-même une armure et tenir un objet dans chaque main. */
     boolean human(Figure f);
 
@@ -70,6 +78,15 @@ public interface Game {
 
     /** Le nom affiché d'un de ces réglages. */
     String gearValue(String name, String value);
+
+    /** Ce qu'il faut savoir d'une attaque. @param length en secondes, @param aims vrai si elle vise quelqu'un, @param hits vrai si la cible reçoit quelque chose, @param acts vrai si quelqu'un joue une animation */
+    record Attack(float length, boolean aims, boolean hits, boolean acts) {}
+
+    /** @return {@code null} si cette attaque n'existe pas dans le jeu */
+    Attack attack(Figure f);
+
+    /** L'instant d'une attaque où il y a le plus à voir. À n'utiliser que dans {@link #between}. */
+    float strongest(Figure attack);
 
     /** Vrai pour ce qui a un couvercle ou un faisceau à ouvrir. */
     boolean opens(Figure f);

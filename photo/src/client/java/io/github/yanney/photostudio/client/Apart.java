@@ -26,15 +26,15 @@ final class Apart {
 
     /**
      * Les personnages vus de {@link Stage#view}, au même endroit que dans le monde.
-     * @param behind ce qui peut les cacher, ou {@code null}
+     * @param hiding ceux qui en cachent une partie sans être sur l'image
+     * @param behind ce qui peut les cacher aussi, ou {@code null}
      * @return l'image, à libérer avec {@link MemoryUtil#memFree}
      */
-    static ByteBuffer draw(Stage stage, List<Figure> who, int width, int height, RenderTarget behind) {
+    static ByteBuffer draw(Stage stage, List<Figure> who, List<Figure> hiding, int width, int height, RenderTarget behind) {
         Minecraft mc = Minecraft.getInstance();
         RenderTarget target = new TextureTarget(width, height, true, Minecraft.ON_OSX);
         var dispatcher = mc.getEntityRenderDispatcher();
         var modelView = RenderSystem.getModelViewStack();
-        var buffers = mc.renderBuffers().bufferSource();
         RenderSystem.backupProjectionMatrix();
         modelView.pushMatrix();
         stage.aside = true;
@@ -55,12 +55,13 @@ final class Apart {
                 Hooks.lamps();
             }
             dispatcher.setRenderShadow(false);
-            for (Figure f : who) {
-                Entity e = stage.cast.entity(f);
-                if (e == null) continue;
-                dispatcher.render(e, f.x - stage.view.eye.x, f.y - stage.view.eye.y, f.z - stage.view.eye.z, f.yaw, 1, new PoseStack(), buffers, dispatcher.getPackedLightCoords(e, 1));
+            if (!hiding.isEmpty()) {
+                bodies(stage, hiding);
+                RenderSystem.clearColor(0, 0, 0, 0);
+                RenderSystem.clear(GL11C.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
             }
-            buffers.endBatch();
+            bodies(stage, who);
+            stage.attacks.draw(who, true);
             return read(target);
         } finally {
             stage.aside = false;
@@ -71,6 +72,16 @@ final class Apart {
             target.destroyBuffers();
             mc.getMainRenderTarget().bindWrite(true);
         }
+    }
+
+    private static void bodies(Stage stage, List<Figure> who) {
+        var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
+        for (Figure f : who) {
+            Entity e = stage.cast.entity(f);
+            if (e != null) dispatcher.render(e, f.x - stage.view.eye.x, f.y - stage.view.eye.y, f.z - stage.view.eye.z, f.yaw, 1, new PoseStack(), buffers, dispatcher.getPackedLightCoords(e, 1));
+        }
+        buffers.endBatch();
     }
 
     static ByteBuffer read(RenderTarget from) {

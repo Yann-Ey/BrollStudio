@@ -30,7 +30,8 @@ public final class Pixels {
                     r += in.get(i) & 255;
                     g += in.get(i + 1) & 255;
                     b += in.get(i + 2) & 255;
-                    a += keyed ? in.get(i + 3) & 255 : 255;
+                    // Une lueur s'ajoute à ce qu'elle a derrière elle : sur du vide, c'est sa force qui dit combien on la voit.
+                    a += keyed ? Math.max(in.get(i + 3) & 255, Math.max(in.get(i) & 255, Math.max(in.get(i + 1) & 255, in.get(i + 2) & 255))) : 255;
                 }
                 if (a == 0) continue;
                 // Sans cette division, un bord à moitié transparent serait trop sombre dans Photoshop.
@@ -86,6 +87,22 @@ public final class Pixels {
                 if (n > 0) color = r / n << 16 | g / n << 8 | b / n;
             }
             out[i] = a << 24 | color & 0xFFFFFF;
+        }
+        return out;
+    }
+
+    /**
+     * Détache quelque chose d'à moitié transparent de ce qu'on voit au travers.
+     * @param with l'image avec @param without la même image sans @param mask son opacité à chaque endroit
+     */
+    public static int[] lift(int[] with, int[] without, int[] mask, int w, int h) {
+        int[] out = cut(with, mask, w, h);
+        for (int i = 0; i < out.length; i++) {
+            int a = mask[i] >>> 24;
+            if (a == 0 || a == 255) continue;
+            int color = 0;
+            for (int c = 16; c >= 0; c -= 8) color |= Math.clamp(Math.round(((with[i] >> c & 255) * 255f - (without[i] >> c & 255) * (255 - a)) / a), 0, 255) << c;
+            out[i] = a << 24 | color;
         }
         return out;
     }
@@ -215,6 +232,18 @@ public final class Pixels {
                 long n = (long) (bottom - top) * (right - left);
                 out[y * tw + x] = (int) ((a + n / 2) / n) << 24 | (int) ((r + a / 2) / a) << 16 | (int) ((g + a / 2) / a) << 8 | (int) ((b + a / 2) / a);
             }
+        }
+        return out;
+    }
+
+    /** Pose une image transparente sur une autre. */
+    public static int[] over(int[] top, int[] bottom) {
+        int[] out = bottom.clone();
+        for (int i = 0; i < out.length; i++) {
+            int a = top[i] >>> 24, left = (bottom[i] >>> 24) * (255 - a), whole = a * 255 + left;
+            if (a == 0) continue;
+            out[i] = (whole + 127) / 255 << 24;
+            for (int c = 0; c <= 16; c += 8) out[i] |= ((top[i] >> c & 255) * a * 255 + (bottom[i] >> c & 255) * left + whole / 2) / whole << c;
         }
         return out;
     }

@@ -5,6 +5,8 @@ import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
 import io.github.yanney.photostudio.film.Inside;
 import io.github.yanney.photostudio.actor.Costume;
+import io.github.yanney.photostudio.math.Ease;
+import io.github.yanney.photostudio.math.Vec;
 import io.github.yanney.photostudio.model.Album;
 import io.github.yanney.photostudio.model.Compare;
 import io.github.yanney.photostudio.model.Crowd;
@@ -169,6 +171,8 @@ public final class Studio {
     }
 
     public void commit() {
+        // Une attaque suit son lanceur dans le même geste : l'annuler doit les ramener tous les deux.
+        scene.tether();
         history.commit(state());
     }
 
@@ -219,10 +223,94 @@ public final class Studio {
     public Figure add(String role) {
         Figure f = new Figure();
         f.role = role;
-        game.bringInFront(f);
+        if (f.isAttack()) aim(f);
+        if (scene.anchor(f) == null) game.bringInFront(f);
         scene.add(f);
         select(f.id);
+        if (f.isAttack()) strongest(f);
         return f;
+    }
+
+    // Attaques
+
+    /** Le premier personnage choisi lance la nouvelle attaque, le second la reçoit. */
+    private void aim(Figure attack) {
+        Figure now = figure();
+        List<Figure> who = chosen().stream().filter(f -> !f.isAttack()).toList();
+        int first = 0, second = 0;
+        if (!who.isEmpty()) {
+            first = who.getFirst().id;
+            second = who.size() > 1 ? who.get(1).id : attack.isImpact() ? 0 : facing(who.getFirst());
+        } else if (now != null) {
+            // Une attaque de plus pour les mêmes.
+            first = attack.isImpact() ? now.to : now.from;
+            second = attack.isImpact() ? now.from : now.to;
+            attack.aimX = now.aimX;
+            attack.aimY = now.aimY;
+            attack.aimZ = now.aimZ;
+        }
+        if (attack.isImpact()) link(attack, second, Math.max(0, first));
+        else link(attack, first, second);
+    }
+
+    /** Le personnage le plus proche que celui-ci a devant lui, ou 0. */
+    private int facing(Figure who) {
+        Vec look = Vec.heading(who.yaw);
+        Figure best = null;
+        double near = 24;
+        for (Figure f : scene.figures) {
+            if (f == who || f.hidden || !f.isBody()) continue;
+            double dx = f.x - who.x, dz = f.z - who.z, far = Math.hypot(dx, dz);
+            if (far < .5 || far >= near || (dx * look.x() + dz * look.z()) / far < .6) continue;
+            best = f;
+            near = far;
+        }
+        return best == null ? 0 : best.id;
+    }
+
+    /** Change celui qui lance une attaque et celui qui la reçoit. Elle rejoint celui qu'elle suit. */
+    public void link(Figure attack, int from, int to) {
+        Figure before = scene.anchor(attack);
+        attack.from = from;
+        attack.to = to;
+        Figure after = scene.anchor(attack);
+        if (after != null && after != before) home(attack);
+    }
+
+    /** Remet une attaque là où elle naît : sur celui qu'elle suit. */
+    public void home(Figure attack) {
+        Figure who = scene.anchor(attack);
+        if (who == null) return;
+        attack.x = who.x;
+        attack.y = who.y;
+        attack.z = who.z;
+        attack.yaw = who.yaw;
+        attack.leanForward = 0;
+    }
+
+    /** Vrai si on a déplacé ou tourné cette attaque par rapport à celui qu'elle suit. */
+    public boolean away(Figure attack) {
+        Figure who = scene.anchor(attack);
+        return who != null && (Math.abs(attack.x - who.x) + Math.abs(attack.y - who.y) + Math.abs(attack.z - who.z) > 1e-4
+                || Math.abs(Ease.wrap(attack.yaw - who.yaw)) > .01 || attack.leanForward != 0);
+    }
+
+    /** Vise la caméra : l'attaque arrive droit sur celui qui regarde la photo. */
+    public void aimAtCamera(Figure attack) {
+        attack.to = Figure.SPOT;
+        attack.aimX = scene.camera.x;
+        attack.aimY = scene.camera.y;
+        attack.aimZ = scene.camera.z;
+        attack.impact = false;
+    }
+
+    /** Arrête une attaque au moment où il y a le plus à voir. */
+    public void strongest(Figure attack) {
+        game.between(() -> {
+            if (scene.find(attack.id) != attack) return;
+            attack.moment = game.strongest(attack);
+            commit();
+        });
     }
 
     /** Enlève tous les personnages. Le ciel et les vues restent : une nouvelle scène commence souvent au même endroit. */
@@ -306,7 +394,7 @@ public final class Studio {
     }
 
     public void duplicate() {
-        List<Integer> copies = chosen().stream().map(f -> scene.copy(f).id).toList();
+        List<Integer> copies = scene.copy(chosen()).stream().map(f -> f.id).toList();
         if (copies.isEmpty()) return;
         select(copies.getFirst());
         also.addAll(copies.subList(1, copies.size()));
@@ -314,14 +402,24 @@ public final class Studio {
 
     public void delete() {
         scene.figures.removeAll(chosen());
+        scene.unlink();
         select(0);
+    }
+
+    /** Enlève un seul élément de la scène, choisi ou non. */
+    public void remove(Figure f) {
+        scene.figures.remove(f);
+        scene.unlink();
+        also.remove(f.id);
+        if (selected == f.id) select(0);
     }
 
     /** Mélange en foule les personnages choisis. */
     public void crowd(Crowd crowd) {
-        if (figure() == null) return;
+        List<Figure> models = chosen().stream().filter(f -> !f.isAttack()).toList();
+        if (models.isEmpty()) return;
         commit();
-        crowdFrom = List.copyOf(chosen().stream().map(f -> f.id).toList());
+        crowdFrom = List.copyOf(models.stream().map(f -> f.id).toList());
         crowdMade = List.of();
         spread(crowd);
     }
@@ -336,7 +434,7 @@ public final class Studio {
 
     /** Ce que la foule mélange, ou mélangera. */
     public List<Figure> crowdModels() {
-        return crowding() ? crowdFrom.stream().map(scene::find).toList() : chosen();
+        return crowding() ? crowdFrom.stream().map(scene::find).toList() : chosen().stream().filter(f -> !f.isAttack()).toList();
     }
 
     /** Refait la foule si un réglage a changé. */
@@ -349,6 +447,7 @@ public final class Studio {
     /** Enlève la foule et garde les modèles. */
     public void clearCrowd() {
         scene.figures.removeIf(f -> crowdMade.contains(f.id));
+        scene.unlink();
         crowdMade = List.of();
         select(crowdFrom.getFirst());
         also.addAll(crowdFrom.subList(1, crowdFrom.size()));
@@ -689,19 +788,22 @@ public final class Studio {
             notice = game.text("photostudio.error.read", name);
             return;
         }
-        Figure first = kept.figures.getFirst(), at = first.snapshot();
+        Figure first = kept.figures.stream().filter(f -> !f.isAttack()).findFirst().orElse(kept.figures.getFirst()), at = first.snapshot();
         double x = first.x, y = first.y, z = first.z;
         game.bringInFront(at);
         double turn = Math.toRadians(at.yaw - first.yaw), cos = Math.cos(turn), sin = Math.sin(turn);
-        List<Integer> made = new ArrayList<>();
         for (Figure f : kept.figures) {
-            double dx = f.x - x, dz = f.z - z;
+            double dx = f.x - x, dz = f.z - z, ax = f.aimX - x, az = f.aimZ - z;
             f.x = at.x + dx * cos - dz * sin;
             f.y = at.y + f.y - y;
             f.z = at.z + dx * sin + dz * cos;
             f.yaw += (float) Math.toDegrees(turn);
-            made.add(scene.add(f).id);
+            if (f.to != Figure.SPOT) continue;
+            f.aimX = at.x + ax * cos - az * sin;
+            f.aimY = at.y + f.aimY - y;
+            f.aimZ = at.z + ax * sin + az * cos;
         }
+        List<Integer> made = scene.join(kept.figures).stream().map(f -> f.id).toList();
         select(made.getFirst());
         also.addAll(made.subList(1, made.size()));
     }

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /** Tout ce qui se règle sur un personnage. Un Pokémon a les mêmes rubriques qu'un joueur ou qu'un mob. */
 final class ActorTab {
@@ -25,6 +26,7 @@ final class ActorTab {
     private final Editor e;
     private final Studio studio;
     private final Kit k;
+    private final FacePanel face;
     private final Crowd crowd = new Crowd();
     private String castName = "";
     /** Tirer sur la largeur change aussi la hauteur et l'épaisseur. */
@@ -34,6 +36,7 @@ final class ActorTab {
         this.e = e;
         this.studio = e.studio;
         this.k = e.kit;
+        face = new FacePanel(e);
     }
 
     void draw(Rows r) {
@@ -52,16 +55,108 @@ final class ActorTab {
         }
         int many = studio.chosen().size();
         r.title(many > 1 ? e.t("chosen", many) : studio.name(f));
+        if (f.isAttack()) {
+            attack(r, f);
+            return;
+        }
         if (r.section(Sign.PERSON, "part.who", true, null)) who(r, f);
+        if (f.isPlayer()) face.draw(r, f);
         if (f.isBody() && r.section(Sign.BAG, "gear", true, worn(f))) gear(r, f);
         if (r.section(Sign.AXES, "part.place", true, null)) place(r, f);
         if (r.section(Sign.WHEEL, "part.effects", false, null)) effects(r, f);
         if (r.section(Sign.TWO, "part.copies", false, null)) copies(r);
-        if (r.section(Sign.DISK, "part.keep", false, null)) {
+        keep(r, "part.keep");
+    }
+
+    private void keep(Rows r, String title) {
+        if (r.section(Sign.DISK, title, false, null)) {
             castName = r.field("cast", null, castName, e.t("name"));
             if (r.button(Sign.DISK, e.t("cast.save"), !castName.isBlank())) studio.saveCast(castName);
         }
         r.done();
+    }
+
+    // Une attaque
+
+    private void attack(Rows r, Figure f) {
+        Game.Attack what = studio.game.attack(f);
+        if (r.section(Sign.SWORD, "part.attack", true, null)) {
+            if (chosen(r, e.t("attack"), f.role, studio.name(f), false) == 1) e.picker.show(Figure.ATTACK, f.id);
+            // Un impact se voit surtout sur celui qui le reçoit : on le demande d'abord.
+            if (f.isImpact()) {
+                fighter(r, "attack.on", f.to, List.of(0), id -> studio.link(f, f.from, id));
+                fighter(r, "attack.by", f.from, List.of(0), id -> studio.link(f, id, f.to));
+            } else {
+                fighter(r, "attack.from", f.from, List.of(0), id -> studio.link(f, id, f.to));
+                fighter(r, "attack.to", f.to, List.of(0, Figure.SPOT), id -> {
+                    if (id == Figure.SPOT) studio.aimAtCamera(f);
+                    else studio.link(f, f.from, id);
+                });
+            }
+            if (f.to == Figure.SPOT) {
+                if (r.button(Sign.CAMERA, e.t("attack.aim"))) studio.aimAtCamera(f);
+                f.aimX = r.number("aimX", e.t("attack.spot") + " X", f.aimX, .1, 2);
+                f.aimY = r.number("aimY", "Y", f.aimY, .1, 2);
+                f.aimZ = r.number("aimZ", "Z", f.aimZ, .1, 2);
+            } else if (f.to == 0 && !f.isImpact()) {
+                f.reach = Math.max(.1f, r.slider("reach", e.t("attack.reach"), f.reach, .5f, 30, 6, .5, 1));
+            }
+            r.title(e.t("moment"));
+            f.alive = r.check(e.t("attack.loop"), f.alive);
+            if (!f.alive) {
+                f.moment = Math.max(0, r.slider("moment", e.t("attack.moment"), f.moment, 0, what == null ? 5 : what.length(), 0, .05, 2));
+                if (r.button(Sign.WHEEL, e.t("attack.strongest"), what != null)) studio.strongest(f);
+            }
+            f.seed += r.step(e.t("attack.seed"), String.valueOf(f.seed));
+            if (what != null && what.acts()) f.acted = r.check(e.t("attack.acted"), f.acted);
+            if (what != null && what.hits() && !f.isImpact()) f.impact = r.check(e.t("attack.hits"), f.impact);
+        }
+        if (r.section(Sign.AXES, "part.place", true, null)) {
+            if (studio.away(f) && r.button(Sign.BACK, e.t(f.isImpact() ? "attack.home.target" : "attack.home"))) studio.home(f);
+            r.title(e.t("position"));
+            f.x = r.number("x", "X", f.x, .1, 2);
+            f.y = r.number("y", "Y", f.y, .1, 2);
+            f.z = r.number("z", "Z", f.z, .1, 2);
+            // Avec une cible, sa direction est déjà donnée.
+            if (f.to == 0 || f.isImpact() && f.from == 0) {
+                f.yaw = r.slider("yaw", e.t("yaw"), Editor.wrap(f.yaw), -180, 180, 0, 5, 0);
+                if (!f.isImpact()) f.leanForward = r.slider("leanF", e.t("attack.pitch"), f.leanForward, -90, 90, 0, 5, 0);
+            }
+            f.scale = size(r, "scale", e.t("scale"), f.scale);
+        }
+        if (r.section(Sign.WHEEL, "part.effects", false, null)) {
+            f.opacity = r.percent("opacity", e.t("opacity"), f.opacity, 0, 1);
+            r.color("tint", e.t("tint"), f.tint, 0xFFFFFF, c -> f.tint = c);
+            f.hidden = r.check(e.t("hidden"), f.hidden);
+            if (r.button(Sign.TWO, e.t("copy.one"))) studio.duplicate();
+        }
+        keep(r, "part.keep.attack");
+    }
+
+    /** Le choix d'un personnage de la scène. @param others ce qu'on peut choisir d'autre : 0 pour personne, {@link Figure#SPOT} pour la caméra */
+    private void fighter(Rows r, String key, int now, List<Integer> others, IntConsumer use) {
+        List<String> all = new ArrayList<>(others.stream().map(String::valueOf).toList());
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        for (int id : others) names.put(String.valueOf(id), e.t(id == Figure.SPOT ? "attack.camera" : key + ".none"));
+        for (Figure g : studio.scene.figures) {
+            if (g.isAttack()) continue;
+            String name = studio.name(g), one = name;
+            for (int i = 2; names.containsValue(one); i++) one = name + " " + i;
+            names.put(String.valueOf(g.id), one);
+            all.add(String.valueOf(g.id));
+        }
+        r.choice(key, e.t(key), String.valueOf(now), all, id -> names.getOrDefault(id, names.get("0")), null, id -> use.accept(Integer.parseInt(id)));
+    }
+
+    /** Les attaques qu'un personnage lance, ou qu'il reçoit s'il n'y a pas de lanceur. */
+    private void attacks(Rows r, Figure f) {
+        for (Figure a : List.copyOf(studio.scene.figures)) {
+            if (!a.isAttack() || studio.scene.anchor(a) != f) continue;
+            int hit = r.item(Sign.SWORD, studio.name(a), Sign.BIN, e.t("clear"));
+            if (hit == 1) studio.select(a.id);
+            if (hit == 2) studio.remove(a);
+        }
+        if (r.button(Sign.SWORD, e.t("attack.throw"))) e.picker.show(Figure.ATTACK, 0);
     }
 
     // Qui
@@ -189,6 +284,7 @@ final class ActorTab {
         f.alive = r.check(e.t("alive"), f.alive);
         if (!f.alive) f.moment = Math.max(0, r.slider("moment", e.t("moment"), f.moment, 0, 10, 0, .05, 2));
         f.stride = r.percent("stride", e.t("stride"), f.stride, 0, 0);
+        attacks(r, f);
     }
 
     private String action(String id) {
