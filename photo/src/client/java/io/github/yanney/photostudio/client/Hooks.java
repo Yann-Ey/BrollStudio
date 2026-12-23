@@ -304,6 +304,7 @@ public final class Hooks {
         Fighter.posed(e, model, posed, pose);
         if (stage().open()) stage().remember(f, posed, pose);
         stage().outfit.draw(e, f, posed, pose, buffers, light);
+        stage().faces.draw(e, f, posed, pose, buffers, light);
     }
 
     public static void restore() {

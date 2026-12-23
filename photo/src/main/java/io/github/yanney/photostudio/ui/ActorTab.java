@@ -26,6 +26,7 @@ final class ActorTab {
     private final Editor e;
     private final Studio studio;
     private final Kit k;
+    private final FacePanel face;
     private final Crowd crowd = new Crowd();
     private String castName = "";
     /** Tirer sur la largeur change aussi la hauteur et l'épaisseur. */
@@ -35,6 +36,7 @@ final class ActorTab {
         this.e = e;
         this.studio = e.studio;
         this.k = e.kit;
+        face = new FacePanel(e);
     }
 
     void draw(Rows r) {
@@ -58,6 +60,7 @@ final class ActorTab {
             return;
         }
         if (r.section(Sign.PERSON, "part.who", true, null)) who(r, f);
+        if (f.isPlayer()) face.draw(r, f);
         if (f.isBody() && r.section(Sign.BAG, "gear", true, worn(f))) gear(r, f);
         if (r.section(Sign.AXES, "part.place", true, null)) place(r, f);
         if (r.section(Sign.WHEEL, "part.effects", false, null)) effects(r, f);

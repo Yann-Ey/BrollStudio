@@ -22,9 +22,7 @@ import io.github.yanney.photostudio.ui.Fair;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -800,8 +798,14 @@ final class StudioScreen extends Screen implements Board {
         g.pose().popPose();
     }
 
-    void face(PlayerSkin skin, int x, int y, int size) {
-        PlayerFaceRenderer.draw(g, skin, x, y, size);
+    /** @param drawn l'expression à poser sur ce visage, ou {@code null} @param front devant la deuxième couche du skin */
+    void face(ResourceLocation skin, ResourceLocation drawn, boolean front, int x, int y, int size) {
+        g.blit(skin, x, y, size, size, 8, 8, 8, 8, 64, 64);
+        if (drawn != null && !front) g.blit(drawn, x, y, size, size, 0, 0, 1, 1, 1, 1);
+        RenderSystem.enableBlend();
+        g.blit(skin, x, y, size, size, 40, 8, 8, 8, 64, 64);
+        RenderSystem.disableBlend();
+        if (drawn != null && front) g.blit(drawn, x, y, size, size, 0, 0, 1, 1, 1, 1);
     }
 
     io.github.yanney.photostudio.Game.Shown card(Gallery gallery, java.nio.file.Path image, String title, boolean light, int x, int y, int w, int h) {

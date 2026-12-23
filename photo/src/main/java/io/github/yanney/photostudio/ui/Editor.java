@@ -526,7 +526,8 @@ public final class Editor implements Rows.Host {
             boolean on = studio.chosen(f.id), main = f.id == studio.selected, hover = kit.over(bx, y, FACE, FACE);
             kit.c.fill(bx, y, bx + FACE, y + FACE, main ? kit.accent : on ? 0xFF000000 | studio.settings.others : hover ? Kit.DIM : Kit.EDGE);
             kit.c.fill(bx + 1, y + 1, bx + FACE - 1, y + FACE - 1, on ? Kit.mix(Kit.WELL, kit.accent, .22f) : Kit.WELL);
-            studio.game.icon(f.role, bx + 4, y + 4, 16);
+            if (f.isPlayer()) studio.game.face(f, f.face, bx + 4, y + 4, 16);
+            else studio.game.icon(f.role, bx + 4, y + 4, 16);
             if (f.hidden) {
                 kit.c.raise();
                 kit.c.fill(bx + 1, y + 1, bx + FACE - 1, y + FACE - 1, 0xA0141119);

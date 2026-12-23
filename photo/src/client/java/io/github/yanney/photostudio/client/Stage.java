@@ -14,6 +14,8 @@ import io.github.yanney.photostudio.actor.Costume;
 import io.github.yanney.photostudio.film.Shaders;
 import io.github.yanney.photostudio.math.Ease;
 import io.github.yanney.photostudio.model.Bones;
+import io.github.yanney.photostudio.model.Face;
+import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.Album;
@@ -95,6 +97,7 @@ final class Stage implements Game {
     final Cast cast;
     final Props props;
     final Outfit outfit;
+    final Faces faces = new Faces();
     final Attacks attacks;
     final View view = new View();
     private final Map<Integer, List<Limbs.Spot>> spots = new HashMap<>();
@@ -105,7 +108,7 @@ final class Stage implements Game {
     private final Map<String, List<String>> known = new HashMap<>();
     private final Map<String, ItemStack> icons = new HashMap<>();
     /** Des joueurs qui ne sont pas dans la scène, seulement pour leur visage dans les menus. */
-    private final Map<String, FigurePlayer> faces = new HashMap<>();
+    private final Map<String, FigurePlayer> heads = new HashMap<>();
     /** Où étaient les personnages posés au sol à l'image d'avant. */
     private final Map<Integer, Vec3> stood = new HashMap<>();
     private Shooting shooting;
@@ -219,7 +222,7 @@ final class Stage implements Game {
         snapshot = null;
         screen = null;
         spots.clear();
-        faces.clear();
+        heads.clear();
         stood.clear();
         studio.commit();
         studio.saveLast();
@@ -517,13 +520,25 @@ final class Stage implements Game {
     @Override
     public void icon(String role, int x, int y, int size) {
         if (screen == null) return;
-        if (role.startsWith(Figure.PLAYER)) screen.face(face(role).getSkin(), x, y, size);
+        if (role.startsWith(Figure.PLAYER)) screen.face(player(role).getSkin().texture(), null, false, x, y, size);
         else screen.icon(icons.computeIfAbsent(role, this::stack), x, y, size);
     }
 
-    private FigurePlayer face(String role) {
+    @Override
+    public void face(Figure f, Face face, int x, int y, int size) {
+        if (screen == null) return;
+        ResourceLocation skin = player(f.role).getSkin().texture();
+        screen.face(skin, face == null || face.neutral() ? null : faces.image(skin, face), face != null && face.front, x, y, size);
+    }
+
+    @Override
+    public FacePaint.Traits features(Figure f) {
+        return faces.traits(player(f.role).getSkin().texture());
+    }
+
+    private FigurePlayer player(String role) {
         for (Figure f : studio.scene.figures) if (f.role.equals(role) && cast.entity(f) instanceof FigurePlayer p) return p;
-        return faces.computeIfAbsent(role, r -> new FigurePlayer(mc.level, Costume.parse(r.substring(Figure.PLAYER.length()), studio.folder)));
+        return heads.computeIfAbsent(role, r -> new FigurePlayer(mc.level, Costume.parse(r.substring(Figure.PLAYER.length()), studio.folder)));
     }
 
     @Override

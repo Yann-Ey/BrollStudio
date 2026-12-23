@@ -1,5 +1,7 @@
 package io.github.yanney.photostudio;
 
+import io.github.yanney.photostudio.model.Face;
+import io.github.yanney.photostudio.model.FacePaint;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.PhotoSettings;
@@ -38,6 +40,12 @@ public interface Game {
 
     /** Dessine une petite image carrée de ce rôle : la tête d'un joueur, le portrait d'un Pokémon, un objet. */
     void icon(String role, int x, int y, int size);
+
+    /** Dessine la tête d'un joueur avec cette expression, ou la sienne si elle est {@code null}. */
+    void face(Figure f, Face face, int x, int y, int size);
+
+    /** Ce qu'on reconnaît sur le visage du skin d'un joueur : la couleur de ses yeux, de sa peau… {@code null} s'il n'est pas lisible. */
+    FacePaint.Traits features(Figure f);
 
     /** Vrai si ce corps sait porter lui-même une armure et tenir un objet dans chaque main. */
     boolean human(Figure f);

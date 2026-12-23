@@ -166,6 +166,7 @@ public final class PhotoScene {
             f.cracks = Math.clamp(f.cracks, 0, 10);
             f.gear = whole(f.gear);
             if (!(f.reach > 0)) f.reach = 6;
+            if (f.face != null) f.face.mend();
         }
         unlink();
         if (variants == null) variants = new ArrayList<>();

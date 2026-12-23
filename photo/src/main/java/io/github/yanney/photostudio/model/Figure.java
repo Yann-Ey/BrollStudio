@@ -98,6 +98,8 @@ public final class Figure {
     public boolean acted = true;
     /** L'attaque montre aussi ce qui se passe sur sa cible. */
     public boolean impact = true;
+    /** L'expression dessinée sur le visage d'un joueur, ou {@code null} pour celui de son skin. */
+    public Face face;
 
     private static String[] blank() {
         return new String[] {"", "", "", "", "", ""};
@@ -197,6 +199,7 @@ public final class Figure {
         String main = gear[0];
         gear[0] = gear[1];
         gear[1] = main;
+        if (face != null) face = face.mirrored();
     }
 
     /** Le personnage tel qu'il était : à comparer plus tard avec {@link #follow}. */
@@ -240,6 +243,13 @@ public final class Figure {
             if (after.seed != before.seed) seed = after.seed;
             acted = after.acted != before.acted ? after.acted : acted;
             impact = after.impact != before.impact ? after.impact : impact;
+        }
+        if (after.face == null && before.face != null) {
+            face = null;
+        } else if (after.face != null) {
+            Face now = face == null ? new Face() : face.copy();
+            now.follow(before.face == null ? new Face() : before.face, after.face);
+            face = now.equals(new Face()) ? null : now;
         }
         if (after.moment != before.moment) moment = after.moment;
         if (after.stride != before.stride) stride = after.stride;
