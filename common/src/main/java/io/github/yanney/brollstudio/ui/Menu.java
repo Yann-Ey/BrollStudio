@@ -5,6 +5,7 @@ import io.github.yanney.brollstudio.actor.Take;
 import io.github.yanney.brollstudio.camera.CameraMove;
 import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Settings;
+import io.github.yanney.brollstudio.film.Shaders;
 import io.github.yanney.brollstudio.film.Shot;
 import io.github.yanney.brollstudio.math.Vec;
 import io.github.yanney.brollstudio.moment.Kind;
@@ -295,6 +296,13 @@ public final class Menu {
         set.autoExport = check("auto_export", set.autoExport, x, row + 20, w - 4);
         if (set.link && ui.button(tr("link.how"), x + half, row, half - 4, 17, Look.WOOD, false, true)) studio.game.openFolder(ObsFile.folder());
         if (ui.button(tr("folder"), x, bottom - 20, bw - 4, 20, Look.WOOD, false, true)) studio.game.openFolder(studio.game.folder());
+        List<String> packs = Shaders.list();
+        if (packs.isEmpty()) return;
+        String pack = set.exportShader(packs);
+        int d = ui.stepper(tr("export_shader"), pack.isEmpty() ? tr("export_shader.game") : pack.replaceFirst("(?i)\\.zip$", ""), x + bw, bottom - 32, w - bw);
+        // Avant le premier : celui du jeu.
+        int at = Math.floorMod(packs.indexOf(pack) + 1 + d, packs.size() + 1);
+        if (d != 0) set.exportShader = at == 0 ? "" : packs.get(at - 1);
     }
 
     /** Tout est coché d'origine : décocher un moment le rend muet. */
@@ -319,7 +327,7 @@ public final class Menu {
         int left = w * 52 / 100, label = 58, bw = (left - label) / 2, row = y - 3;
         // Un K.O. est déjà dans le plan de son combat.
         List<Kind> kinds = Arrays.stream(Kind.values()).filter(k -> k != Kind.CUT && k != Kind.KO && (!k.cobblemon() || studio.game.cobblemon())).toList();
-        int high = Math.min(15, (bottom - 18 - row) / kinds.size());
+        int high = Math.min(15, (bottom - row) / kinds.size());
         for (Kind k : kinds) {
             ui.c.text(Fair.fit(ui.c, tr("plan.for." + k.id()), label - 4), x, row + (high - 9) / 2, Fair.CREAM);
             List<Plan> now = set.plans(k);
@@ -334,10 +342,6 @@ public final class Menu {
             row += high;
         }
         boolean ready = studio.moments.inReplay(), replay = studio.moments.replaying();
-        int side = replay ? left / 2 : left;
-        set.outside = check("outside", set.outside, x, bottom - 17, side - 3);
-        if (replay && ui.button(tr(sure ? "plan.sure" : "plan.all"), x + side, bottom - 17, left - side - 3, 17, Look.CLOTH, false, true)) all();
-
         int rx = x + left + 4, rw = w - left - 4, half = (rw + 3) / 2;
         plan = Math.clamp(plan, 0, set.plans.size() - 1);
         Plan p = set.plans.get(plan);
@@ -378,7 +382,9 @@ public final class Menu {
         p.speed = step(PACES, p.speed, ui.stepper(tr("speed"), "x" + one(p.speed), rx + 2 * last, top, last - 3));
         p.before = seconds(p.before, ui.stepper(tr("plan.before"), p.before + " s", rx, top, half - 3), 0);
         p.after = seconds(p.after, ui.stepper(tr("plan.after"), p.after + " s", rx + half, top, half - 3), 1);
-        int by = bottom - 20, third = rw / 4;
+        int by = bottom - 20, third = rw / 4, middle = replay ? rw * 56 / 100 : rw + 3;
+        set.outside = check("outside", set.outside, rx, by - 20, middle - 3);
+        if (replay && ui.button(tr(sure ? "plan.sure" : "plan.all"), rx + middle, by - 20, rw - middle, 17, Look.CLOTH, false, true)) all();
         if (ui.button(tr("plan.copy"), rx, by, third - 2, 20, Look.WOOD, false, true)) {
             set.plans.add(p.copy(set.freeName(tr("plan.new"))));
             plan = set.plans.size() - 1;

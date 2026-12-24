@@ -107,4 +107,18 @@ class FilmTest {
         assertEquals(0, p.waitFor(), out);
         return out;
     }
+
+    @Test
+    void complementaryDressesTheExportsUntilThePlayerChooses() {
+        Settings set = new Settings();
+        List<String> packs = List.of("BSL_v8.zip", "ComplementaryReimagined_r5.zip");
+        assertEquals("ComplementaryReimagined_r5.zip", set.exportShader(packs));
+        assertEquals("", set.exportShader(List.of("BSL_v8.zip")));
+        assertEquals("Complementary_r5.10.1.zip", set.exportShader(List.of("Complementary_r5.10.1.zip", "Complementary_r5.4.zip", "Complementary_r5.9.zip")), "la plus récente");
+        set.exportShader = "";
+        assertEquals("", set.exportShader(packs), "comme en jeu");
+        set.exportShader = "BSL_v8.zip";
+        assertEquals("BSL_v8.zip", set.exportShader(packs));
+        assertEquals("", set.exportShader(List.of()), "le fichier a été enlevé");
+    }
 }

@@ -27,12 +27,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.client.resources.sounds.SoundInstance;
 
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.Iterator;
-import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 public final class BrollStudioClient implements ClientModInitializer {
@@ -43,12 +39,9 @@ public final class BrollStudioClient implements ClientModInitializer {
             CUT = key("cut", InputConstants.KEY_F10);
     /** Objets déjà fabriqués depuis l'arrivée dans ce monde. */
     private static final Set<Item> crafted = new HashSet<>();
-    /** Pokémon qui viennent d'apparaître : leurs données arrivent un peu après eux. */
-    private final List<PokemonEntity> arrivals = new ArrayList<>();
     private final Balls balls = new Balls();
-    /** Shiny et légendaires chargés autour du joueur, pas encore vus. */
-    private final List<PokemonEntity> rares = new ArrayList<>();
-    private final Set<UUID> seen = new HashSet<>();
+    private final Rares rares = new Rares();
+    private final Evolutions evolutions = new Evolutions();
     private boolean dead;
     /** La partie ou le replay en cours, ou {@code null}. */
     private ClientPacketListener connection;
@@ -106,7 +99,7 @@ public final class BrollStudioClient implements ClientModInitializer {
         });
         ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof EmptyPokeBallEntity ball) balls.thrown(ball);
-            if (entity instanceof PokemonEntity p && p.getId() > 0) arrivals.add(p);
+            if (entity instanceof PokemonEntity p && p.getId() > 0) rares.loaded(p);
         });
     }
 
@@ -117,13 +110,12 @@ public final class BrollStudioClient implements ClientModInitializer {
         crafted.clear();
         game.forget();
         ReplayRepair.forget();
-        arrivals.clear();
         balls.clear();
         rares.clear();
-        seen.clear();
+        evolutions.clear();
     }
 
-    private static String name(Pokemon pokemon) {
+    static String name(Pokemon pokemon) {
         return pokemon.getSpecies().getTranslatedName().getString();
     }
 
@@ -153,27 +145,8 @@ public final class BrollStudioClient implements ClientModInitializer {
         while (CUT.consumeClick()) studio.moments.pressed(Kind.CUT);
         // Une interface ouverte (Échap) pendant un plan se verrait à l'image : elle arrête le tournage.
         if (studio.director.filming() && mc.screen != null) studio.director.stop();
-        for (Iterator<PokemonEntity> it = arrivals.iterator(); it.hasNext(); ) {
-            PokemonEntity p = it.next();
-            if (p.isRemoved()) it.remove();
-            else if (p.tickCount > 5) {
-                it.remove();
-                if (p.getOwnerUUID() != null) continue;
-                var pokemon = p.getPokemon();
-                if (pokemon.getShiny() || pokemon.isLegendary() || pokemon.isMythical() || pokemon.isUltraBeast()) rares.add(p);
-            }
-        }
-        // Un shiny dans une grotte ne vaut rien tant que le joueur ne l'a pas vu.
-        if (mc.player.tickCount % 5 == 0) for (Iterator<PokemonEntity> it = rares.iterator(); it.hasNext(); ) {
-            PokemonEntity p = it.next();
-            if (p.isRemoved()) it.remove();
-            else if (game.sees(p)) {
-                it.remove();
-                game.star = p;
-                // Un Pokémon qui s'éloigne puis revient est rechargé par le jeu.
-                if (seen.add(p.getUUID())) studio.moments.happened(p.getPokemon().getShiny() ? Kind.SHINY : Kind.LEGENDARY, name(p.getPokemon()));
-            }
-        }
+        rares.tick(mc, game);
+        if (mc.player.tickCount % 5 == 0) evolutions.tick();
         balls.tick();
         boolean now = mc.player.isDeadOrDying();
         if (now && !dead) studio.moments.happened(Kind.DEATH);

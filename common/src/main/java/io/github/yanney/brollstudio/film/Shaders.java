@@ -58,12 +58,31 @@ public final class Shaders {
         }
     }
 
+    private static final String ON = "+", OFF = "-";
+
+    /** De quoi tout remettre avec {@link #restore} : aussi le shader choisi mais éteint. */
+    public static String state() {
+        if (!PRESENT) return "";
+        try {
+            return ((boolean) config("areShadersEnabled", null, null) ? ON : OFF) + ((java.util.Optional<?>) config("getShaderPackName", null, null)).map(Object::toString).orElse("");
+        } catch (ReflectiveOperationException e) {
+            return "";
+        }
+    }
+
+    public static void restore(String state) {
+        if (PRESENT && !state.isEmpty()) set(state.substring(1), state.startsWith(ON));
+    }
+
     public static boolean use(String pack) {
         if (!PRESENT) return pack.isEmpty();
-        if (pack.equals(current())) return true;
+        return pack.equals(current()) || set(pack, !pack.isEmpty());
+    }
+
+    private static boolean set(String pack, boolean on) {
         try {
             if (!pack.isEmpty()) config("setShaderPackName", String.class, pack);
-            config("setShadersEnabled", boolean.class, !pack.isEmpty());
+            config("setShadersEnabled", boolean.class, on);
             config("save", null, null);
             iris("reload");
             return true;

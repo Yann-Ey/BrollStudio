@@ -67,12 +67,14 @@ final class Tools {
     private volatile Export current;
     /** L'export de Flashback qui fait {@code current}, ou {@code null} s'il n'a pas pu partir. */
     private Object job;
+    private final Dress dress;
     /** Le dernier export de tous les plans a été annulé. */
     private boolean stopped;
 
     Tools(Studio studio, Premiere premiere) {
         this.studio = studio;
         this.premiere = premiere;
+        dress = new Dress(studio);
         add("etat", "Où en est le jeu : replays disponibles, replay ouvert, moments marqués, plans, préréglages, shaders, exports.", "{}", true, a -> List.of(state()));
         add("ouvrir_replay", "Ouvre un replay. Impossible pendant une partie normale. Rappeler « etat » pour savoir quand il est prêt.", """
                 {"nom": {"type": "string", "description": "Nom du fichier donné par « etat »"}}""", false, this::open, "nom");
@@ -104,7 +106,7 @@ final class Tools {
                 {"plan": {"type": "integer"}, "ticks": {"type": "array", "items": {"type": "integer"}, "maxItems": 8}}""", true, this::look, "plan");
         add("exporter", "Met des plans en file d'export vers le dossier brollstudio/videos. Le jeu est occupé pendant ce temps : suivre avec « etat ».", """
                 {"plans": {"type": "array", "items": {"type": "integer"}, "minItems": 1},
-                 "qualite": {"type": "string", "enum": ["apercu", "finale"], "description": "apercu : 960x540 à 30 images par seconde. finale : 3840x2160 à 60."}}""", false, this::export, "plans", "qualite");
+                 "qualite": {"type": "string", "enum": ["apercu", "finale"], "description": "apercu : 960x540 à 30 images par seconde. finale : 3840x2160 à 60, avec le shader d'export réglé dans le menu, sauf si « choisir_shader » a servi."}}""", false, this::export, "plans", "qualite");
         add("choisir_shader", "Change le shader d'Iris, pour l'image et les exports. Vide : aucun shader.", """
                 {"nom": {"type": "string"}}""", false, this::shader, "nom");
     }
@@ -545,6 +547,19 @@ final class Tools {
         return file;
     }
 
+    /** À chaque tick, même au menu : un export coupé par la fermeture du jeu laisse le shader à remettre au lancement suivant. */
+    void rest() {
+        if (studio.game.loading()) return;
+        if (!studio.game.playing()) synchronized (waiting) {
+            // Le replay a été fermé pendant un export.
+            waiting.clear();
+            current = null;
+        }
+        if (busy()) return;
+        dress.off();
+        if (!studio.moments.replaying()) dress.closed();
+    }
+
     /** Un export à la fois, lancé entre deux images. */
     void tick() {
         Export next = current;
@@ -573,6 +588,7 @@ final class Tools {
                     waiting.clear();
                     return;
                 }
+                if (waiting.peek().full && !dress.on(System.currentTimeMillis())) return;
                 current = next = waiting.poll();
             }
             Vec from = studio.game.self(1).feet();
@@ -612,6 +628,7 @@ final class Tools {
         return inGame(() -> {
             if (!name.isEmpty() && !Shaders.list().contains(name)) throw new Refused("Shader inconnu. Disponibles : " + Shaders.list());
             if (!Shaders.use(name)) throw new Refused("Iris n'est pas installé ou a refusé ce shader.");
+            dress.chosen();
             return List.of(name.isEmpty() ? "Sans shader." : "Shader : " + name);
         });
     }

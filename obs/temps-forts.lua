@@ -9,7 +9,7 @@ local KEEP, CUT = "keep", "cut"
 -- Couleurs de Premiere, écrites alpha, bleu, vert, rouge.
 local YELLOW, RED, PURPLE, GREEN, ORANGE, BLUE, CYAN =
   0xFF2BA1D0, 0xFF362CD2, 0xFFB18BAF, 0xFF378671, 0xFF246FE9, 0xFFFC8D42, 0xFFD6F419
-local COLOR = { [CUT] = RED, shiny = PURPLE, legendary = PURPLE, capture = GREEN, death = ORANGE,
+local COLOR = { [CUT] = RED, shiny = PURPLE, legendary = PURPLE, capture = GREEN, evolution = GREEN, death = ORANGE, lost = ORANGE,
   dimension = BLUE, platform = BLUE, advancement = CYAN, craft = CYAN } -- le reste en jaune
 
 -- Deux moments du jeu aussi proches (une capture et son succès) font un seul repère.

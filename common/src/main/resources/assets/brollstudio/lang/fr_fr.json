@@ -180,5 +180,13 @@
   "brollstudio.menu.plan.for.fall": "Chute",
   "brollstudio.menu.plan.for.miss": "Ball ratée",
   "brollstudio.menu.plan.for.try": "Essai",
-  "brollstudio.menu.auto_export": "Exporter les plans tout seul, au menu, après 3 min sans personne"
+  "brollstudio.menu.auto_export": "Exporter les plans tout seul, au menu, après 3 min sans personne",
+  "brollstudio.moment.evolution": "Évolution de %s en %s",
+  "brollstudio.moment.lost": "Perdu : %s",
+  "brollstudio.menu.mark.evolution": "Évolution",
+  "brollstudio.menu.mark.lost": "Shiny perdu",
+  "brollstudio.menu.plan.for.evolution": "Évolution",
+  "brollstudio.menu.plan.for.lost": "Perdu",
+  "brollstudio.menu.export_shader": "Shader des exports en 4K",
+  "brollstudio.menu.export_shader.game": "Comme en jeu"
 }

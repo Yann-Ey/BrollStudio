@@ -38,6 +38,8 @@ final class Montage {
     private record Piece(Media media, int start, int stop, int in, int whole) {}
 
     private static final String TRACKS = "</track></video>";
+    /** La description complète du rush : la première fois seulement, ensuite le fichier ne donne plus que son numéro. */
+    private static final Pattern RUSH = Pattern.compile("<file id=\"file-1\"><name>([^<]*)</name>.*?</file>", Pattern.DOTALL);
     private static final Pattern SEQUENCE = Pattern.compile("(<sequence [^>]*><name>[^<]*</name>)<duration>(\\d+)</duration>(<rate><timebase>(\\d+)</timebase><ntsc>(\\w+)</ntsc></rate>)"),
             HEIGHT = Pattern.compile("<format><samplecharacteristics>.*?<height>(\\d+)</height>");
 
@@ -81,30 +83,65 @@ final class Montage {
             added.append("</track>");
         }
         StringBuilder out = new StringBuilder(marks).insert(end + "</track>".length(), added);
-        return out.replace(sequence.start(), sequence.end(), sequence.group(1) + "<duration>" + length + "</duration>" + sequence.group(3)).toString();
+        out.replace(sequence.start(), sequence.end(), sequence.group(1) + "<duration>" + length + "</duration>" + sequence.group(3));
+        // Les dossiers viennent avant la séquence : c'est là que chaque vidéo est décrite, une seule fois.
+        StringBuilder bins = new StringBuilder();
+        Matcher rush = RUSH.matcher(out);
+        if (rush.find()) {
+            String file = rush.group(), name = rush.group(1);
+            int stereo = file.split("<audio>", -1).length - 1;
+            out.replace(rush.start(), rush.end(), "<file id=\"file-1\"/>");
+            bins.append(bin("Rushs", master("master-1", name, Integer.parseInt(sequence.group(2)), sequence.group(3), file, "file-1", stereo)));
+        }
+        StringBuilder masters = new StringBuilder();
+        for (Path f : files) {
+            int id = files.indexOf(f) + 1;
+            Mp4 v = pieces.stream().filter(p -> p.media.clip.file.equals(f)).findFirst().orElseThrow().media.video;
+            masters.append(master("plan-master-" + id, escape(f.getFileName().toString()), v.frames(), rate(v), file(id, f, v), "plan-file-" + id, v.sound() ? 1 : 0));
+        }
+        bins.append(bin("Plans", masters));
+        return out.insert(sequence.start(), bins).toString();
     }
 
-    /** @param files les vidéos déjà décrites plus haut : une seule fois chacune, sinon Premiere les importe en double */
-    private static String item(int n, Piece p, String rate, List<Path> files, double scale) {
-        Mp4 v = p.media.video;
-        Clip c = p.media.clip;
-        boolean known = files.contains(c.file);
-        if (!known) files.add(c.file);
-        int id = files.indexOf(c.file) + 1;
-        String file = "<file id=\"plan-file-" + id + "\"/>";
-        if (!known) {
-            long base = Math.round(v.fps());
-            String own = tag("rate", tag("timebase", base), tag("ntsc", base - v.fps() > .01 ? "TRUE" : "FALSE"));
-            String image = tag("video", tag("samplecharacteristics", own, tag("width", v.width()), tag("height", v.height()), tag("pixelaspectratio", "square"), tag("fielddominance", "none")));
-            String sound = tag("audio", tag("samplecharacteristics", tag("depth", 16), tag("samplerate", 48000)), tag("channelcount", 2));
-            file = tag("file id=\"plan-file-" + id + "\"", tag("name", escape(c.file.getFileName().toString())), tag("pathurl", url(c.file)), own, tag("duration", v.frames()),
-                    tag("media", image, v.sound() ? sound : ""));
+    private static String bin(String name, CharSequence clips) {
+        return tag("bin", tag("name", name), tag("children", clips));
+    }
+
+    /** Un élément du panneau Projet, comme Premiere les écrit. {@code name} est déjà protégé. */
+    private static String master(String id, String name, int frames, String rate, String file, String fileId, int stereo) {
+        String head = tag("masterclipid", id) + tag("name", name);
+        StringBuilder audio = new StringBuilder();
+        for (int t = 1; t <= 2 * stereo; t++) {
+            audio.append(tag("track", tag("clipitem id=\"" + id + "-a" + t + "\"", head, rate, "<file id=\"" + fileId + "\"/>",
+                    tag("sourcetrack", tag("mediatype", "audio"), tag("trackindex", t)))));
         }
+        return tag("clip id=\"" + id + "\" explodedTracks=\"true\"", tag("masterclipid", id), tag("ismasterclip", "TRUE"), tag("duration", frames), rate, tag("name", name),
+                tag("media", tag("video", tag("track", tag("clipitem id=\"" + id + "-v\"", head, rate, file))), stereo > 0 ? tag("audio", audio) : ""));
+    }
+
+    private static String rate(Mp4 v) {
+        long base = Math.round(v.fps());
+        return tag("rate", tag("timebase", base), tag("ntsc", base - v.fps() > .01 ? "TRUE" : "FALSE"));
+    }
+
+    private static String file(int id, Path path, Mp4 v) {
+        String own = rate(v);
+        String image = tag("video", tag("samplecharacteristics", own, tag("width", v.width()), tag("height", v.height()), tag("pixelaspectratio", "square"), tag("fielddominance", "none")));
+        String sound = tag("audio", tag("samplecharacteristics", tag("depth", 16), tag("samplerate", 48000)), tag("channelcount", 2));
+        return tag("file id=\"plan-file-" + id + "\"", tag("name", escape(path.getFileName().toString())), tag("pathurl", url(path)), own, tag("duration", v.frames()),
+                tag("media", image, v.sound() ? sound : ""));
+    }
+
+    /** @param files les vidéos déjà posées, dans l'ordre de leur numéro */
+    private static String item(int n, Piece p, String rate, List<Path> files, double scale) {
+        Clip c = p.media.clip;
+        if (!files.contains(c.file)) files.add(c.file);
+        int id = files.indexOf(c.file) + 1;
         // Un plan en 4K dans un montage en 1080p : sans cette échelle, on n'en verrait que le centre.
         String size = tag("filter", tag("effect", tag("name", "Basic Motion"), tag("effectid", "basic"), tag("effectcategory", "motion"), tag("effecttype", "motion"), tag("mediatype", "video"),
                 tag("parameter", tag("parameterid", "scale"), tag("name", "Scale"), tag("valuemin", 0), tag("valuemax", 1000), tag("value", scale))));
         return tag("clipitem id=\"plan-" + n + "\"", tag("masterclipid", "plan-master-" + id), tag("name", escape(c.name)), tag("enabled", "TRUE"), tag("duration", p.whole), rate,
-                tag("start", p.start), tag("end", p.stop), tag("in", p.in), tag("out", p.in + p.stop - p.start), file, size);
+                tag("start", p.start), tag("end", p.stop), tag("in", p.in), tag("out", p.in + p.stop - p.start), "<file id=\"plan-file-" + id + "\"/>", size);
     }
 
     private static String tag(String name, Object... content) {

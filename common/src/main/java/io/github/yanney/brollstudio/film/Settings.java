@@ -8,12 +8,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Réglages gardés d'une partie à l'autre dans {@code brollstudio/reglages.json}. */
 public final class Settings {
@@ -44,6 +48,10 @@ public final class Settings {
     public boolean autoExport = true;
     /** Garder le son du jeu dans les plans exportés par Claude. */
     public boolean replaySound = false;
+    /** Le shader mis le temps d'exporter en 4K. Vide : celui du jeu. {@code null}, tant que rien n'est choisi : Complementary s'il est là. */
+    public String exportShader;
+    /** Le shader du joueur, à remettre après l'export même si le jeu s'est fermé entre-temps. {@code null} : rien à remettre. */
+    public String shaderBefore;
     /** Laisser Claude conduire Flashback depuis cet ordinateur. */
     public boolean link = false;
     /** Une plateforme agrandie est marquée tous les tant de blocs, après 9, 25 et 50. */
@@ -68,6 +76,17 @@ public final class Settings {
             // On repart quand même des réglages d'origine.
         }
         return new Settings();
+    }
+
+    /** @param packs les shaders installés. @return celui à mettre pour exporter, vide pour garder celui du jeu */
+    public String exportShader(List<String> packs) {
+        if (exportShader != null) return packs.contains(exportShader) ? exportShader : "";
+        return packs.stream().filter(p -> p.toLowerCase(Locale.ROOT).contains("complementary")).max(Comparator.comparing(Settings::version, Arrays::compare)).orElse("");
+    }
+
+    /** Les nombres d'un nom de fichier : 5.10 est plus récent que 5.4. */
+    private static int[] version(String name) {
+        return Pattern.compile("\\d{1,6}").matcher(name).results().mapToInt(m -> Integer.parseInt(m.group())).toArray();
     }
 
     public Settings clean() {
