@@ -382,7 +382,7 @@ public final class Menu {
         p.speed = step(PACES, p.speed, ui.stepper(tr("speed"), "x" + one(p.speed), rx + 2 * last, top, last - 3));
         p.before = seconds(p.before, ui.stepper(tr("plan.before"), p.before + " s", rx, top, half - 3), 0);
         p.after = seconds(p.after, ui.stepper(tr("plan.after"), p.after + " s", rx + half, top, half - 3), 1);
-        int by = bottom - 20, third = rw / 4, middle = replay ? (rw + 3) / 2 : rw + 3;
+        int by = bottom - 20, third = rw / 4, middle = replay ? rw * 56 / 100 : rw + 3;
         set.outside = check("outside", set.outside, rx, by - 20, middle - 3);
         if (replay && ui.button(tr(sure ? "plan.sure" : "plan.all"), rx + middle, by - 20, rw - middle, 17, Look.CLOTH, false, true)) all();
         if (ui.button(tr("plan.copy"), rx, by, third - 2, 20, Look.WOOD, false, true)) {
