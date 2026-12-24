@@ -291,6 +291,11 @@ public final class PhotoScene {
         return GSON.fromJson(GSON.toJson(f), Figure.class);
     }
 
+    /** Vrai si rien ne les distingue, numéro compris. */
+    public static boolean same(Figure a, Figure b) {
+        return GSON.toJson(a).equals(GSON.toJson(b));
+    }
+
     public Figure copy(Figure f) {
         Figure c = twin(f);
         Vec side = Vec.heading(f.yaw + 90);

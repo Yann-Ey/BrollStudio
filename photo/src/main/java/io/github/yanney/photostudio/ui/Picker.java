@@ -254,10 +254,12 @@ final class Picker {
     /** Les compositions, chacune en petite image : avec les personnages choisis, elle montre déjà le résultat. */
     private void layouts(int x, int y, int w, int bottom) {
         PhotoSettings s = studio.settings;
-        List<Figure> chosen = studio.chosen().stream().filter(f -> !f.isAttack()).toList();
+        List<Figure> chosen = studio.picked();
         int half = (w - 2) / 2;
         if (k.button(e.t("layout.chosen"), x, y, half, CHIP, s.layoutChosen && !chosen.isEmpty(), !chosen.isEmpty())) s.layoutChosen = !s.layoutChosen;
-        if (k.button(e.t("layout.camera"), x + half + 2, y, w - half - 2, CHIP, s.layoutCamera, true)) s.layoutCamera = !s.layoutCamera;
+        if (k.button(e.t("layout.alone"), x + half + 2, y, w - half - 2, CHIP, s.layoutAlone, true)) s.layoutAlone = !s.layoutAlone;
+        y += CHIP + 2;
+        if (k.button(e.t("layout.camera"), x, y, w, CHIP, s.layoutCamera, true)) s.layoutCamera = !s.layoutCamera;
         y += CHIP + 4;
         List<String> all = Layouts.names();
         int wide = (w - 6) / 2, high = wide * 9 / 16, tall = high + 13, rows = Math.max(1, (bottom - 12 - y) / (tall + 2)), lines = (all.size() + 1) / 2;

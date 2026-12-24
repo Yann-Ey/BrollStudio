@@ -32,6 +32,9 @@ class ArrangeTest {
     @TempDir
     Path folder;
 
+    /** Celui qu'on essaie : ce qui arrive se pose devant sa caméra. */
+    private Studio studio;
+
     /** Le plafond d'une grotte, ou rien. */
     private double roof = 1e9;
 
@@ -95,9 +98,9 @@ class ArrangeTest {
         }
         case "bringInFront" -> {
             Figure f = (Figure) args[0];
-            f.x = 10;
+            f.x = 10 + studio.scene.camera.x;
             f.y = GROUND;
-            f.z = 20;
+            f.z = 20 + studio.scene.camera.z;
             yield null;
         }
         case "toGround" -> {
@@ -112,10 +115,10 @@ class ArrangeTest {
     });
 
     private Studio studio() {
-        Studio s = new Studio(game, folder);
-        s.scene.camera.yaw = 0;
-        s.commit();
-        return s;
+        studio = new Studio(game, folder);
+        studio.scene.camera.yaw = 0;
+        studio.commit();
+        return studio;
     }
 
     private static double tall(Figure f) {
@@ -182,6 +185,134 @@ class ArrangeTest {
         assertEquals(4, s.scene.figures.size());
         // Ceux qui sont arrivés ont la pose du rôle.
         assertFalse(s.scene.figures.get(2).limb(Poses.RIGHT_ARM).neutral());
+    }
+
+    @Test
+    void tryingAnotherTakesThePlaceOfTheFirst() {
+        Studio s = studio();
+        s.arrange("layout:choice");
+        PhotoScene.Shot first = s.scene.camera;
+        s = studio();
+        PhotoScene.Shot view = s.scene.camera.copy();
+        s.arrange("layout:duel");
+        // Dracaufeu est choisi pour être réglé, pas pour jouer dans la suivante.
+        assertNotNull(s.figure());
+        assertEquals(List.of(), s.picked());
+        s.arrange("layout:choice");
+        assertEquals(4, s.scene.figures.size());
+        assertTrue(s.scene.figures.stream().noneMatch(f -> f.hidden));
+        assertEquals("photostudio.layout.done", s.notice);
+        // Au même endroit que si on avait commencé par elle, et la vue d'avant est toujours celle du joueur.
+        assertTrue(first.same(s.scene.camera));
+        s.unframe();
+        assertTrue(view.same(s.scene.camera));
+        // Le duel revient d'un coup, et laisse encore sa place.
+        s.undo(true);
+        assertEquals(List.of("pokemon:charizard", "pokemon:blastoise"), s.scene.figures.stream().map(f -> f.role).toList());
+        s.arrange("layout:throw");
+        assertEquals(2, s.scene.figures.size());
+        assertTrue(s.scene.figures.getLast().isBall());
+    }
+
+    @Test
+    void whatWasTouchedIsHiddenNotLost() {
+        Studio s = studio();
+        s.arrange("layout:duel");
+        Figure left = s.scene.figures.getFirst(), right = s.scene.figures.getLast();
+        right.scale *= 1.2f;
+        s.arrange("layout:choice");
+        assertFalse(s.scene.figures.contains(left));
+        assertTrue(right.hidden);
+        assertEquals(5, s.scene.figures.size());
+        assertEquals("photostudio.layout.hid", s.notice);
+        s.undo(true);
+        assertEquals(2, s.scene.figures.size());
+        assertTrue(s.scene.figures.stream().noneMatch(f -> f.hidden));
+
+        // Un effet posé sur quelqu'un compte aussi.
+        s = studio();
+        s.arrange("layout:duel");
+        left = s.figure();
+        Figure shine = s.add("attack:effect_shiny");
+        s.link(shine, left.id, 0);
+        s.arrange("layout:choice");
+        assertTrue(left.hidden && shine.hidden);
+        assertEquals(6, s.scene.figures.size());
+    }
+
+    @Test
+    void replacingTheFirstOneIsChoosingHim() {
+        Studio s = studio();
+        s.arrange("layout:duel");
+        Figure left = s.figure();
+        left.role = "pokemon:onix";
+        assertEquals(List.of(left), s.picked());
+        s.arrange("layout:giant");
+        assertEquals(2, s.scene.figures.size());
+        assertTrue(s.scene.figures.contains(left) && !left.hidden);
+        // Il l'est aussi d'un clic, sans rien changer.
+        s = studio();
+        s.arrange("layout:duel");
+        s.select(s.selected);
+        assertEquals(List.of(s.figure()), s.picked());
+    }
+
+    @Test
+    void hisOwnSceneIsHiddenButNotTheDecor() {
+        Studio s = studio();
+        Figure throne = s.add("block:stone"), mine = s.add("pokemon:pikachu"), flame = s.add("attack:flamethrower"), dust = s.add("attack:effect_dust");
+        flame.from = mine.id;
+        dust.from = dust.to = 0;
+        s.select(0);
+        s.arrange("layout:duel");
+        assertEquals(6, s.scene.figures.size());
+        assertTrue(mine.hidden && flame.hidden && dust.hidden);
+        assertFalse(throne.hidden);
+        // Choisi, il revient avec son attaque.
+        s.select(mine.id);
+        s.arrange("layout:duel");
+        assertFalse(mine.hidden || flame.hidden);
+        assertTrue(dust.hidden);
+        assertEquals(5, s.scene.figures.size());
+    }
+
+    @Test
+    void theChosenOnesPlayInTheNextOneToo() {
+        Studio s = studio();
+        Figure onix = s.add("pokemon:onix"), me = s.add("player:Yann");
+        s.toggle(onix.id);
+        s.arrange("layout:giant");
+        assertEquals(List.of(me, onix), s.chosen());
+        s.arrange("layout:facing");
+        assertEquals(List.of(me, onix), s.chosen());
+        assertEquals(List.of(onix, me), s.scene.figures);
+
+        // Trop nombreux : ceux qui n'ont pas de place s'en vont, et ne sont plus choisis.
+        s = studio();
+        s.arrange("layout:choice");
+        onix = s.add("pokemon:onix");
+        s.selectAll();
+        assertEquals(5, s.picked().size());
+        s.arrange("layout:duel");
+        assertEquals(List.of("pokemon:bulbasaur", "pokemon:onix"), s.scene.figures.stream().map(f -> f.role).toList());
+        assertSame(onix, s.figure());
+        assertEquals(1, s.also.size());
+    }
+
+    @Test
+    void theOthersCanStay() {
+        Studio s = studio();
+        s.settings.layoutAlone = false;
+        Figure mine = s.add("pokemon:pikachu");
+        s.select(0);
+        s.arrange("layout:duel");
+        double z = s.scene.figures.getLast().z;
+        s.arrange("layout:duel");
+        assertEquals(5, s.scene.figures.size());
+        assertTrue(s.scene.figures.stream().noneMatch(f -> f.hidden));
+        // La seconde ne se monte pas dans la première.
+        assertTrue(Math.abs(s.scene.figures.getLast().z - z) > 5);
+        assertFalse(mine.hidden);
     }
 
     @Test
