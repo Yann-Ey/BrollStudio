@@ -17,6 +17,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -29,6 +30,7 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 public final class BrollStudioClient implements ClientModInitializer {
@@ -55,6 +57,11 @@ public final class BrollStudioClient implements ClientModInitializer {
         for (KeyMapping k : new KeyMapping[]{MENU, MOMENT, KEEP, CUT}) KeyBindingHelper.registerKeyBinding(k);
         game = new GamePlatform();
         studio = new Studio(game);
+        // Les autres mods annoncent leurs moments ici, sans dépendre de celui-ci : voir « Pour les autres mods » dans le README.
+        FabricLoader.getInstance().getObjectShare().put("brollstudio:moment", (BiConsumer<String, Boolean>) (name, big) ->
+                Minecraft.getInstance().execute(() -> {
+                    if (Minecraft.getInstance().level != null) studio.moments.told(name, big);
+                }));
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
             // En solo, Fabric n'annonce pas toujours la fin d'une partie : on la voit à la connexion qui change.
             ClientPacketListener now = mc.level == null ? null : mc.getConnection();

@@ -325,8 +325,8 @@ public final class Menu {
     /** À gauche, les plans que prend chaque moment ; à droite, le préréglage choisi. */
     private void plans(int x, int y, int w, int bottom) {
         int left = w * 52 / 100, label = 58, bw = (left - label) / 2, row = y - 3;
-        // Un K.O. est déjà dans le plan de son combat.
-        List<Kind> kinds = Arrays.stream(Kind.values()).filter(k -> k != Kind.CUT && k != Kind.KO && (!k.cobblemon() || studio.game.cobblemon())).toList();
+        // Un K.O. est déjà dans le plan de son combat, et un petit moment ne mérite qu'un repère.
+        List<Kind> kinds = Arrays.stream(Kind.values()).filter(k -> k != Kind.CUT && k != Kind.KO && k != Kind.NEWS && (!k.cobblemon() || studio.game.cobblemon())).toList();
         int high = Math.min(15, (bottom - row) / kinds.size());
         for (Kind k : kinds) {
             ui.c.text(Fair.fit(ui.c, tr("plan.for." + k.id()), label - 4), x, row + (high - 9) / 2, Fair.CREAM);

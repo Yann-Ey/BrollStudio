@@ -9,6 +9,8 @@ public enum Kind {
     /** Les échecs : ils racontent la partie autant que les réussites. */
     DEATH(0xE96F24, "follow", "high"), FALL(0xE96F24, "follow", "high"), MISS(0xE96F24), LOST(0xE96F24, "follow"), TRY(0x428DFC, "reveal"),
     PLATFORM(0x428DFC, "island", "timelapse"), DIMENSION(0x428DFC, "follow", "reveal"), ADVANCEMENT(0x19F4D6), CRAFT(0x19F4D6),
+    /** Les moments que les autres mods annoncent : les grands, avec des plans, et les petits, avec un simple repère. */
+    EVENT(0xD0A12B, "follow", "orbit"), NEWS(0xD0A12B),
     /** Les trois touches du joueur. */
     MOMENT(0xD0A12B, "follow"), KEEP(0xD0A12B, "follow"), CUT(0xD22C36);
 
@@ -30,7 +32,8 @@ public enum Kind {
         return ordinal() < MOMENT.ordinal();
     }
 
+    /** Seulement dans la version Cobblemon. */
     public boolean cobblemon() {
-        return this == SHINY || this == LEGENDARY || this == CAPTURE || this == EVOLUTION || this == BATTLE || this == KO || this == MISS || this == LOST;
+        return this == SHINY || this == LEGENDARY || this == CAPTURE || this == EVOLUTION || this == BATTLE || this == KO || this == MISS || this == LOST || this == EVENT || this == NEWS;
     }
 }
