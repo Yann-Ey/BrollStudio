@@ -1058,13 +1058,13 @@ public final class Studio {
         if (Math.abs(f.y - at.y()) > 2 * size) f.y = at.y();
     }
 
-    /** La pose et l'expression du rôle, sauf pour qui a déjà les siennes. */
+    /** La pose du rôle, et son expression si on l'a demandée, sauf pour qui a déjà les siennes. */
     private void dress(Figure f, Layouts.Place p) {
         if (f.isBall() && f.stance.isEmpty()) {
             f.stance = p.pose();
             f.moment = BallState.of(p.pose()).best;
         }
-        if (f.isPlayer() && f.face == null && p.mood() != Mood.OWN) f.face = p.mood().face(null);
+        if (settings.layoutFaces && f.isPlayer() && f.face == null && p.mood() != Mood.OWN) f.face = p.mood().face(null);
         if (!f.limbs.isEmpty() || !f.stance.isEmpty() || !f.action.isEmpty()) return;
         if (f.isPlayer() && Poses.ids().contains(p.pose())) Poses.apply(f, p.pose());
         if (!f.isPokemon()) return;

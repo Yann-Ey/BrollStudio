@@ -259,7 +259,8 @@ final class Picker {
         if (k.button(e.t("layout.chosen"), x, y, half, CHIP, s.layoutChosen && !chosen.isEmpty(), !chosen.isEmpty())) s.layoutChosen = !s.layoutChosen;
         if (k.button(e.t("layout.alone"), x + half + 2, y, w - half - 2, CHIP, s.layoutAlone, true)) s.layoutAlone = !s.layoutAlone;
         y += CHIP + 2;
-        if (k.button(e.t("layout.camera"), x, y, w, CHIP, s.layoutCamera, true)) s.layoutCamera = !s.layoutCamera;
+        if (k.button(e.t("layout.camera"), x, y, half, CHIP, s.layoutCamera, true)) s.layoutCamera = !s.layoutCamera;
+        if (k.button(e.t("layout.faces"), x + half + 2, y, w - half - 2, CHIP, s.layoutFaces, true)) s.layoutFaces = !s.layoutFaces;
         y += CHIP + 4;
         List<String> all = Layouts.names();
         int wide = (w - 6) / 2, high = wide * 9 / 16, tall = high + 13, rows = Math.max(1, (bottom - 12 - y) / (tall + 2)), lines = (all.size() + 1) / 2;
