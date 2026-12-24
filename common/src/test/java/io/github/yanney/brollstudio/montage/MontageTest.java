@@ -46,12 +46,26 @@ class MontageTest {
     }
 
     @Test
+    void theProjectPanelHasAFolderForEachKind() {
+        String file = "<file id=\"file-1\"><name>rush.mp4</name><media><video></video><audio><channelcount>2</channelcount></audio></media></file>";
+        String xml = Montage.build(MARKS.replace("<duration>3600</duration></clipitem>", "<duration>3600</duration>" + file + "</clipitem>"), WHOLE, List.of(plan(20_000, "a"), plan(40_000, "b"), plan(50_000, "a")));
+        has(xml, "<children><bin><name>Rushs</name><children><clip id=\"master-1\"");
+        has(xml, "<bin><name>Plans</name><children><clip id=\"plan-master-1\"");
+        has(xml, "<trackindex>2</trackindex></sourcetrack></clipitem></track></audio></media></clip></children></bin>");
+        has(xml, "</children></bin><sequence id=\"sequence-1\">");
+        // Décrit une seule fois, avant la séquence : sinon Premiere l'importe en double.
+        assertEquals(2, xml.split(java.util.regex.Pattern.quote(file), -1).length);
+        assertEquals(3, xml.split("<pathurl>", -1).length);
+        has(xml, "<clipitem id=\"t0\"><duration>3600</duration><file id=\"file-1\"/></clipitem>");
+    }
+
+    @Test
     void plansOfTheSameMomentGoOnTopOfEachOther() {
         String xml = Montage.build(MARKS, WHOLE, List.of(plan(30_000, "c"), plan(20_000, "a"), plan(21_000, "b")));
         has(xml, "plan-2");
         // Le troisième tient derrière le premier.
         assertTrue(xml.indexOf(">c<") < xml.indexOf(">b<"), xml);
-        assertEquals(3, xml.split("<track>").length - 1);
+        assertEquals(3, xml.substring(xml.indexOf("<sequence")).split("<track>").length - 1);
     }
 
     @Test
@@ -79,7 +93,7 @@ class MontageTest {
         String xml = Montage.build(MARKS, parts, List.of(plan(15_000, "a")));
         has(xml, "<start>900</start><end>1200</end><in>0</in><out>300</out>");
         has(xml, "<start>1200</start><end>1320</end><in>480</in><out>600</out><file id=\"plan-file-1\"/>");
-        assertEquals(2, xml.split("<track>").length - 1, "les deux morceaux se suivent sur la même piste");
+        assertEquals(2, xml.substring(xml.indexOf("<sequence")).split("<track>").length - 1, "les deux morceaux se suivent sur la même piste");
         // Le jeu en pause de 25 s à 40 s : le replay, lui, continue.
         Path file = Path.of("/v/a.mp4");
         xml = Montage.build(MARKS, WHOLE, List.of(new Montage.Media(new Montage.Clip(T + 20_000, T + 25_000, 0, .5, file, "a"), TEN_SECONDS),

@@ -49,6 +49,7 @@ public final class Link {
     /** À chaque tick, même dans les menus. */
     public void always() {
         auto.tick(System.currentTimeMillis());
+        tools.rest();
         if (clock++ % 100 == 0 && !tools.busy()) premiere.watch();
     }
 

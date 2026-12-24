@@ -5,9 +5,9 @@ import java.util.Locale;
 
 /** Ce qui mérite un repère. La couleur est celle du repère dans Flashback. */
 public enum Kind {
-    SHINY(0xAF8BB1, "follow", "orbit"), LEGENDARY(0xAF8BB1, "follow", "reveal"), CAPTURE(0x718637, "follow", "push"), BATTLE(0xD22C36, "battle"), KO(0xD22C36),
+    SHINY(0xAF8BB1, "follow", "orbit"), LEGENDARY(0xAF8BB1, "follow", "reveal"), CAPTURE(0x718637, "follow", "push"), EVOLUTION(0x718637, "follow", "orbit"), BATTLE(0xD22C36, "battle"), KO(0xD22C36),
     /** Les échecs : ils racontent la partie autant que les réussites. */
-    DEATH(0xE96F24, "follow", "high"), FALL(0xE96F24, "follow", "high"), MISS(0xE96F24), TRY(0x428DFC, "reveal"),
+    DEATH(0xE96F24, "follow", "high"), FALL(0xE96F24, "follow", "high"), MISS(0xE96F24), LOST(0xE96F24, "follow"), TRY(0x428DFC, "reveal"),
     PLATFORM(0x428DFC, "island", "timelapse"), DIMENSION(0x428DFC, "follow", "reveal"), ADVANCEMENT(0x19F4D6), CRAFT(0x19F4D6),
     /** Les trois touches du joueur. */
     MOMENT(0xD0A12B, "follow"), KEEP(0xD0A12B, "follow"), CUT(0xD22C36);
@@ -31,6 +31,6 @@ public enum Kind {
     }
 
     public boolean cobblemon() {
-        return this == SHINY || this == LEGENDARY || this == CAPTURE || this == BATTLE || this == KO || this == MISS;
+        return this == SHINY || this == LEGENDARY || this == CAPTURE || this == EVOLUTION || this == BATTLE || this == KO || this == MISS || this == LOST;
     }
 }

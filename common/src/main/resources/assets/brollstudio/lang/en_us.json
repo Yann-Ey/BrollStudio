@@ -180,5 +180,13 @@
   "brollstudio.menu.plan.for.fall": "Fall",
   "brollstudio.menu.plan.for.miss": "Missed ball",
   "brollstudio.menu.plan.for.try": "Try",
-  "brollstudio.menu.auto_export": "Export shots by itself, on the title screen, after 3 min alone"
+  "brollstudio.menu.auto_export": "Export shots by itself, on the title screen, after 3 min alone",
+  "brollstudio.moment.evolution": "%s evolved into %s",
+  "brollstudio.moment.lost": "Lost: %s",
+  "brollstudio.menu.mark.evolution": "Evolution",
+  "brollstudio.menu.mark.lost": "Lost shiny",
+  "brollstudio.menu.plan.for.evolution": "Evolution",
+  "brollstudio.menu.plan.for.lost": "Lost",
+  "brollstudio.menu.export_shader": "Shader for 4K exports",
+  "brollstudio.menu.export_shader.game": "Same as in game"
 }

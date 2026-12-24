@@ -34,7 +34,7 @@ Les vidéos vont dans `brollstudio/videos`.
 
 ## Les repères
 
-Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, capture, combat important et chaque K.O. de ce combat, mort, chute de plus de 10 blocs, Ball ratée, monde neuf (« Nouvel essai »), dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
+Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, le même battu ou disparu sous ses yeux (« Perdu »), capture, évolution d'un Pokémon de l'équipe, combat important et chaque K.O. de ce combat, mort, chute de plus de 10 blocs, Ball ratée, monde neuf (« Nouvel essai »), dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
 
 Le même repère, avec le même nom, est posé à deux endroits :
 
@@ -56,6 +56,7 @@ L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi,
 - **Combat** : la caméra se place derrière l'épaule pendant le choix de l'attaque, se rapproche sur les gros coups et sur les K.O., et reste toujours du même côté des deux Pokémon. Un combat compte s'il oppose un dresseur ou un Pokémon rare, ou si un Pokémon du joueur tombe K.O.
 - **Heure** : chaque plan peut avoir la sienne, par exemple un coucher de soleil, sans toucher au reste du replay.
 - **Tout exporter** : dans un replay, tous ses plans sortent à la suite, en 4K à 60 images par seconde, dans un même dossier. Le fichier `plans.txt` donne l'heure réelle de chacun. Maintenir Échap arrête l'export et ceux qui attendent ; ce qui était déjà fait est gardé, sous un nom qui finit par `(coupe)`.
+- **Shader des exports** : Complementary est mis juste avant un export en 4K, s'il est dans le dossier `shaderpacks`, puis le jeu retrouve son réglage, même après une coupure. On joue donc sans shader. **Réglages** permet d'en choisir un autre, ou « comme en jeu ». Il faut Iris.
 - **Export automatique** : au menu du jeu, après 3 minutes sans toucher la souris, le mod ouvre chaque partie pas encore exportée (version 0.5.0 ou plus) et sort ses plans, puis revient au menu. Maintenir Échap l'arrête jusqu'au prochain lancement. Il s'arrête aussi sous 20 Go libres. Cela se coupe dans **Réglages**.
 - **Fichier Premiere** : une fois les plans exportés, `… - montage.xml` apparaît à côté de la vidéo d'OBS. Voir [Le script OBS](#le-script-obs).
 
@@ -175,7 +176,7 @@ Outils > Scripts > +, puis choisir les touches dans Paramètres > Raccourcis cla
 
 Avec le mod B-roll, un troisième fichier arrive quand les plans du replay sont exportés :
 
-- `… - montage.xml` : à importer dans Premiere à la place du premier (Fichier > Importer). Le rush entier est sur la piste 1 avec ses repères, et chaque plan est déjà posé au-dessus, sur la piste 2, à la seconde où il s'est passé. Deux plans du même moment se mettent l'un au-dessus de l'autre.
+- `… - montage.xml` : à importer dans Premiere à la place du premier (Fichier > Importer). Les vidéos sont rangées dans deux dossiers, **Rushs** et **Plans**. Le rush entier est sur la piste 1 avec ses repères, et chaque plan est déjà posé au-dessus, sur la piste 2, à la seconde où il s'est passé. Deux plans du même moment se mettent l'un au-dessus de l'autre.
 
 Rien n'est choisi à votre place : un plan qui ne plaît pas se supprime, et le rush entier est dessous. Les pauses d'OBS et du jeu sont prises en compte : un plan qui en traverse une est posé en plusieurs morceaux, chacun à son heure. Il faut le script de cette version et une partie enregistrée avec lui, au moins un repère dans la vidéo, et des plans sortis par **Tout exporter**, l'export automatique ou Claude : un export lancé à la main dans Flashback n'est pas repris.
 
