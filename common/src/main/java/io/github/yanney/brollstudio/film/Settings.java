@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -15,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Réglages gardés d'une partie à l'autre dans {@code brollstudio/reglages.json}. */
 public final class Settings {
@@ -78,7 +81,12 @@ public final class Settings {
     /** @param packs les shaders installés. @return celui à mettre pour exporter, vide pour garder celui du jeu */
     public String exportShader(List<String> packs) {
         if (exportShader != null) return packs.contains(exportShader) ? exportShader : "";
-        return packs.stream().filter(p -> p.toLowerCase(Locale.ROOT).contains("complementary")).findFirst().orElse("");
+        return packs.stream().filter(p -> p.toLowerCase(Locale.ROOT).contains("complementary")).max(Comparator.comparing(Settings::version, Arrays::compare)).orElse("");
+    }
+
+    /** Les nombres d'un nom de fichier : 5.10 est plus récent que 5.4. */
+    private static int[] version(String name) {
+        return Pattern.compile("\\d{1,6}").matcher(name).results().mapToInt(m -> Integer.parseInt(m.group())).toArray();
     }
 
     public Settings clean() {
