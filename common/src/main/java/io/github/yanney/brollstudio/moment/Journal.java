@@ -5,7 +5,6 @@ import io.github.yanney.brollstudio.film.Json;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -64,6 +63,7 @@ public final class Journal {
 
     static Journal read(Path file) {
         Journal j = new Journal(file);
+        Disk.flush();
         try {
             for (String text : Files.readAllLines(file)) {
                 Line l;
@@ -180,13 +180,8 @@ public final class Journal {
 
     void save() {
         if (unsaved.isEmpty()) return;
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, unsaved, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            unsaved.setLength(0);
-        } catch (IOException e) {
-            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Écriture impossible : " + file, e);
-        }
+        Disk.append(file, unsaved.toString());
+        unsaved.setLength(0);
     }
 
     /** Une partie de ce qui sera un plan, avant de joindre ceux qui se touchent. */

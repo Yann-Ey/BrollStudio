@@ -22,19 +22,23 @@ public final class Island {
     /** Nombre de colonnes qui se touchent, ou -1 si le terrain ne s'arrête pas. */
     static int measure(Ground ground, int x, int z) {
         if (!ground.at(x, z)) return 0;
+        int size = 1;
+        // Le vide autour aussi : chaque colonne n'est demandée au jeu qu'une fois.
         Set<Long> seen = new HashSet<>();
         ArrayDeque<int[]> todo = new ArrayDeque<>();
         seen.add(key(x, z));
         todo.add(new int[]{x, z});
         while (!todo.isEmpty()) {
-            if (seen.size() > LIMIT) return -1;
+            if (size > LIMIT) return -1;
             int[] p = todo.poll();
             for (int i = 0; i < 4; i++) {
                 int nx = p[0] + (i == 0 ? 1 : i == 1 ? -1 : 0), nz = p[1] + (i == 2 ? 1 : i == 3 ? -1 : 0);
-                if (ground.at(nx, nz) && seen.add(key(nx, nz))) todo.add(new int[]{nx, nz});
+                if (!seen.add(key(nx, nz)) || !ground.at(nx, nz)) continue;
+                size++;
+                todo.add(new int[]{nx, nz});
             }
         }
-        return seen.size();
+        return size;
     }
 
     private static long key(int x, int z) {

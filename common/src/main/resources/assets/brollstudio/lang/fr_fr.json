@@ -7,6 +7,7 @@
   "brollstudio.take.rolling": "Ça tourne ! B pour arrêter",
   "brollstudio.take.saved": "%s gardée (%s s)",
   "brollstudio.error.ffmpeg": "ffmpeg est introuvable. Dans un terminal : winget install ffmpeg",
+  "brollstudio.error.sounds": "Vidéo prête, mais sans ses sons : %s",
   "brollstudio.error.encoder": "La vidéo a échoué, voir brollstudio/videos/ffmpeg.log",
   "brollstudio.error.skin": "Skin illisible (il faut un PNG de 64x64) : %s",
   "brollstudio.error.role": "Acteur inconnu : %s",

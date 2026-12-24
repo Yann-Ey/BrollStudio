@@ -3,8 +3,6 @@ package io.github.yanney.brollstudio.film;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
-import java.nio.channels.Channels;
-import java.nio.channels.WritableByteChannel;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -61,11 +59,17 @@ public final class Encoder {
     }
 
     private void write() {
-        try (OutputStream out = process.getOutputStream(); WritableByteChannel channel = Channels.newChannel(out)) {
+        // Par gros morceaux : une image en 4K fait 33 Mo, et Java les enverrait par 8 Ko.
+        byte[] piece = new byte[1 << 20];
+        try (OutputStream out = process.getOutputStream()) {
             while (true) {
                 ByteBuffer frame = full.take();
                 if (frame == END) break;
-                while (frame.hasRemaining()) channel.write(frame);
+                while (frame.hasRemaining()) {
+                    int n = Math.min(piece.length, frame.remaining());
+                    frame.get(piece, 0, n);
+                    out.write(piece, 0, n);
+                }
                 frame.clear();
                 free.add(frame);
             }
@@ -128,5 +132,11 @@ public final class Encoder {
     public void abort() {
         writer.interrupt();
         process.destroyForcibly();
+        try {
+            // Tant que ffmpeg n'est pas parti, Windows refuse d'effacer sa vidéo incomplète.
+            process.waitFor(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

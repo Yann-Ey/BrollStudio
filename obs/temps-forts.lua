@@ -349,7 +349,9 @@ local function on_event(event)
     resume()
   elseif event == obs.OBS_FRONTEND_EVENT_RECORDING_STOPPED then
     pause()
-    rec.total = math.max(frame() - 1, 1) -- la dernière image comptée n'est pas toujours écrite
+    -- La dernière image comptée n'est pas toujours écrite. Si OBS a déjà oublié son compte, on garde celui des repères.
+    local count = frame()
+    if count > 1 then rec.total = count - 1 end
     -- Un passage jamais refermé va jusqu'à la fin de la vidéo.
     for _, kind in ipairs({ KEEP, CUT }) do
       if rec.open[kind] then mark(kind, rec.open[kind], rec.total) end
@@ -410,7 +412,10 @@ function script_load(s)
   obs.timer_add(read_game, 250)
   tune()
   obs.timer_add(tune, 60000)
-  if obs.obs_frontend_recording_active() then begin() end
+  if obs.obs_frontend_recording_active() then
+    begin()
+    if obs.obs_frontend_recording_paused() then pause() end
+  end
 end
 
 function script_save(s)

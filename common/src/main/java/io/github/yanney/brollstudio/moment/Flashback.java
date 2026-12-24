@@ -1,6 +1,7 @@
 package io.github.yanney.brollstudio.moment;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
@@ -18,15 +19,19 @@ final class Flashback {
     private static final String ROOT = "com.moulberry.flashback.";
     /** Flashback place les pieds de la caméra, l'image est prise à hauteur des yeux. */
     private static final double EYES = 1.62;
+    /** Au bout de tant d'erreurs, elles ne sont plus passagères. */
+    private static final int PATIENCE = 10;
 
     record Recording(UUID id, int tick) {}
 
     private static final class Marker {
         final int color;
         final String name;
+        final UUID recording;
         int age;
 
-        Marker(int color, String name) {
+        Marker(int color, String name, UUID recording) {
+            this.recording = recording;
             this.color = color;
             this.name = name;
         }
@@ -37,6 +42,7 @@ final class Flashback {
     private Field recorder, ticks, metadata;
     /** Le replay ouvert dont les plans sont déjà ajoutés. */
     private Object prepared;
+    private int slips;
 
     Flashback() {
         try {
@@ -53,7 +59,15 @@ final class Flashback {
         }
     }
 
+    /**
+     * Une fonction absente ne reviendra pas. Une erreur dans Flashback lui-même, à la fermeture d'un enregistrement par exemple,
+     * est souvent passagère : elle ne doit pas couper les repères de toute la soirée.
+     */
     private void off(Throwable e) {
+        if ((e instanceof InvocationTargetException || e instanceof RuntimeException) && ++slips < PATIENCE) {
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Flashback n'a pas répondu, on continue", e);
+            return;
+        }
         main = null;
         System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Cette version de Flashback n'est pas reconnue : ni repères ni plans extérieurs", e);
     }
@@ -118,26 +132,25 @@ final class Flashback {
     }
 
     void mark(Kind kind, String name) {
-        if (recording() != null) waiting.add(new Marker(kind.color, name));
+        Recording now = recording();
+        if (now != null) waiting.add(new Marker(kind.color, name, now.id()));
     }
 
     /** À chaque tick. Flashback ne garde qu'un repère par tick et pose aussi les siens : on attend une place libre. */
     void tick() {
+        Recording now = recording();
+        // Marqué juste avant de quitter une partie : il n'a rien à faire dans la suivante.
+        waiting.removeIf(m -> now == null || !m.recording.equals(now.id()));
         Marker m = waiting.peek();
         if (m == null || m.age++ < 2) return;
         try {
-            Object r = recorder.get(null);
-            if (r == null) {
-                waiting.clear();
-                return;
-            }
-            Object meta = metadata.get(r);
+            Object r = recorder.get(null), meta = metadata.get(r);
             if (((Map<?, ?>) meta.getClass().getField("replayMarkers").get(meta)).containsKey(ticks.getInt(r))) return;
             Class<?> type = Class.forName(ROOT + "record.ReplayMarker"), position = Class.forName(ROOT + "record.ReplayMarker$MarkerPosition");
             r.getClass().getMethod("addMarker", type).invoke(r, type.getConstructor(int.class, position, String.class).newInstance(m.color, null, m.name));
             waiting.poll();
         } catch (ReflectiveOperationException | RuntimeException e) {
-            waiting.clear();
+            waiting.poll();
             off(e);
         }
     }
@@ -148,13 +161,19 @@ final class Flashback {
         try {
             Object server = main.getMethod("getReplayServer").invoke(null);
             if (server == null || server == prepared || server.getClass().getMethod("getEditorState").invoke(server) == null) return null;
-            prepared = server;
             Object meta = server.getClass().getMethod("getMetadata").invoke(server);
-            return (UUID) meta.getClass().getField("replayIdentifier").get(meta);
+            UUID id = (UUID) meta.getClass().getField("replayIdentifier").get(meta);
+            prepared = server;
+            return id;
         } catch (ReflectiveOperationException | RuntimeException e) {
             off(e);
             return null;
         }
+    }
+
+    /** Le replay est fermé : sans cela tout son monde resterait en mémoire. */
+    void closed() {
+        prepared = null;
     }
 
     /** Les noms des scènes du replay ouvert. */

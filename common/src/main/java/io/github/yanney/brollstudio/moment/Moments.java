@@ -163,8 +163,10 @@ public final class Moments {
         if (!fightMatters || settings.muted.contains(Kind.BATTLE)) return;
         String name = game.text("brollstudio.moment.battle", over.foe());
         obs.add(Kind.BATTLE, name);
-        flashback.mark(Kind.BATTLE, name);
         Flashback.Recording r = flashback.recording();
+        // Fini en quittant : l'enregistrement en cours peut déjà être celui de la partie suivante.
+        if (r != null && !r.id().equals(recording)) r = null;
+        if (r != null) flashback.mark(Kind.BATTLE, name);
         int end = r != null ? r.tick() : lastSample;
         // Un peu d'air autour : l'envoi des Pokémon au début, la réaction du joueur à la fin.
         if (journal != null && fightFrom >= 0) journal.moment(new Journal.Moment(Kind.BATTLE, name, end, Math.max(0, fightFrom - 2 * SECOND), end + 3 * SECOND));
@@ -243,6 +245,9 @@ public final class Moments {
         dimension = null;
         newborn = null;
         last = null;
+        flashback.closed();
+        // Le jeu est peut-être en train de se fermer.
+        Disk.flush();
     }
 
     private void prepare() {

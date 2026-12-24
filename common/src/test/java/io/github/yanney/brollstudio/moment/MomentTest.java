@@ -166,6 +166,36 @@ class MomentTest {
     }
 
     @Test
+    void oneTreeDoesNotJoltTheCalmCamera() {
+        List<OutsideShot.Sample> run = new ArrayList<>();
+        for (int i = 0; i < 40; i++) run.add(OutsideShot.look(i * 20, "a", at(i % 2 == 0 ? 0 : 5, 0), null, (a, b) -> 1));
+        double[] wanted = new double[40], far = new double[40];
+        java.util.Arrays.fill(wanted, 6);
+        java.util.Arrays.fill(far, 6);
+        far[20] = 2;
+        Vec[] path = OutsideShot.steady(run, far, wanted, 2);
+        assertEquals(0, path[20].sub(run.get(20).eye()).length(), 1e-9, "contre l'arbre, elle est sur le joueur : la place libre n'est mesurée que depuis lui");
+        double before = 0;
+        for (int i = 1; i < 40; i++) {
+            double pull = path[i].sub(run.get(i).eye()).length();
+            assertTrue(Math.abs(pull - before) < 1.3 || i == 1, "à-coup de " + (pull - before) + " blocs à " + i);
+            before = pull;
+        }
+        for (int calm = 0; calm < 3; calm++) for (Vec v : OutsideShot.steady(run, far, wanted, calm)) assertTrue(Double.isFinite(v.x()));
+    }
+
+    @Test
+    void islandAsksEachColumnOnce() {
+        int[] asked = {0};
+        Island.Ground square = (x, z) -> {
+            asked[0]++;
+            return x >= 0 && z >= 0 && x < 50 && z < 50;
+        };
+        assertEquals(2500, Island.measure(square, 25, 25));
+        assertTrue(asked[0] <= 2500 + 200 + 1, asked[0] + " questions au jeu");
+    }
+
+    @Test
     void timelapseStaysPut() {
         List<OutsideShot.Sample> run = new ArrayList<>();
         for (int i = 0; i < 100; i++) run.add(OutsideShot.look(i * 20, "a", at(i % 8, i % 5), null, (a, b) -> 1));

@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.stats.Stats;
@@ -31,6 +32,8 @@ public final class BrollStudioClient implements ClientModInitializer {
     /** Objets déjà fabriqués depuis l'arrivée dans ce monde. */
     private static final Set<Item> crafted = new HashSet<>();
     private boolean dead;
+    /** La partie ou le replay en cours, ou {@code null}. */
+    private ClientPacketListener connection;
 
     private static KeyMapping key(String id, int code) {
         return new KeyMapping("key.brollstudio." + id, InputConstants.Type.KEYBOARD, code, CATEGORY);
@@ -42,6 +45,12 @@ public final class BrollStudioClient implements ClientModInitializer {
         game = new GamePlatform();
         studio = new Studio(game);
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+            // En solo, Fabric n'annonce pas toujours la fin d'une partie : on la voit à la connexion qui change.
+            ClientPacketListener now = mc.level == null ? null : mc.getConnection();
+            if (now != connection) {
+                if (connection != null) left();
+                connection = now;
+            }
             if (mc.level == null || mc.player == null) return;
             studio.moments.starting();
             if (studio.director.filming()) Gate.clientTick();
@@ -50,7 +59,6 @@ public final class BrollStudioClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(this::endTick);
         // Le jeu ne connaît les objets déjà fabriqués que si on les demande.
         ClientPlayConnectionEvents.JOIN.register((h, sender, mc) -> h.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.REQUEST_STATS)));
-        ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> mc.execute(this::left));
         ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
             // Décoché, on laisse à Flashback les réglages choisis par le joueur.
             if (studio.settings.autoRecord) studio.moments.autoRecord();
@@ -66,7 +74,7 @@ public final class BrollStudioClient implements ClientModInitializer {
         studio.director.reset();
         studio.moments.left();
         crafted.clear();
-        game.star = null;
+        game.forget();
     }
 
     /** Marque le premier objet fabriqué, puis chaque premier outil, arme, armure ou objet d'un mod : le reste ferait trop de repères. */

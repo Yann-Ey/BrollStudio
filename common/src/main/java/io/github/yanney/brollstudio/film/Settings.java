@@ -3,8 +3,10 @@ package io.github.yanney.brollstudio.film;
 import io.github.yanney.brollstudio.moment.Kind;
 import io.github.yanney.brollstudio.moment.Plan;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
@@ -52,11 +54,18 @@ public final class Settings {
     }
 
     public static Settings load(Path file) {
+        if (Files.notExists(file)) return new Settings();
         try {
             Settings s = Json.GSON.fromJson(Files.readString(file), Settings.class);
             if (s != null) return s.clean();
-        } catch (Exception ignored) {
-            // Absent ou illisible : on repart des réglages d'origine.
+        } catch (IOException | RuntimeException e) {
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Réglages illisibles, gardés à côté : " + file, e);
+        }
+        try {
+            // Une virgule oubliée à la main ne doit pas effacer tous les préréglages à la prochaine sauvegarde.
+            Files.move(file, file.resolveSibling("reglages-illisibles.json"), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ignored) {
+            // On repart quand même des réglages d'origine.
         }
         return new Settings();
     }

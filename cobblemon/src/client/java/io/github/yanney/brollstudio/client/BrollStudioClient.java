@@ -19,6 +19,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.stats.Stats;
@@ -49,6 +50,8 @@ public final class BrollStudioClient implements ClientModInitializer {
     private final List<PokemonEntity> rares = new ArrayList<>();
     private final Set<UUID> seen = new HashSet<>();
     private boolean dead;
+    /** La partie ou le replay en cours, ou {@code null}. */
+    private ClientPacketListener connection;
 
     private static KeyMapping key(String id, int code) {
         return new KeyMapping("key.brollstudio." + id, InputConstants.Type.KEYSYM, code, "key.categories.brollstudio");
@@ -60,6 +63,12 @@ public final class BrollStudioClient implements ClientModInitializer {
         game = new GamePlatform();
         studio = new Studio(game);
         ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+            // En solo, Fabric n'annonce pas toujours la fin d'une partie : on la voit à la connexion qui change.
+            ClientPacketListener now = mc.level == null ? null : mc.getConnection();
+            if (now != connection) {
+                if (connection != null) left();
+                connection = now;
+            }
             if (mc.level == null || mc.player == null) return;
             studio.moments.starting();
             if (studio.director.filming()) Gate.clientTick();
@@ -72,7 +81,6 @@ public final class BrollStudioClient implements ClientModInitializer {
         });
         // Le jeu ne connaît les objets déjà fabriqués que si on les demande.
         ClientPlayConnectionEvents.JOIN.register((h, sender, mc) -> h.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.REQUEST_STATS)));
-        ClientPlayConnectionEvents.DISCONNECT.register((h, mc) -> mc.execute(this::left));
         ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
             // Décoché, on laisse à Flashback les réglages choisis par le joueur.
             if (studio.settings.autoRecord) studio.moments.autoRecord();
@@ -107,7 +115,8 @@ public final class BrollStudioClient implements ClientModInitializer {
         studio.director.reset();
         studio.moments.left();
         crafted.clear();
-        game.star = null;
+        game.forget();
+        ReplayRepair.forget();
         arrivals.clear();
         balls.clear();
         rares.clear();

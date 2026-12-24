@@ -33,6 +33,8 @@ final class AutoExport {
     /** Le replay en cours, ou {@code null}. */
     private Path running;
     private boolean exporting;
+    /** Il reste des replays à regarder. */
+    private boolean more;
     /** Le joueur a arrêté un export : on ne recommence pas avant le prochain lancement du jeu. */
     private boolean off;
 
@@ -56,9 +58,11 @@ final class AutoExport {
                 return;
             }
             if (now - since < wait || tools.busy() || !Replays.installed()) return;
+            running = next();
+            // Un seul replay relu par tick : au menu, le jeu ne se fige pas même avec des dizaines de parties.
+            if (running == null && more) return;
             since = now;
             wait = ALONE;
-            running = next();
             exporting = false;
             if (running != null) Replays.open(running);
         } catch (ReflectiveOperationException | IOException | RuntimeException e) {
@@ -77,9 +81,11 @@ final class AutoExport {
         List<Path> all = Replays.all();
         for (int i = all.size() - 1; i >= 0; i--) {
             if (!seen.add(all.get(i))) continue;
+            more = i > 0;
             UUID id = Replays.id(all.get(i));
-            if (id != null && studio.moments.unexported(id)) return all.get(i);
+            return id != null && studio.moments.unexported(id) ? all.get(i) : null;
         }
+        more = false;
         return null;
     }
 

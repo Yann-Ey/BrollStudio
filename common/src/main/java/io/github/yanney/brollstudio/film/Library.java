@@ -29,8 +29,13 @@ public final class Library {
         this.folder = folder;
         try (Stream<Path> files = Files.list(folder.resolve("prises"))) {
             for (Path p : files.filter(f -> f.toString().endsWith(".json")).sorted().toList()) {
-                Take t = Json.GSON.fromJson(Files.readString(p), Take.class);
-                if (t != null && !t.frames.isEmpty()) takes.add(t);
+                try {
+                    Take t = Json.GSON.fromJson(Files.readString(p), Take.class);
+                    if (t != null && !t.frames.isEmpty()) takes.add(t);
+                } catch (IOException | RuntimeException e) {
+                    // Une prise abîmée ne doit pas cacher les suivantes.
+                    System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Prise illisible : " + p, e);
+                }
             }
         } catch (IOException | RuntimeException ignored) {
             // Aucune prise pour l'instant.

@@ -35,6 +35,8 @@ public final class Director {
     private static final int PREROLL_TICKS = 20;
     private static final int COUNTDOWN_TICKS = 60;
     private static final int MAX_TAKE_TICKS = 20 * 60 * 5;
+    /** En dessous, c'est un appui par erreur. */
+    private static final int SHORTEST_TAKE = 5;
 
     private final Platform game;
     private final Settings settings;
@@ -59,7 +61,10 @@ public final class Director {
     private double shake;
     private int waited;
     private double free = 1;
+    /** La caméra de l'image en cours. */
+    private CameraPose pose;
 
+    private Path ffmpeg;
     private Encoder encoder;
     private SoundTrack sounds;
     private Take take;
@@ -105,9 +110,13 @@ public final class Director {
 
     public boolean start(List<Shot> shots, boolean record, Runnable whenDone) {
         if (busy() || shots.isEmpty()) return false;
-        if (record && Ffmpeg.find(settings.ffmpeg, game.folder()) == null) {
-            game.toast("brollstudio.error.ffmpeg");
-            return false;
+        if (record) {
+            // Cherché une fois pour toute la file : cela peut parcourir le disque.
+            ffmpeg = Ffmpeg.find(settings.ffmpeg, game.folder());
+            if (ffmpeg == null) {
+                game.toast("brollstudio.error.ffmpeg");
+                return false;
+            }
         }
         this.record = record;
         this.whenDone = whenDone;
@@ -142,6 +151,8 @@ public final class Director {
         encoder = null;
         queue.clear();
         actors.clear();
+        // Quitter la partie ne jette pas la prise en cours.
+        if (take != null && take.frames.size() >= SHORTEST_TAKE) library.add(take);
         take = null;
         if (filming()) game.end();
         phase = Phase.IDLE;
@@ -182,6 +193,7 @@ public final class Director {
         shake = 0;
         waited = 0;
         smooth = null;
+        pose = null;
         lastNanos = System.nanoTime();
         game.lockServer(record || shot.speed != 1);
         phase = Phase.PREROLL;
@@ -294,7 +306,7 @@ public final class Director {
             String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
             Path file = folder.resolve(stamp + "_" + shot.name.replaceAll("[^\\p{L}\\p{N}_-]+", "-") + ".mp4");
             sounds = settings.sounds ? new SoundTrack() : null;
-            encoder = new Encoder(Ffmpeg.find(settings.ffmpeg, game.folder()), file, settings.width(), settings.height, settings.fps, settings.editing);
+            encoder = new Encoder(ffmpeg, file, settings.width(), settings.height, settings.fps, settings.editing);
         } catch (IOException e) {
             fail(e);
         }
@@ -310,22 +322,24 @@ public final class Director {
         try {
             game.flush(done);
         } catch (IOException e) {
+            done.abort();
             fail(e);
             return;
         }
         saving.incrementAndGet();
-        Path ffmpeg = Ffmpeg.find(settings.ffmpeg, game.folder());
+        Path tool = ffmpeg;
         Thread.ofPlatform().name("BrollStudio finish").start(() -> {
-            String key = "brollstudio.saved";
+            String key = "brollstudio.error.encoder";
             try {
                 done.finish();
+                key = "brollstudio.error.sounds";
                 if (track != null && !track.isEmpty()) {
                     String name = done.file.getFileName().toString().replace(".mp4", "_sons.wav");
-                    track.render(ffmpeg, done.file.resolveSibling(name), filmed.seconds);
+                    track.render(tool, done.file.resolveSibling(name), filmed.seconds);
                 }
+                key = "brollstudio.saved";
             } catch (IOException e) {
                 System.getLogger("brollstudio").log(System.Logger.Level.ERROR, "Fin de la vidéo", e);
-                key = "brollstudio.error.encoder";
             }
             String message = key;
             saving.decrementAndGet();
@@ -433,7 +447,7 @@ public final class Director {
         smoothAt = at;
         if (phase == Phase.PREROLL) startYaw = front(now);
         double t = phase == Phase.PREROLL ? 0 : record ? frame / (double) Math.max(1, frames() - 1) : played / shot.seconds;
-        CameraPose pose = move.at(Ease.clamp(t), smooth, game.aspect(), shot.distance, startYaw);
+        pose = move.at(Ease.clamp(t), smooth, game.aspect(), shot.distance, startYaw);
         Vec center = smooth.feet().add(0, smooth.height() * .55, 0);
         // Un obstacle rapproche la caméra tout de suite ; elle s'éloigne ensuite sans à-coup.
         double clear = game.clear(center, pose.position());
@@ -452,7 +466,8 @@ public final class Director {
         if (sounds == null || phase != Phase.ROLLING || frame < 0) return;
         double pan = 0;
         if (at != null) {
-            CameraPose ear = camera();
+            // Demander une nouvelle image à la caméra la ferait avancer une fois de plus à chaque son.
+            CameraPose ear = pose != null ? pose : camera();
             Vec to = at.sub(ear.position());
             volume *= Math.clamp(1 - to.length() / range, 0, 1);
             Vec right = Vec.heading(ear.yaw() + 90);
@@ -495,7 +510,7 @@ public final class Director {
         phase = Phase.IDLE;
         Take done = take;
         take = null;
-        if (done.frames.size() < 5) return;
+        if (done.frames.size() < SHORTEST_TAKE) return;
         library.add(done);
         game.toast("brollstudio.take.saved", done.name, String.format("%.1f", done.ticks() / 20.0));
     }
