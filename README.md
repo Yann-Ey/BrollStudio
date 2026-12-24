@@ -62,6 +62,8 @@ L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi,
 
 Flashback ne connaît pas les Pokémon : dans un export, ils restaient invisibles à leur sortie de Ball, tournaient parfois le dos ou apparaissaient en double après un retour en arrière. Le mod corrige les trois. La direction n'est juste que dans les replays enregistrés avec la version 0.4.0 ou plus.
 
+Pendant l'enregistrement, Flashback et Cobblemon lisaient le même Pokémon en même temps quand il rejoignait l'équipe ou le PC : il pouvait manquer dans l'équipe, et son évolution coupait alors la partie. Le mod le corrige aussi.
+
 Flashback enregistre tout seul de l'entrée dans un monde jusqu'à la sortie. Cela se coupe dans **Réglages**.
 
 ### Brancher Claude
