@@ -18,6 +18,7 @@ public final class Moments {
     private static final int SECOND = 20;
     /** Un monde plus jeune que ça à l'arrivée du joueur vient d'être créé. */
     private static final int NEWBORN = 30 * SECOND;
+    private static final int LONGEST = 80;
 
     private final Platform game;
     private final Settings settings;
@@ -60,6 +61,18 @@ public final class Moments {
         obs.add(kind, name);
         flashback.mark(kind, name);
         around(kind, name);
+    }
+
+    /** Un moment annoncé par un autre mod, sous le nom qu'il lui donne. @param big avec des plans extérieurs, pas seulement un repère */
+    public void told(String name, boolean big) {
+        String clean = clean(name);
+        if (!clean.isEmpty()) happened(big ? Kind.EVENT : Kind.NEWS, clean);
+    }
+
+    /** Sans les codes de couleur du jeu ni les retours à la ligne, et assez court pour un nom de repère. */
+    static String clean(String name) {
+        String one = name == null ? "" : name.replaceAll("§.", "").replaceAll("\\s+", " ").strip();
+        return one.length() <= LONGEST ? one : one.substring(0, LONGEST - 1).strip() + "…";
     }
 
     /** Les trois touches. OBS a les siennes, qui marchent aussi dans les autres jeux : ici on ne marque que le replay. */

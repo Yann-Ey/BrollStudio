@@ -348,4 +348,12 @@ class MomentTest {
         assertEquals(Plan.original("orbit").hour, orbit.hour);
         assertEquals(-1, mine.hour);
     }
+
+    @Test
+    void namesFromOtherModsAreCleaned() {
+        assertEquals("Portail ouvert", Moments.clean(" §6Portail\nouvert§r "));
+        assertEquals("", Moments.clean(null));
+        String cut = Moments.clean("a".repeat(200));
+        assertTrue(cut.length() <= 80 && cut.endsWith("…"));
+    }
 }

@@ -188,5 +188,10 @@
   "brollstudio.menu.plan.for.evolution": "Evolution",
   "brollstudio.menu.plan.for.lost": "Lost",
   "brollstudio.menu.export_shader": "Shader for 4K exports",
-  "brollstudio.menu.export_shader.game": "Same as in game"
+  "brollstudio.menu.export_shader.game": "Same as in game",
+  "brollstudio.moment.event": "%s",
+  "brollstudio.moment.news": "%s",
+  "brollstudio.menu.mark.event": "Mods: big",
+  "brollstudio.menu.mark.news": "Mods: small",
+  "brollstudio.menu.plan.for.event": "Other mod"
 }

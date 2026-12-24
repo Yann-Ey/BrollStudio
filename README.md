@@ -34,7 +34,7 @@ Les vidéos vont dans `brollstudio/videos`.
 
 ## Les repères
 
-Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, le même battu ou disparu sous ses yeux (« Perdu »), capture, évolution d'un Pokémon de l'équipe, combat important et chaque K.O. de ce combat, mort, chute de plus de 10 blocs, Ball ratée, monde neuf (« Nouvel essai »), dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
+Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, le même battu ou disparu sous ses yeux (« Perdu »), capture, évolution d'un Pokémon de l'équipe, combat important et chaque K.O. de ce combat, mort, chute de plus de 10 blocs, Ball ratée, monde neuf (« Nouvel essai »), dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Les [autres mods](#pour-les-autres-mods) peuvent annoncer les leurs. Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
 
 Le même repère, avec le même nom, est posé à deux endroits :
 
@@ -46,6 +46,18 @@ Le même repère, avec le même nom, est posé à deux endroits :
 | F8 | Garder 30 s avant et 30 s après | Repère « Temps fort » et plan extérieur |
 | F9, puis F9 | Garder ce passage | Repères début et fin, et plan extérieur |
 | F10, puis F10 | Jeter ce passage | Repères début et fin |
+
+### Pour les autres mods
+
+Un mod peut annoncer ses propres moments, par exemple une porte ouverte ou un gros gain, sans dépendre de celui-ci. Côté client, au moment où le joueur le voit :
+
+```java
+if (FabricLoader.getInstance().getObjectShare().get("brollstudio:moment") instanceof BiConsumer<?, ?> moment) {
+    ((BiConsumer<String, Boolean>) moment).accept("Portail ouvert", true);
+}
+```
+
+Le premier paramètre est le nom du repère, dans la langue du joueur. Le second vaut `true` pour un grand moment, qui a aussi ses plans extérieurs, et `false` pour un simple repère. Sans ce mod, il ne se passe rien. Rien n'est marqué dans un replay. Seulement dans la version Cobblemon.
 
 ### Plans extérieurs
 
