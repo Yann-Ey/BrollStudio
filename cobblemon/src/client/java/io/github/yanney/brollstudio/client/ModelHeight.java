@@ -24,6 +24,8 @@ final class ModelHeight implements VertexConsumer {
     private int measuredAt = -1;
 
     static double of(Entity e, float partial) {
+        // Un monde qui vient de s'ouvrir fait ses premiers ticks avant sa première image : sans caméra, le jeu ne peut rien dessiner.
+        if (Minecraft.getInstance().getEntityRenderDispatcher().camera == null) return e.getBbHeight();
         ModelHeight known = KNOWN.computeIfAbsent(e, k -> new ModelHeight());
         // Pendant la partie, redessiner chaque Pokémon à chaque tick se payait en images par seconde. Un acteur, lui, est filmé.
         int age = e.tickCount - known.measuredAt;
