@@ -1,11 +1,13 @@
 package io.github.yanney.photostudio;
 
 import io.github.yanney.photostudio.math.Vec;
+import io.github.yanney.photostudio.model.Face;
 import io.github.yanney.photostudio.model.Figure;
 import io.github.yanney.photostudio.model.Fit;
 import io.github.yanney.photostudio.model.Layouts;
 import io.github.yanney.photostudio.model.Lens;
 import io.github.yanney.photostudio.model.Limb;
+import io.github.yanney.photostudio.model.Mood;
 import io.github.yanney.photostudio.model.PhotoScene;
 import io.github.yanney.photostudio.model.Poses;
 import org.joml.Matrix4f;
@@ -169,10 +171,10 @@ class ArrangeTest {
         s.also.add(me.id);
         s.arrange("layout:giant");
         assertEquals(2, s.scene.figures.size());
-        // Le joueur garde sa pose, mais prend l'expression du rôle : il n'en avait pas.
+        // Le joueur garde sa pose, et le visage de son skin.
         assertEquals(5, me.limb(Poses.HEAD).rx);
         assertTrue(me.limb(Poses.RIGHT_ARM).neutral());
-        assertNotNull(me.face);
+        assertNull(me.face);
         assertEquals("WALK", onix.stance);
         assertEquals(1, me.scale, 1e-6);
         assertEquals(Layouts.of("giant").places().getLast().tall(), tall(onix), .1);
@@ -185,6 +187,29 @@ class ArrangeTest {
         assertEquals(4, s.scene.figures.size());
         // Ceux qui sont arrivés ont la pose du rôle.
         assertFalse(s.scene.figures.get(2).limb(Poses.RIGHT_ARM).neutral());
+    }
+
+    @Test
+    void noExpressionUnlessAsked() {
+        Studio s = studio();
+        for (String name : Layouts.names()) {
+            s.arrange(name);
+            assertTrue(s.scene.figures.stream().allMatch(f -> f.face == null), name);
+        }
+        // Demandée, elle arrive ; mais personne ne perd celle qu'il a déjà.
+        s = studio();
+        s.settings.layoutFaces = true;
+        s.arrange("layout:giant");
+        Figure me = s.scene.figures.stream().filter(Figure::isPlayer).findFirst().orElseThrow();
+        assertNotNull(me.face);
+        s = studio();
+        s.settings.layoutFaces = true;
+        Figure happy = s.add("player:Yann");
+        happy.face = Mood.HAPPY.face(null);
+        Face own = happy.face;
+        s.select(happy.id);
+        s.arrange("layout:giant");
+        assertSame(own, happy.face);
     }
 
     @Test

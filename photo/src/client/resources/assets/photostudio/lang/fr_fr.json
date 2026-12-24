@@ -236,6 +236,7 @@
   "photostudio.layout.chosen": "Avec les persos choisis",
   "photostudio.layout.alone": "Cacher les autres persos",
   "photostudio.layout.camera": "Placer aussi la caméra",
+  "photostudio.layout.faces": "Avec les expressions",
   "photostudio.layout.hint": "Un clic la monte devant vous. Tout reste réglable.",
   "photostudio.layout.done": "Composition montée : cliquez sur un perso pour le remplacer ou le régler.",
   "photostudio.layout.hid": "Composition montée. Les autres sont cachés : clic droit sur leur icône pour les revoir.",

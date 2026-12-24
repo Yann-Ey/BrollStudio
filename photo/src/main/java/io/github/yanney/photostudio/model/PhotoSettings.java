@@ -101,6 +101,8 @@ public final class PhotoSettings {
     public Gizmo.Tool tool = Gizmo.Tool.MOVE, limbTool = Gizmo.Tool.TURN;
     /** Une composition prend d'abord les personnages choisis, cache les autres, et place aussi la caméra. */
     public boolean layoutChosen = true, layoutAlone = true, layoutCamera = true;
+    /** Elle ne dessine une expression sur un skin que si on le lui demande. */
+    public boolean layoutFaces;
     /** Tirer ou tourner un membre entraîne toute la queue, tout le cou ou tout le serpent. */
     public boolean chain;
     /** Suivre les axes du personnage au lieu de ceux du monde. */
