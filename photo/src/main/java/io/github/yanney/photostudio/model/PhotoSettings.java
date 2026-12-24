@@ -99,8 +99,8 @@ public final class PhotoSettings {
 
     /** Les poignées à tirer, pour un personnage entier et pour un membre. */
     public Gizmo.Tool tool = Gizmo.Tool.MOVE, limbTool = Gizmo.Tool.TURN;
-    /** Une composition prend d'abord les personnages choisis, et place aussi la caméra. */
-    public boolean layoutChosen = true, layoutCamera = true;
+    /** Une composition prend d'abord les personnages choisis, cache les autres, et place aussi la caméra. */
+    public boolean layoutChosen = true, layoutAlone = true, layoutCamera = true;
     /** Tirer ou tourner un membre entraîne toute la queue, tout le cou ou tout le serpent. */
     public boolean chain;
     /** Suivre les axes du personnage au lieu de ceux du monde. */

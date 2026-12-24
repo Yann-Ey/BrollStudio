@@ -50,6 +50,7 @@ public final class Studio {
     private static final String SPARE = "secours";
     /** Entre deux mises à l'abri, et entre deux regards sur le dossier des photos, en millisecondes. */
     private static final long SPARING = 10_000, LOOKING = 2000;
+    private static final int MOST_BROUGHT = 200;
 
     public final Game game;
     public final Path folder;
@@ -71,6 +72,15 @@ public final class Studio {
     private final Map<String, List<String>> faces = new java.util.HashMap<>();
     /** La vue d'avant le cadrage automatique, et celle qu'il a trouvée. */
     private PhotoScene.Shot before, framed;
+    /** Ceux que des compositions ont apportés, tels quels : personne n'a touché à celui qui est encore pareil dans la scène. */
+    private final List<Figure> brought = new ArrayList<>();
+    /** Vrai tant que le personnage choisi l'a été par une composition, et pas par le joueur. */
+    private boolean handed;
+
+    /** Où la dernière composition s'est montée, la vue d'avant elle, et la sienne. */
+    private record Staged(Figure spot, PhotoScene.Shot old, PhotoScene.Shot view) {}
+
+    private Staged staged;
     /** L'angle de vue choisi par le joueur : un mur a pu obliger le cadrage à l'ouvrir. */
     private float lens;
     /** Le nombre de membres choisi pour une chaîne, et le membre pour lequel il l'a été. */
@@ -108,10 +118,12 @@ public final class Studio {
         if (id != selected) part = "";
         selected = id;
         also.clear();
+        handed = false;
     }
 
     /** Ajoute à la sélection, ou en retire. */
     public void toggle(int id) {
+        handed = false;
         if (selected == 0) {
             select(id);
         } else if (id == selected) {
@@ -126,6 +138,7 @@ public final class Studio {
     }
 
     public void selectAll() {
+        handed = false;
         if (figure() == null && !scene.figures.isEmpty()) selected = scene.figures.getFirst().id;
         for (Figure f : scene.figures) if (f.id != selected) also.add(f.id);
     }
@@ -913,29 +926,40 @@ public final class Studio {
 
     // Compositions
 
-    /** Monte une composition devant la caméra. Ceux qui sont choisis y entrent d'abord ; le studio ajoute ceux qui manquent. */
+    /** Ceux que le joueur a choisis pour jouer dans une composition. Celui que la précédente a choisi elle-même ne compte que s'il y a touché. */
+    public List<Figure> picked() {
+        return chosen().stream().filter(f -> !f.isAttack() && !(handed && untouched(f))).toList();
+    }
+
+    /** Vrai pour un personnage apporté par une composition et laissé tel quel, sans attaque ni effet posé sur lui. */
+    private boolean untouched(Figure f) {
+        return brought.stream().anyMatch(b -> b.id == f.id && PhotoScene.same(b, f)) && scene.figures.stream().noneMatch(a -> a.isAttack() && (a.from == f.id || a.to == f.id));
+    }
+
+    /**
+     * Monte une composition devant la caméra. Ceux qui sont choisis y entrent d'abord ; le studio ajoute ceux qui manquent. Les
+     * autres laissent la place, voir {@link PhotoSettings#layoutAlone}.
+     */
     public void arrange(String name) {
         Layouts.Layout l = Layouts.of(name);
         if (l == null || game.shooting() != null) return;
         game.between(() -> {
             commit();
-            List<Figure> chosen = settings.layoutChosen ? chosen().stream().filter(f -> !f.isAttack()).toList() : List.of();
-            Figure spot = new Figure();
-            game.bringInFront(spot);
-            if (!chosen.isEmpty()) {
-                spot.x = chosen.stream().mapToDouble(f -> f.x).average().orElseThrow();
-                spot.y = chosen.stream().mapToDouble(f -> f.y).min().orElseThrow();
-                spot.z = chosen.stream().mapToDouble(f -> f.z).average().orElseThrow();
-            }
-            PhotoScene.Shot old = scene.camera;
+            List<Figure> chosen = settings.layoutChosen ? picked() : List.of();
+            // En essayer une autre sans avoir bougé : elle se monte au même endroit, et pas un peu plus loin à chaque fois.
+            boolean again = settings.layoutAlone && staged != null && staged.view.same(scene.camera);
+            Figure spot = again ? staged.spot : front(chosen);
+            PhotoScene.Shot old = again ? staged.old : scene.camera.copy();
             Figure[] who = l.cast(chosen);
+            List<Figure> made = new ArrayList<>();
             for (int i = 0; i < who.length; i++) {
                 Layouts.Place p = l.places().get(i);
                 if (who[i] == null) {
                     who[i] = new Figure();
                     who[i].role = p.role();
-                    scene.add(who[i]);
+                    made.add(scene.add(who[i]));
                 }
+                show(who[i]);
                 put(who[i], p, l, spot, 1);
                 dress(who[i], p);
                 who[i].room = new float[] {(float) p.tall(), (float) p.wide(), who[i].scale};
@@ -966,10 +990,54 @@ public final class Studio {
                 scene.camera = to;
                 framed = to.copy();
             }
-            select(who[0].id);
-            notice = game.text("photostudio.layout.done");
+            boolean hid = settings.layoutAlone && makeWay(all);
+            staged = new Staged(spot, old, scene.camera.copy());
+            for (Figure f : made) brought.add(f.snapshot());
+            if (brought.size() > MOST_BROUGHT) brought.subList(0, brought.size() - MOST_BROUGHT).clear();
+            // Ceux que le joueur avait choisis le restent : il peut essayer une autre composition avec eux.
+            if (chosen.isEmpty()) {
+                select(who[0].id);
+                handed = true;
+            }
+            notice = game.text(hid ? "photostudio.layout.hid" : "photostudio.layout.done");
             commit();
         });
+    }
+
+    /** Là où se monte une composition : au milieu de ceux qui y entrent, sinon devant la caméra. */
+    private Figure front(List<Figure> chosen) {
+        Figure spot = new Figure();
+        game.bringInFront(spot);
+        if (chosen.isEmpty()) return spot;
+        spot.x = chosen.stream().mapToDouble(f -> f.x).average().orElseThrow();
+        spot.y = chosen.stream().mapToDouble(f -> f.y).min().orElseThrow();
+        spot.z = chosen.stream().mapToDouble(f -> f.z).average().orElseThrow();
+        return spot;
+    }
+
+    /** Un personnage caché revient avec ses attaques et ses effets. */
+    private void show(Figure f) {
+        if (!f.hidden) return;
+        f.hidden = false;
+        for (Figure a : scene.figures) if (a.isAttack() && scene.anchor(a) == f) a.hidden = false;
+    }
+
+    /**
+     * Laisse la place à une composition. Ceux d'une composition d'avant s'en vont si personne n'y a touché ; les autres
+     * personnages sont cachés, avec leurs attaques. Le décor reste.
+     * @return vrai si quelqu'un vient d'être caché
+     */
+    private boolean makeWay(List<Figure> who) {
+        scene.figures.removeAll(scene.figures.stream().filter(f -> !who.contains(f) && untouched(f)).toList());
+        scene.unlink();
+        also.removeIf(id -> scene.find(id) == null);
+        boolean any = false;
+        for (Figure f : scene.figures) {
+            Figure owner = f.isAttack() ? scene.anchor(f) : f;
+            if (f.hidden || f.isProp() && !f.isAttack() || owner != null && who.contains(owner)) continue;
+            f.hidden = any = true;
+        }
+        return any;
     }
 
     /** Le sol sous la caméra d'une composition. @param spot là où se tient le premier */
