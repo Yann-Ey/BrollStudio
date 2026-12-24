@@ -3,7 +3,6 @@ package io.github.yanney.brollstudio.moment;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -50,17 +49,6 @@ public final class ObsFile {
     }
 
     void add(Kind kind, String name) {
-        String line = System.currentTimeMillis() / 1000 + "\t" + kind.id() + "\t" + name.replaceAll("\\s+", " ") + "\n";
-        // Hors du fil du jeu : un antivirus lent ne doit pas faire sauter une image.
-        Thread.ofVirtual().start(() -> {
-            try {
-                synchronized (this) {
-                    Files.createDirectories(file.getParent());
-                    Files.writeString(file, line, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-                }
-            } catch (IOException e) {
-                System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Repère OBS non écrit : " + file, e);
-            }
-        });
+        Disk.append(file, System.currentTimeMillis() / 1000 + "\t" + kind.id() + "\t" + name.replaceAll("\\s+", " ") + "\n");
     }
 }

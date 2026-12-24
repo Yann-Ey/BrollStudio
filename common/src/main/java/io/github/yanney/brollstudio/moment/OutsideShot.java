@@ -390,7 +390,7 @@ public final class OutsideShot {
      * Le point que la caméra suit. Comme un cadreur, elle laisse le joueur bouger un peu dans l'image, puis l'accompagne en
      * douceur. Près d'un mur elle colle au joueur : la place libre n'est mesurée que depuis lui.
      */
-    private static Vec[] steady(List<Sample> run, double[] far, double[] wanted, int calm) {
+    static Vec[] steady(List<Sample> run, double[] far, double[] wanted, int calm) {
         int n = run.size(), window = calm * 2;
         Vec[] held = new Vec[n], out = new Vec[n];
         for (int i = 0; i < n; i++) {
@@ -400,13 +400,17 @@ public final class OutsideShot {
         }
         for (int i = 0; i < n; i++) {
             Vec sum = Vec.ZERO;
-            double weight = 0, room = 1;
+            double weight = 0;
             for (int j = Math.max(0, i - window); j <= Math.min(n - 1, i + window); j++) {
                 double w = window + 1 - Math.abs(i - j);
                 sum = sum.add(held[j].scale(w));
                 weight += w;
             }
-            for (int j = Math.max(0, i - 1); j <= Math.min(n - 1, i + 1); j++) if (far[j] < wanted[j] - .01) room = 0;
+            // Loin d'un mur, elle est libre ; en approchant elle rejoint le joueur petit à petit, sinon un simple tronc la ferait sursauter.
+            double room = 1;
+            for (int j = Math.max(0, i - window); j <= Math.min(n - 1, i + window); j++) {
+                if (far[j] < wanted[j] - .01) room = Math.min(room, Math.max(0, Math.abs(i - j) - 1.) / Math.max(1, window));
+            }
             Vec eye = run.get(i).eye, drift = sum.scale(1 / weight).sub(eye);
             // Un joueur qui court garde sa place dans l'image.
             out[i] = eye.add(drift.scale(room * Math.min(1, 2.5 / Math.max(.01, drift.length()))));

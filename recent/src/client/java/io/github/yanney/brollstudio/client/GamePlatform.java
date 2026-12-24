@@ -91,6 +91,13 @@ final class GamePlatform implements Platform {
     private long realTime;
     private float realRain, realThunder;
 
+    /** Le monde est fermé : ces entités le garderaient en mémoire. */
+    void forget() {
+        star = watched = null;
+        actors.clear();
+        hidden.clear();
+    }
+
     @Override
     public Path folder() {
         return folder;

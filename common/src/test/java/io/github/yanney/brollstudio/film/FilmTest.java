@@ -69,6 +69,38 @@ class FilmTest {
         assertTrue(Files.size(dir.resolve("a.wav")) > 200_000);
     }
 
+    @Test
+    void manySoundsStayUnderTheWindowsLimit(@TempDir Path dir) throws Exception {
+        Path cache = Path.of("/Users/quelqu-un/AppData/Roaming/ModrinthApp/profiles/un-profil-au-nom-assez-long/brollstudio/cache").toAbsolutePath();
+        List<Path> files = java.util.stream.IntStream.range(0, 400).mapToObj(i -> cache.resolve("cobblemon_sounds_pokemon_dracaufeu_dracaufeu_cri_" + i + ".ogg")).toList();
+        int length = String.join(" ", SoundTrack.command(cache.resolve("ffmpeg.exe"), files, cache, "-/filter_complex", dir.resolve("s.txt"), cache.resolve("a.wav"))).length();
+        assertTrue(length < 32_000, "commande de " + length + " caractères");
+
+        Path ffmpeg = Ffmpeg.find("", dir);
+        org.junit.jupiter.api.Assumptions.assumeTrue(ffmpeg != null, "ffmpeg absent");
+        Path tone = dir.resolve("t.ogg");
+        run("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=0.05:r=44100", "-c:a", "libvorbis", tone.toString());
+        SoundTrack track = new SoundTrack();
+        for (int i = 0; i < 400; i++) track.add(new SoundTrack.Hit(i * .01, tone, .5, 1, 0));
+        track.render(ffmpeg, dir.resolve("b.wav"), 4);
+        assertEquals(4, Double.parseDouble(run("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", dir.resolve("b.wav").toString())), .01);
+    }
+
+    @Test
+    void damagedFilesDoNotTakeTheOthersAway(@TempDir Path dir) throws Exception {
+        Path takes = Files.createDirectories(dir.resolve("prises"));
+        Files.writeString(takes.resolve("prise-1.json"), "{\"frames\": [");
+        Files.writeString(takes.resolve("prise-2.json"), "{\"name\": \"prise-2\", \"frames\": [{\"x\": 1, \"y\": 2, \"z\": 3}]}");
+        assertEquals(List.of("prise-2"), new Library(dir).takes.stream().map(t -> t.name).toList());
+
+        Path file = dir.resolve("reglages.json");
+        Files.writeString(file, "{\"fps\": 30, \"height\" 720}");
+        assertEquals(60, Settings.load(file).fps);
+        assertEquals("{\"fps\": 30, \"height\" 720}", Files.readString(dir.resolve("reglages-illisibles.json")), "à corriger à la main");
+        Files.writeString(file, "{\"fps\": 30}");
+        assertEquals(30, Settings.load(file).fps);
+    }
+
     private static String run(String... command) throws Exception {
         Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
         String out = new String(p.getInputStream().readAllBytes()).trim();

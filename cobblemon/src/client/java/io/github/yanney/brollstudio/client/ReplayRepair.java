@@ -64,6 +64,12 @@ public final class ReplayRepair {
         for (Entity e : entities) if (e instanceof LivingEntity && cobblemon(e)) e.setYHeadRot(e.getYRot());
     }
 
+    /** Le monde est fermé : ces entités le garderaient en mémoire. */
+    static void forget() {
+        before = new ArrayList<>();
+        tick = -1;
+    }
+
     static void end(Moments moments, Iterable<Entity> entities) {
         before = new ArrayList<>();
         if (tick < 0) return;

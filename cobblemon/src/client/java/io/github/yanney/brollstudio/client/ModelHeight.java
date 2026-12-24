@@ -17,12 +17,17 @@ import java.util.WeakHashMap;
 final class ModelHeight implements VertexConsumer {
     private static final Map<Entity, ModelHeight> KNOWN = new WeakHashMap<>();
 
+    /** Une demi-seconde. */
+    private static final int PLAYING = 10;
+
     private float top;
-    private int measuredAt = Integer.MIN_VALUE;
+    private int measuredAt = -1;
 
     static double of(Entity e, float partial) {
         ModelHeight known = KNOWN.computeIfAbsent(e, k -> new ModelHeight());
-        if (known.measuredAt != e.tickCount) {
+        // Pendant la partie, redessiner chaque Pokémon à chaque tick se payait en images par seconde. Un acteur, lui, est filmé.
+        int age = e.tickCount - known.measuredAt;
+        if (known.measuredAt < 0 || age < 0 || age >= (e.getId() < 0 ? 1 : PLAYING)) {
             known.measuredAt = e.tickCount;
             known.measure(e, partial);
         }

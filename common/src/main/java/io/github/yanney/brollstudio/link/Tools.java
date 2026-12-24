@@ -125,6 +125,8 @@ final class Tools {
     private <T> T inGame(Callable<T> work) throws Exception {
         CompletableFuture<T> result = new CompletableFuture<>();
         studio.game.onGameThread(() -> {
+            // Claude n'attend plus : il redemandera, et le plan serait créé deux fois.
+            if (result.isCancelled()) return;
             try {
                 result.complete(work.call());
             } catch (Throwable e) {
@@ -134,6 +136,7 @@ final class Tools {
         try {
             return result.get(20, TimeUnit.SECONDS);
         } catch (TimeoutException e) {
+            if (!result.cancel(false)) return result.get();
             throw new Refused("Le jeu ne répond pas : il charge ou exporte. Réessayer dans un moment.");
         } catch (ExecutionException e) {
             throw e.getCause() instanceof Exception x ? x : e;
@@ -444,6 +447,7 @@ final class Tools {
             List<Export> asked = new ArrayList<>();
             for (int n : numbers) {
                 Replays.Scene s = scene(n);
+                if (!s.ready()) throw new Refused("Le plan « " + s.name() + " » est vide.");
                 asked.add(export(n, s, file(folder, s.name() + (full ? "" : " (aperçu)"), asked.stream().map(Export::file).toList()), full, false));
             }
             synchronized (waiting) {
@@ -495,6 +499,8 @@ final class Tools {
             return asked.size();
         } catch (ReflectiveOperationException | IOException | RuntimeException e) {
             System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
+            // Sans cela, l'export automatique croirait cette partie terminée.
+            stopped = true;
             return 0;
         }
     }

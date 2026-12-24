@@ -5,6 +5,7 @@ import io.github.yanney.brollstudio.moment.Journal;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -43,6 +44,7 @@ public final class Premiere {
     public synchronized void add(Path file, String name, List<Journal.Span> spans) {
         if (spans.isEmpty()) return;
         int from = spans.getFirst().from(), length = spans.getLast().to() - from;
+        if (length <= 0) return;
         StringBuilder lines = new StringBuilder();
         for (Journal.Span s : spans) {
             lines.append(String.format(Locale.ROOT, "%d\t%d\t%.6f\t%.6f\t", s.time(), s.time() + (s.to() - s.from()) * 50L, (s.from() - from) / (double) length, (s.to() - from) / (double) length))
@@ -116,7 +118,10 @@ public final class Premiere {
         String xml = Montage.build(Files.readString(marks), rush, media);
         Path to = montage(marks);
         if (xml == null || Files.exists(to) && Files.readString(to).equals(xml)) return false;
-        Files.writeString(to, xml);
+        // Écrit à côté puis remplacé : Premiere ne lit jamais un fichier à moitié fait.
+        Path temp = to.resolveSibling(to.getFileName() + ".tmp");
+        Files.writeString(temp, xml);
+        Files.move(temp, to, StandardCopyOption.REPLACE_EXISTING);
         return true;
     }
 

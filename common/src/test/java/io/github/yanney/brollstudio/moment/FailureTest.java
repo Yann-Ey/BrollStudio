@@ -97,6 +97,44 @@ class FailureTest {
     }
 
     @Test
+    void aPassingErrorInFlashbackDoesNotStopTheMarks() {
+        var recorder = new com.moulberry.flashback.record.Recorder();
+        com.moulberry.flashback.Flashback.RECORDER = recorder;
+        try {
+            Flashback flashback = new Flashback();
+            recorder.closing = true;
+            flashback.mark(Kind.DEATH, "perdu");
+            for (int i = 0; i < 5; i++) flashback.tick();
+            recorder.closing = false;
+            flashback.mark(Kind.SHINY, "Shiny Pikachu");
+            for (int i = 0; i < 5; i++, recorder.writtenTicks++) flashback.tick();
+            assertEquals(List.of("Shiny Pikachu"), recorder.metadata.replayMarkers.values().stream().map(com.moulberry.flashback.record.ReplayMarker::description).toList());
+            flashback.mark(Kind.BATTLE, "fini en quittant");
+            recorder.metadata.replayIdentifier = new java.util.UUID(3, 4);
+            recorder.metadata.replayMarkers.clear();
+            for (int i = 0; i < 9; i++, recorder.writtenTicks++) flashback.tick();
+            assertTrue(recorder.metadata.replayMarkers.isEmpty(), "un repère ne passe pas dans la partie suivante");
+            recorder.closing = true;
+            for (int i = 0; i < 20; i++) {
+                flashback.mark(Kind.DEATH, "perdu");
+                for (int t = 0; t < 5; t++) flashback.tick();
+            }
+            assertNull(flashback.recording(), "une erreur qui dure finit par couper cette partie");
+        } finally {
+            com.moulberry.flashback.Flashback.RECORDER = null;
+        }
+    }
+
+    @Test
+    void marksReachObsInOrder(@TempDir Path folder) throws IOException {
+        ObsFile obs = new ObsFile(folder.resolve("pas-encore-la"));
+        for (int i = 0; i < 200; i++) obs.add(Kind.SHINY, "n" + i);
+        Disk.flush();
+        List<String> names = Files.readAllLines(folder.resolve("pas-encore-la/reperes.txt")).stream().map(l -> l.split("\t")[2]).toList();
+        assertEquals(java.util.stream.IntStream.range(0, 200).mapToObj(i -> "n" + i).toList(), names);
+    }
+
+    @Test
     void marksOfFormerGamesAreKept(@TempDir Path folder) throws IOException {
         for (String mark : List.of("premier", "second")) {
             Files.writeString(folder.resolve("reperes.txt"), "1766430000\tdeath\t" + mark + "\n");

@@ -25,18 +25,21 @@ public final class SoundTrack {
     }
 
     public synchronized void render(Path ffmpeg, Path wav, double seconds) throws IOException {
-        Path script = Files.createTempFile("brollstudio", ".txt");
+        // Windows refuse une commande de plus de 32 000 caractères : chaque son n'y est qu'une fois, par son seul nom de fichier.
+        List<Path> files = hits.stream().map(Hit::ogg).distinct().toList();
+        Path folder = files.getFirst().toAbsolutePath().getParent(), script = Files.createTempFile("brollstudio", ".txt"), log = wav.resolveSibling("ffmpeg-sons.log");
         try {
-            List<String> command = new ArrayList<>(List.of(ffmpeg.toString(), "-y", "-hide_banner", "-loglevel", "error"));
-            for (Hit h : hits) command.addAll(List.of("-i", h.ogg.toString()));
-            Files.writeString(script, graph(hits, seconds));
-            command.addAll(List.of("-filter_complex_script", script.toString(), "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "48000", wav.toString()));
-            Path log = wav.resolveSibling("ffmpeg-sons.log");
-            Process p = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
-            if (!p.waitFor(120, TimeUnit.SECONDS) || p.exitValue() != 0) {
-                p.destroyForcibly();
-                throw new IOException("Mixage des sons impossible, voir " + log);
+            Files.writeString(script, graph(hits, files, seconds));
+            // Les versions de ffmpeg qui suivent la 8.0 n'ont plus que la deuxième écriture.
+            for (String option : List.of("-filter_complex_script", "-/filter_complex")) {
+                Process p = new ProcessBuilder(command(ffmpeg, files, folder, option, script, wav)).directory(folder.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+                if (!p.waitFor(120, TimeUnit.SECONDS)) {
+                    p.destroyForcibly();
+                    break;
+                }
+                if (p.exitValue() == 0) return;
             }
+            throw new IOException("Mixage des sons impossible, voir " + log);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException(e);
@@ -45,14 +48,22 @@ public final class SoundTrack {
         }
     }
 
-    static String graph(List<Hit> hits, double seconds) {
+    /** @param folder d'où ffmpeg est lancé, et où sont presque tous les sons */
+    static List<String> command(Path ffmpeg, List<Path> files, Path folder, String option, Path script, Path wav) {
+        List<String> command = new ArrayList<>(List.of(ffmpeg.toAbsolutePath().toString(), "-y", "-hide_banner", "-loglevel", "error"));
+        for (Path f : files) command.addAll(List.of("-i", folder.equals(f.toAbsolutePath().getParent()) ? f.getFileName().toString() : f.toAbsolutePath().toString()));
+        command.addAll(List.of(option, script.toAbsolutePath().toString(), "-map", "[out]", "-c:a", "pcm_s16le", "-ar", "48000", wav.toAbsolutePath().toString()));
+        return command;
+    }
+
+    private static String graph(List<Hit> hits, List<Path> files, double seconds) {
         StringBuilder g = new StringBuilder();
         for (int i = 0; i < hits.size(); i++) {
             Hit h = hits.get(i);
             double left = h.volume * Math.min(1, 1 - h.pan), right = h.volume * Math.min(1, 1 + h.pan);
             // Comme le jeu, la hauteur change avec la vitesse de lecture.
             g.append(String.format(Locale.ROOT, "[%d:a]aresample=48000,aformat=channel_layouts=mono,asetrate=%d,aresample=48000,pan=stereo|c0=%.3f*c0|c1=%.3f*c0,adelay=%d:all=1[s%d];%n",
-                    i, Math.round(48000 * Math.clamp(h.pitch, .5, 2)), left, right, Math.round(h.seconds * 1000), i));
+                    files.indexOf(h.ogg), Math.round(48000 * Math.clamp(h.pitch, .5, 2)), left, right, Math.round(h.seconds * 1000), i));
         }
         g.append("anullsrc=r=48000:cl=stereo[base];[base]");
         for (int i = 0; i < hits.size(); i++) g.append("[s").append(i).append(']');

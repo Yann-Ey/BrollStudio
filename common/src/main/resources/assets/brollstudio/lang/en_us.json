@@ -7,6 +7,7 @@
   "brollstudio.take.rolling": "Rolling! B to stop",
   "brollstudio.take.saved": "%s saved (%s s)",
   "brollstudio.error.ffmpeg": "ffmpeg not found. In a terminal: winget install ffmpeg",
+  "brollstudio.error.sounds": "Video ready, but without its sounds: %s",
   "brollstudio.error.encoder": "Video failed, see brollstudio/videos/ffmpeg.log",
   "brollstudio.error.skin": "Unreadable skin (64x64 PNG needed): %s",
   "brollstudio.error.role": "Unknown actor: %s",
