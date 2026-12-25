@@ -3,6 +3,7 @@ package io.github.yanney.brollstudio;
 import io.github.yanney.brollstudio.actor.Actor;
 import io.github.yanney.brollstudio.actor.ActorFrame;
 import io.github.yanney.brollstudio.actor.Role;
+import io.github.yanney.brollstudio.camera.CameraPose;
 import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Encoder;
 import io.github.yanney.brollstudio.math.Vec;
@@ -33,6 +34,21 @@ public interface Platform {
 
     /** Ce qui compte autour du joueur (un shiny, son adversaire, ce qu'il regarde), ou {@code null}. */
     Subject watched();
+
+    /** L'identifiant de ce dernier {@link #watched}, si c'est un Pokémon ou un animal et pas un autre joueur. {@code null} sinon. */
+    java.util.UUID watchedId();
+
+    /** La vedette du dernier moment (le shiny, le Pokémon qu'on attrape), même derrière un arbre ou loin du joueur. {@code null} si elle n'est plus là. */
+    Subject star();
+
+    /** L'identifiant de cette vedette, ou {@code null}. */
+    java.util.UUID starId();
+
+    /** Ce personnage, là où l'image en cours le montre, ou {@code null} s'il n'est pas là. */
+    Subject entity(java.util.UUID id);
+
+    /** La caméra de l'image en cours, et son angle de vue vertical. */
+    CameraPose view();
 
     /** Ceux qui, autour du joueur, sont assez grands pour boucher l'image. */
     List<Subject> crowd();
@@ -88,6 +104,8 @@ public interface Platform {
     double aspect();
 
     void closeMenu();
+
+    void openMenu();
 
     /** Message au-dessus de la barre d'objets. */
     void toast(String key, Object... args);

@@ -15,10 +15,13 @@ public final class OutsideShot {
     static final int ANGLES = 12;
     static final int[] SLOPES = {5, 20, 42, 66};
     /** Jusqu'où l'on cherche un obstacle, en blocs. */
-    private static final double REACH = 16;
+    static final double REACH = 16;
     /** Au-delà, le joueur s'est téléporté : la caméra coupe au lieu de traverser le monde. */
     static final double JUMP = 24;
-    private static final double ASPECT = 16 / 9.;
+    /** Le plus vite qu'un joueur puisse tomber, en blocs par tick. */
+    private static final double FALLING = 4;
+    /** Dans un replay, un personnage est affiché avec ce retard, en ticks : en pleine chute, il est plusieurs blocs plus haut. */
+    private static final double LAG = 2.5;
     /** Selon le calme demandé : vitesse d'une orbite en degrés par seconde, et pas que le joueur peut faire sans que la caméra bouge. */
     private static final double[] TURN = {20, 13, 8}, LEASH = {0, .8, 1.8};
 
@@ -64,11 +67,16 @@ public final class OutsideShot {
      * @param free  place libre depuis les yeux dans chaque direction, en décimètres
      * @param blind un bit par direction d'où l'on ne verrait pas l'autre
      * @param own   taille de celui qu'on filme, ou 0 pour le joueur
+     * @param jumped il vient d'arriver là d'un coup : téléporté, ou réapparu
      */
-    public record Sample(int tick, String dimension, Vec eye, double yaw, Vec other, double size, int[] free, long blind, double own) {
+    public record Sample(int tick, String dimension, Vec eye, double yaw, Vec other, double size, int[] free, long blind, double own, boolean jumped) {
         /** Le même instant, plus tard. */
         Sample at(int later) {
-            return new Sample(later, dimension, eye, yaw, other, size, free, blind, own);
+            return new Sample(later, dimension, eye, yaw, other, size, free, blind, own, false);
+        }
+
+        Sample landed(boolean jumped) {
+            return new Sample(tick, dimension, eye, yaw, other, size, free, blind, own, jumped);
         }
 
         double apart() {
@@ -109,7 +117,7 @@ public final class OutsideShot {
             free[i] = (int) Math.max(0, (clear >= REACH ? REACH : clear - .35) * 10);
             if (seen != null && sight.clear(eye.add(way.scale(Math.min(free[i] / 10., 5))), seen) < .97) blind |= 1L << i;
         }
-        return new Sample(tick, dimension, round(eye), Math.rint(self.yaw()), seen == null ? null : round(seen), size, free, blind, Math.rint(own * 100) / 100);
+        return new Sample(tick, dimension, round(eye), Math.rint(self.yaw()), seen == null ? null : round(seen), size, free, blind, Math.rint(own * 100) / 100, false);
     }
 
     /** Un journal d'une heure tient en un ou deux mégaoctets. */
@@ -118,7 +126,7 @@ public final class OutsideShot {
     }
 
     /** Direction qui part du joueur, à cet angle et à cette hauteur. */
-    private static Vec way(double angle, double slope) {
+    static Vec way(double angle, double slope) {
         double s = Math.toRadians(slope);
         return Vec.heading(angle).scale(Math.cos(s)).add(0, Math.sin(s), 0);
     }
@@ -142,7 +150,7 @@ public final class OutsideShot {
         for (int i = 1; i < samples.size(); i++) {
             Sample s = samples.get(i - 1), next = samples.get(i);
             if (s.other == null && next.other != null && follows(s, next)) {
-                out.set(i - 1, new Sample(s.tick, s.dimension, s.eye, s.yaw, next.other, next.size, s.free, s.blind, s.own));
+                out.set(i - 1, new Sample(s.tick, s.dimension, s.eye, s.yaw, next.other, next.size, s.free, s.blind, s.own, s.jumped));
             }
         }
         return out;
@@ -153,12 +161,22 @@ public final class OutsideShot {
         return segment(run, 0, run.size(), plan, lean, out);
     }
 
-    private static boolean follows(Sample a, Sample b) {
-        return a.dimension.equals(b.dimension) && a.eye.sub(b.eye).length() < JUMP;
+    /** Une chute de cent blocs en deux secondes n'est pas une téléportation. */
+    static boolean follows(Sample a, Sample b) {
+        if (b.jumped || !a.dimension.equals(b.dimension)) return false;
+        Vec d = b.eye.sub(a.eye);
+        return d.length() < JUMP || Math.hypot(d.x(), d.z()) < JUMP && d.y() < 0 && -d.y() <= FALLING * (b.tick - a.tick) + 2;
+    }
+
+    /** Une mesure par seconde : les plans qui durent sont réglés sur ce rythme, et une chute est mesurée plus souvent. */
+    static List<Sample> paced(List<Sample> all) {
+        List<Sample> out = new ArrayList<>();
+        for (Sample s : all) if (out.isEmpty() || s.jumped || s == all.getLast() || s.tick - out.getLast().tick >= 20) out.add(s);
+        return out;
     }
 
     /** Distance qui montre le joueur en entier, et l'autre s'il n'est pas trop loin, avec cet angle de vue. */
-    private static double normal(Sample s, double fov) {
+    static double normal(Sample s, double fov) {
         double wide = (s.own == 0 ? 3.4 : 1.6 + s.own) + (Math.min(s.apart(), 9) * .3 + Math.min(s.size, 8) * .5) * s.together();
         return wide * Math.tan(Math.toRadians(35)) / Math.tan(Math.toRadians(fov / 2));
     }
@@ -175,7 +193,7 @@ public final class OutsideShot {
         // Une orbite peut partir de n'importe où et un profil a deux côtés : on garde le départ d'où l'on voit le mieux.
         double[] starts = !Double.isNaN(lean) ? new double[] {lean} : switch (plan.move) {
             case ORBIT -> new double[] {0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330};
-            case SIDE -> new double[] {90, -90};
+            case SIDE -> plan.tall ? new double[] {150, -150} : new double[] {90, -90};
             default -> new double[] {0};
         };
         double best = Double.MAX_VALUE;
@@ -183,7 +201,7 @@ public final class OutsideShot {
         for (double start : starts) {
             double[] a = angles(run, plan.move, TURN[plan.calm], start, !Double.isNaN(lean));
             int[] c = new int[n];
-            double cost = choose(run, wanted, a, plan.height, c);
+            double cost = choose(run, wanted, a, plan, c);
             List<Key> keys = new ArrayList<>(n);
             place(run, plan, wanted, a, c, to < all.size(), keys);
             if (starts.length > 1) cost += missed(run, keys, plan);
@@ -204,17 +222,17 @@ public final class OutsideShot {
             if (s.other == null) continue;
             Key k = keys.get(i);
             Vec at = new Vec(k.x, k.y, k.z);
-            double edge = edge(s.other.sub(at), k.yaw, k.pitch, Math.min(plan.fov, plan.fovEnd));
+            double edge = edge(s.other.sub(at), k.yaw, k.pitch, Math.min(plan.fov, plan.fovEnd), plan.aspect());
             double line = Math.abs(Math.cos(Math.toRadians(at.sub(s.eye).yaw() - s.other.sub(s.eye).yaw())));
-            sum += s.together() * (3 * Math.clamp((edge - .55) / .45, 0, 1) + 1.5 * line);
+            sum += s.together() * (3 * Math.clamp((edge - .55) / .45, 0, 1) + 1.5 * (plan.tall ? aligned(line) : line));
         }
         return sum;
     }
 
     /** Où tombe un point dans l'image : 0 au centre, 1 au bord, davantage en dehors. */
-    private static double edge(Vec to, double yaw, double pitch, double fov) {
+    static double edge(Vec to, double yaw, double pitch, double fov, double aspect) {
         double tall = Math.tan(Math.toRadians(fov / 2)), side = Math.toRadians(Ease.wrap(to.yaw() - yaw)), up = Math.toRadians(to.pitch() - pitch);
-        return Math.abs(side) > 1.5 ? 9 : Math.max(Math.abs(Math.tan(side)) / (tall * ASPECT), Math.abs(Math.tan(up)) / tall);
+        return Math.abs(side) > 1.5 ? 9 : Math.max(Math.abs(Math.tan(side)) / (tall * aspect), Math.abs(Math.tan(up)) / tall);
     }
 
     /** Une seule place pour tout le passage : là où l'on voit le mieux l'endroit où le joueur est resté. */
@@ -235,7 +253,7 @@ public final class OutsideShot {
         for (int i = 0; i < at.free.length; i++) {
             double slope = plan.height >= 0 && Math.abs(plan.height - SLOPES[i / ANGLES]) < 13 ? plan.height : SLOPES[i / ANGLES];
             Vec here = at.eye.add(way(i % ANGLES * 360. / ANGLES, slope).scale(Math.min(wanted, at.free[i] / 10.)));
-            double c = cost(at, i, wanted, Double.NaN, plan.height) + 12 * lost(run, here, at.eye, Math.min(plan.fov, plan.fovEnd));
+            double c = cost(at, i, wanted, Double.NaN, plan) + 12 * lost(run, here, at.eye, Math.min(plan.fov, plan.fovEnd), plan.aspect());
             if (c < best) {
                 best = c;
                 eye = here;
@@ -248,10 +266,10 @@ public final class OutsideShot {
     }
 
     /** La part du passage où le joueur sort de l'image d'une caméra qui ne bouge pas. */
-    private static double lost(List<Sample> run, Vec eye, Vec look, double fov) {
+    private static double lost(List<Sample> run, Vec eye, Vec look, double fov, double aspect) {
         Vec d = look.sub(eye);
         int out = 0;
-        for (Sample s : run) if (edge(s.eye.sub(eye), d.yaw(), d.pitch(), fov) > .85) out++;
+        for (Sample s : run) if (edge(s.eye.sub(eye), d.yaw(), d.pitch(), fov, aspect) > .85) out++;
         return (double) out / run.size();
     }
 
@@ -284,7 +302,7 @@ public final class OutsideShot {
     }
 
     /** Le meilleur passage d'une direction à l'autre, en comptant ce que coûte de tourner. @return le coût total */
-    private static double choose(List<Sample> run, double[] wanted, double[] angle, int height, int[] choice) {
+    private static double choose(List<Sample> run, double[] wanted, double[] angle, Plan plan, int[] choice) {
         int n = run.size(), m = ANGLES * SLOPES.length;
         double[] total = new double[m];
         int[][] before = new int[n][m];
@@ -301,7 +319,7 @@ public final class OutsideShot {
                         }
                     }
                 }
-                next[to] += cost(run.get(i), to, wanted[i], angle == null ? Double.NaN : angle[i], height);
+                next[to] += cost(run.get(i), to, wanted[i], angle == null ? Double.NaN : angle[i], plan);
             }
             total = next;
         }
@@ -315,7 +333,8 @@ public final class OutsideShot {
         return cost;
     }
 
-    private static double cost(Sample s, int i, double wanted, double angle, int height) {
+    private static double cost(Sample s, int i, double wanted, double angle, Plan plan) {
+        int height = plan.height;
         double at = Math.min(Math.min(wanted, REACH), s.free[i] / 10.);
         double c = (1 - at / Math.min(wanted, REACH)) * 6 + (at < 1.8 ? 5 : 0) + ((s.blind >> i & 1) != 0 ? 3 : 0);
         double here = i % ANGLES * 360. / ANGLES;
@@ -323,10 +342,16 @@ public final class OutsideShot {
             double off = Math.abs(Ease.wrap(here - angle)) / 30;
             c += off < .51 ? 0 : off * off * 1.2;
         } else if (s.other != null) {
-            // De côté, l'un ne cache pas l'autre.
-            c += 1.5 * s.together() * Math.abs(Math.cos(Math.toRadians(here - s.other.sub(s.eye).yaw())));
+            // De côté, l'un ne cache pas l'autre. Dans une image haute et étroite, ils se tiennent plutôt en profondeur.
+            double line = Math.abs(Math.cos(Math.toRadians(here - s.other.sub(s.eye).yaw())));
+            c += 1.5 * s.together() * (plan.tall ? aligned(line) : line);
         }
         return c + Math.abs(SLOPES[i / ANGLES] - (height < 0 ? 10 : height)) * (height < 0 ? .04 : .08);
+    }
+
+    /** Presque l'un derrière l'autre, sans se cacher : 0 à trente degrés de leur alignement. */
+    private static double aligned(double line) {
+        return Math.min(1, Math.abs(line - .87) * 2);
     }
 
     private static double turn(int a, int b) {
@@ -377,8 +402,12 @@ public final class OutsideShot {
                 Sample o = run.get(j);
                 if (o.other != null) aside = aside.add(o.other.sub(o.eye).scale(k * o.together() * Math.min(.45, 4 / Math.max(.1, o.apart()))));
             }
-            Vec at = middle[i].add(way(a / w, u / w).scale(r / w));
-            Vec self = middle[i].add(0, -.35, 0), look = framed(at, self, self.add(aside.scale(1 / w)), Math.min(plan.fov, plan.fovEnd));
+            double fall = i == 0 || !follows(run.get(i - 1), s) ? 0 : (run.get(i - 1).eye.y() - s.eye.y()) / (s.tick - run.get(i - 1).tick);
+            Vec seen = fall > .5 ? middle[i].add(0, fall * LAG, 0) : middle[i];
+            Vec at = seen.add(way(a / w, u / w).scale(r / w));
+            // En vertical, le bas de l'image est caché par le texte et les boutons des applications : le sujet se tient un peu plus haut.
+            double low = plan.tall ? .35 + .1 * r / w * 2 * Math.tan(Math.toRadians(plan.fov / 2.)) : .35;
+            Vec self = seen.add(0, -low, 0), look = framed(at, self, self.add(aside.scale(1 / w)), Math.min(plan.fov, plan.fovEnd), plan.aspect());
             Vec d = look.sub(at);
             // Angle continu : passer de 179 à -179 ferait un tour complet.
             yaw = i == 0 ? d.yaw() : yaw + Ease.wrap(d.yaw() - yaw);
@@ -419,8 +448,8 @@ public final class OutsideShot {
     }
 
     /** Le joueur reste toujours dans l'image : on tourne vers l'autre seulement autant que l'angle de vue le permet. */
-    private static Vec framed(Vec at, Vec self, Vec look, double fov) {
-        double half = Math.toDegrees(Math.atan(Math.tan(Math.toRadians(fov / 2)) * ASPECT)) * .6;
+    private static Vec framed(Vec at, Vec self, Vec look, double fov, double aspect) {
+        double half = Math.toDegrees(Math.atan(Math.tan(Math.toRadians(fov / 2)) * aspect)) * .6;
         double off = Math.abs(Ease.wrap(look.sub(at).yaw() - self.sub(at).yaw()));
         return off <= half ? look : self.lerp(look, half / off);
     }

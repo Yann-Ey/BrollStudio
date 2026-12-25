@@ -12,6 +12,9 @@ import io.github.yanney.brollstudio.Studio;
 import io.github.yanney.brollstudio.film.Gate;
 import io.github.yanney.brollstudio.moment.Kind;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -20,6 +23,9 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
@@ -76,6 +82,15 @@ public final class BrollStudioClient implements ClientModInitializer {
             studio.director.tick();
         });
         ClientTickEvents.END_CLIENT_TICK.register(this::endTick);
+        // Le tri se fait aussi au menu principal, avec la même touche.
+        ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
+            if (!(screen instanceof TitleScreen)) return;
+            ScreenKeyboardEvents.afterKeyPress(screen).register((s, key, scan, modifiers) -> {
+                if (MENU.matches(key, scan)) game.openMenu();
+            });
+            int n = studio.deck.count(c -> c.frames > 0 && !c.done && c.choice == null && c.faults.isEmpty());
+            if (n > 0) Screens.getButtons(screen).add(Button.builder(Component.translatable("brollstudio.tri.button", n), b -> game.openMenu()).bounds(width - 126, 6, 120, 20).build());
+        });
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (mc.level != null) ReplayRepair.end(studio.moments, mc.level.entitiesForRendering());
         });
@@ -93,16 +108,23 @@ public final class BrollStudioClient implements ClientModInitializer {
         CobblemonEvents.POKEMON_CAPTURED.subscribe(Priority.LOWEST, (Consumer<PokemonCapturedEvent>) e -> {
             var who = e.getPlayer().getUUID();
             String name = name(e.getPokemon());
+            var target = e.getPokeBallEntity().getCapturingPokemon();
+            var star = target == null ? null : target.getUUID();
             Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {
-                if (mc.player != null && mc.player.getUUID().equals(who)) studio.moments.happened(Kind.CAPTURE, name);
+                if (mc.player != null && mc.player.getUUID().equals(who)) studio.moments.starring(Kind.CAPTURE, star, name);
             });
         });
         // Le nom du Pokémon visé ne vient que du serveur, donc seulement en solo ou chez l'hôte.
         CobblemonEvents.THROWN_POKEBALL_HIT.subscribe(Priority.LOWEST, (Consumer<ThrownPokeballHitEvent>) e -> {
             var ball = e.getPokeBall().getUUID();
             String name = name(e.getPokemon().getPokemon());
-            Minecraft.getInstance().execute(() -> balls.named(ball, name));
+            var target = e.getPokemon().getUUID();
+            Minecraft.getInstance().execute(() -> {
+                if (!balls.named(ball, name)) return;
+                studio.moments.hit(target);
+                game.star(target);
+            });
         });
         ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             if (entity instanceof EmptyPokeBallEntity ball) balls.thrown(ball);

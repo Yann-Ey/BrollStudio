@@ -52,6 +52,12 @@ class FailureTest {
         fall.forget();
         assertFalse(fall.watch(new Vec(0, 64, 0)));
         assertFalse(fall.watch(new Vec(0, 64, 0)));
+        // Arrivé dans l'End, il est d'abord posé trop haut, puis à sa vraie place.
+        fall.forget();
+        assertFalse(fall.watch(new Vec(0, 65, 0)));
+        assertFalse(fall.watch(new Vec(0, 49, 0)));
+        for (int i = 0; i < 40; i++) assertFalse(fall.watch(new Vec(0, 49, 0)));
+        assertTrue(drop(fall, 60, 0) > 0, "une vraie chute compte ensuite");
     }
 
     @Test

@@ -31,7 +31,7 @@ public final class Link {
     private final Path folder;
     private final Premiere premiere;
     private final Tools tools;
-    private final AutoExport auto;
+    private final Rounds rounds;
     private int clock;
     private HttpServer server;
     private ExecutorService worker;
@@ -43,12 +43,12 @@ public final class Link {
         this.folder = folder;
         premiere = new Premiere(folder, () -> studio.game.onGameThread(() -> studio.game.toast("brollstudio.premiere.done")));
         tools = new Tools(studio, premiere);
-        auto = new AutoExport(studio, tools);
+        rounds = new Rounds(studio, tools);
     }
 
     /** À chaque tick, même dans les menus. */
     public void always() {
-        auto.tick(System.currentTimeMillis());
+        rounds.tick(System.currentTimeMillis());
         tools.rest();
         if (clock++ % 100 == 0 && !tools.busy()) premiere.watch();
     }
@@ -96,6 +96,44 @@ public final class Link {
 
     public void exportAll() {
         tools.exportAll();
+    }
+
+    /** Prépare le tri des parties qui ne le sont pas encore. */
+    public void prepare() {
+        rounds.ask(Rounds.Work.REELS);
+    }
+
+    /** Sort en 4K les « oui » du tri. */
+    public void finish() {
+        rounds.ask(Rounds.Work.FINALS);
+    }
+
+    /** Les plans du replay ouvert ont changé : ils seront préparés de nouveau. */
+    public void stale() {
+        var p = studio.deck.find(studio.moments.replayId());
+        if (p == null) return;
+        p.ready = false;
+        p.save();
+    }
+
+    /** Une de ces demandes attend le menu principal ou la fin de ce qui est en cours. */
+    public boolean asked() {
+        return rounds.asked();
+    }
+
+    /** Le joueur se sert du menu : rien ne part tout seul pendant ce temps. */
+    public void awake() {
+        rounds.awake();
+    }
+
+    /** À chaque image du monde, une fois dessinée. */
+    public void frame() {
+        tools.frame();
+    }
+
+    /** « 1 min 05 ». */
+    public static String time(long milliseconds) {
+        return Rounds.time(milliseconds);
     }
 
     public boolean on() {

@@ -19,6 +19,8 @@ public final class Moments {
     /** Un monde plus jeune que ça à l'arrivée du joueur vient d'être créé. */
     private static final int NEWBORN = 30 * SECOND;
     private static final int LONGEST = 80;
+    /** Entre deux mesures pendant une chute, en ticks. */
+    private static final int DROPPING = 4;
 
     private final Platform game;
     private final Settings settings;
@@ -31,12 +33,16 @@ public final class Moments {
     private Journal journal;
     /** Le journal du replay ouvert, ou {@code null}. */
     private Journal replay;
+    private UUID replayId;
     /** Des plans viennent d'être ajoutés, et Flashback ne les écrit pas tout de suite. */
     private boolean unsaved;
     private UUID recording;
     /** Début d'un passage à garder ou à couper, en ticks de l'enregistrement, ou -1. */
     private int keepFrom = -1, cutFrom = -1;
     private int clock, lastSample;
+    /** De combien le joueur est descendu pendant ce tick, et s'il tombait à la dernière mesure. */
+    private double down;
+    private boolean wasDropping;
     /** Le dernier tick commencé pendant un enregistrement. */
     private Journal.Clock begun;
     /** Le combat en cours, ou {@code null}, et le tick de l'enregistrement où il a commencé. */
@@ -49,6 +55,10 @@ public final class Moments {
     private String newborn;
     private int patience;
 
+    /** Le dernier Pokémon touché par une Ball, et quand. */
+    private UUID caught;
+    private Integer hit;
+
     public Moments(Platform game, Settings settings) {
         this.game = game;
         this.settings = settings;
@@ -56,11 +66,24 @@ public final class Moments {
 
     /** Un événement du jeu. Les paramètres complètent le nom du repère : « Shiny %s ». */
     public void happened(Kind kind, Object... args) {
+        starring(kind, null, args);
+    }
+
+    /** Un événement dont un Pokémon est la vedette. @param who son identifiant dans le monde, ou {@code null} s'il n'est pas dehors */
+    public void starring(Kind kind, UUID who, Object... args) {
         if (settings.muted.contains(kind) || flashback.inReplay()) return;
         String name = game.text("brollstudio.moment." + kind.id(), args);
         obs.add(kind, name);
         flashback.mark(kind, name);
-        around(kind, name);
+        Flashback.Recording now = flashback.recording();
+        if (now != null && journal != null) journal.moment(new Journal.Moment(kind, name, now.tick(), -1, -1, who, who != null && who.equals(caught) ? hit : null));
+    }
+
+    /** Une Ball vient de toucher ce Pokémon. La capture se joue maintenant : quand elle réussit, il a disparu depuis six secondes. */
+    public void hit(UUID pokemon) {
+        Flashback.Recording now = flashback.recording();
+        caught = now == null ? null : pokemon;
+        hit = now == null ? null : now.tick();
     }
 
     /** Un moment annoncé par un autre mod, sous le nom qu'il lui donne. @param big avec des plans extérieurs, pas seulement un repère */
@@ -137,6 +160,7 @@ public final class Moments {
             island.forget();
             happened(Kind.DIMENSION, place(here));
         }
+        down = last == null || jumped ? 0 : last.y() - at.y();
         dimension = here;
         last = at;
         fight(game.fight());
@@ -185,6 +209,17 @@ public final class Moments {
         if (journal != null && fightFrom >= 0) journal.moment(new Journal.Moment(Kind.BATTLE, name, end, Math.max(0, fightFrom - 2 * SECOND), end + 3 * SECOND));
     }
 
+    /** Ce que le joueur regarde, vu comme le sujet d'un plan. */
+    private void star(int tick, OutsideShot.Sight sight) {
+        Subject seen = game.star();
+        UUID id = game.starId();
+        if (seen == null) {
+            seen = game.watched();
+            id = game.watchedId();
+        }
+        if (seen != null && id != null) journal.star(new Journal.Star(id, OutsideShot.fighter(tick, dimension, seen, null, sight)));
+    }
+
     /** Le combat au même instant que le joueur : chaque Pokémon, et la place libre autour de lui. */
     private void beat(int tick) {
         if (fight == null) return;
@@ -219,9 +254,14 @@ public final class Moments {
             begun = null;
             lastSample = -SECOND;
         }
-        if (jumped && now.tick() > lastSample || now.tick() - lastSample >= SECOND) {
+        // En pleine chute, une mesure par seconde manquerait cinquante blocs, et l'instant où il touche le sol.
+        boolean dropping = down > .6 || wasDropping;
+        if (jumped && now.tick() > lastSample || now.tick() - lastSample >= (dropping ? DROPPING : SECOND)) {
+            wasDropping = down > .6;
             lastSample = now.tick();
-            journal.sample(OutsideShot.look(now.tick(), dimension, game.self(1), game.watched(), ((OutsideShot.Sight) game::clear).past(game.crowd())));
+            OutsideShot.Sight sight = ((OutsideShot.Sight) game::clear).past(game.crowd());
+            journal.sample(OutsideShot.look(now.tick(), dimension, game.self(1), game.watched(), sight).landed(jumped));
+            if (!dropping) star(now.tick(), sight);
             beat(now.tick());
         }
         flashback.tick();
@@ -267,6 +307,7 @@ public final class Moments {
         UUID id = flashback.opened();
         if (id == null) return;
         replay = Journal.read(file(id));
+        replayId = id;
         if (settings.outside && !replay.added) add(true);
     }
 
@@ -299,6 +340,7 @@ public final class Moments {
         }
         if (shots.isEmpty() || !flashback.add(shots, settings.showNames ? null : replay.who)) return 0;
         unsaved = true;
+        replay.aimed(shots);
         return shots.size();
     }
 
@@ -316,7 +358,21 @@ public final class Moments {
 
     /** Ajoute un plan au replay ouvert, à la suite des autres. */
     public boolean add(Journal.Shot shot) {
-        return flashback.inReplay() && flashback.add(List.of(shot), settings.showNames || replay == null ? null : replay.who);
+        if (!flashback.inReplay() || !flashback.add(List.of(shot), settings.showNames || replay == null ? null : replay.who)) return false;
+        if (replay != null) replay.aimed(List.of(shot));
+        return true;
+    }
+
+    /** L'identifiant du replay ouvert, ou {@code null} s'il n'est pas encore prêt. */
+    public UUID replayId() {
+        return replay == null ? null : replayId;
+    }
+
+    /** Le même plan, cadré pour un téléphone tenu debout. @return {@code null} s'il ne vient pas d'un moment, ou si ses réglages ont changé */
+    public Journal.Shot upright(String name, int start) {
+        if (replay == null) return null;
+        return replay.shots(k -> settings.plans(k).stream().map(Plan::upright).toList(), this::title).stream()
+                .filter(s -> s.name().equals(name) && Math.abs(s.start() - start) <= 5 * SECOND).findFirst().orElse(null);
     }
 
     public String title(Plan p) {

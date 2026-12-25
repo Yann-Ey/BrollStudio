@@ -22,6 +22,8 @@ abstract class GameRendererMixin {
     /** Le monde est dessiné (shaders compris), l'interface pas encore. */
     @Inject(method = "render", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/RenderSystem;clear(IZ)V", ordinal = 0, remap = false))
     private void brollstudio$capture(DeltaTracker delta, boolean renderLevel, CallbackInfo ci) {
-        if (renderLevel && BrollStudioClient.studio != null) BrollStudioClient.studio.director.capture();
+        if (!renderLevel || BrollStudioClient.studio == null) return;
+        BrollStudioClient.studio.director.capture();
+        BrollStudioClient.studio.link.frame();
     }
 }

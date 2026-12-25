@@ -8,15 +8,23 @@ final class Fall {
     private static final double HEIGHT = 10;
     /** Blocs par tick : plus vite qu'un vol en créatif ou qu'une chute ralentie. */
     private static final double FAST = .9;
+    /** En ticks : à l'arrivée quelque part, le jeu pose souvent le joueur en l'air avant de connaître sa vraie place. */
+    private static final int ARRIVING = 20;
 
     private Vec last;
     private double top;
     private boolean told;
+    private int arriving;
 
     /** À chaque tick. @return vrai une seule fois par chute */
     boolean watch(Vec at) {
         Vec before = last;
         last = at;
+        if (arriving > 0) {
+            arriving--;
+            top = at.y();
+            return false;
+        }
         if (before == null || before.y() - at.y() < .02) {
             top = at.y();
             told = false;
@@ -32,5 +40,6 @@ final class Fall {
     void forget() {
         last = null;
         told = false;
+        arriving = ARRIVING;
     }
 }

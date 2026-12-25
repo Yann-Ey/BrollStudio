@@ -24,8 +24,10 @@ final class Balls {
         if (ball.getOwner() == me || ball.getOwner() == null && ball.distanceTo(me) < REACH) flying.put(ball, CaptureState.NOT);
     }
 
-    void named(UUID ball, String pokemon) {
+    /** @return vrai si c'est une ball du joueur */
+    boolean named(UUID ball, String pokemon) {
         names.put(ball, pokemon);
+        return flying.keySet().stream().anyMatch(b -> b.getUUID().equals(ball));
     }
 
     void tick() {
