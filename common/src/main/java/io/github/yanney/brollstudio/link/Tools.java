@@ -613,7 +613,10 @@ final class Tools {
 
     private void write(Path folder, List<Export> asked, List<Replays.Scene> scenes) throws IOException {
         Journal j = studio.moments.journal();
-        if (j != null && !asked.isEmpty()) Files.writeString(folder.resolve("plans.txt"), list(j, asked, scenes));
+        if (j == null || asked.isEmpty()) return;
+        Path file = folder.resolve("plans.txt");
+        // Un deuxième tri de la même partie complète la liste.
+        Files.writeString(file, (Files.exists(file) ? Files.readString(file) : TITLE) + list(j, folder, asked, scenes));
     }
 
     private Export export(int scene, Replays.Scene s, Path file, Shape shape, boolean all, Source from) {
@@ -622,11 +625,13 @@ final class Tools {
     }
 
     /** De quoi retrouver chaque plan dans le rush sans Premiere : la vidéo d'OBS a son heure de début dans son propre fichier de repères. */
-    private static String list(Journal j, List<Export> asked, List<Replays.Scene> scenes) {
-        StringBuilder out = new StringBuilder("PLANS EXTÉRIEURS DE CETTE PARTIE\n\nDans Premiere, importez « ... - montage.xml », à côté de la vidéo d'OBS : le rush, les repères et ces plans y sont déjà posés.\n\nHeure réelle du début et de la fin de l'action filmée | fichier\n\n");
+    private static final String TITLE = "PLANS EXTÉRIEURS DE CETTE PARTIE\n\nDans Premiere, importez « ... - montage.xml », à côté de la vidéo d'OBS : le rush, les repères et ces plans y sont déjà posés.\n\nHeure réelle du début et de la fin de l'action filmée | fichier\n\n";
+
+    private static String list(Journal j, Path folder, List<Export> asked, List<Replays.Scene> scenes) {
+        StringBuilder out = new StringBuilder();
         for (Export e : asked) {
             Replays.Scene s = scenes.get(e.scene);
-            out.append(hour(j, s.start())).append(" à ").append(hour(j, s.end())).append(" | ").append(e.file.getFileName()).append('\n');
+            out.append(hour(j, s.start())).append(" à ").append(hour(j, s.end())).append(" | ").append(folder.relativize(e.file).toString().replace('\\', '/')).append('\n');
         }
         return out.toString();
     }

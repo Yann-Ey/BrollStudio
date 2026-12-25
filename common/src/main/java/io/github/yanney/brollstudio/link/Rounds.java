@@ -227,7 +227,7 @@ final class Rounds {
         long kept = p.cards.stream().filter(c -> c.choice == Card.Choice.YES).count(), aside = p.cards.stream().filter(Card::aside).count();
         String text = "TEMPS PASSÉ SUR LES PLANS DE CETTE PARTIE\n\n"
                 + "Aperçus : " + time(p.preparing) + " pour " + p.cards.size() + " plans\n"
-                + "Tri : " + time(p.sorting) + ", " + kept + " gardés, " + aside + " ratés mis de côté tout seuls\n"
+                + "Tri : " + time(p.sorting) + ", " + kept + (kept > 1 ? " gardés, " : " gardé, ") + aside + (aside > 1 ? " ratés mis de côté tout seuls\n" : " raté mis de côté tout seul\n")
                 + "Export 4K : " + time(p.exporting) + " pour " + Math.round(p.exported) + " s de vidéo\n"
                 + "Total : " + time(p.preparing + p.sorting + p.exporting) + "\n";
         try {
