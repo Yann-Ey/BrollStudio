@@ -129,7 +129,7 @@ public final class Menu {
 
     // ---------------------------------------------------------------- dessin
 
-    public void draw(Canvas c, int mx, int my) {
+    public void draw(PictureCanvas c, int mx, int my) {
         ui.begin(c, mx, my);
         List<Tab> tabs = tabs();
         if (!tabs.contains(tab)) tab = Tab.SORT;
@@ -169,7 +169,7 @@ public final class Menu {
             case QUEUE -> queue(cx, cy, cw, bottom);
             case MOMENTS -> moments(cx, cy, cw);
             case PLANS -> plans(cx, cy, cw, bottom);
-            case SORT -> sort(cx, cy, cw, bottom);
+            case SORT -> sort(c, cx, cy, cw, bottom);
             case SETTINGS -> settings(cx, cy, cw, bottom);
         }
         if (!note.isEmpty() && tab != Tab.PLANS && tab != Tab.SORT) Fair.centered(c, Fair.fit(c, note, w - 10), x + w / 2, bottom - 31, Fair.YELLOW);
@@ -188,10 +188,10 @@ public final class Menu {
     }
 
     /** Un plan à la fois, en grand : oui, non ou plus tard. À droite, ce qu'on en fait. */
-    private void sort(int x, int y, int w, int bottom) {
+    private void sort(PictureCanvas c, int x, int y, int w, int bottom) {
         Deck deck = studio.deck;
         Deck.Item now = deck.current();
-        sheets.keep(ui.c, now, deck.following());
+        sheets.keep(c, now, deck.following());
         int side = Math.clamp(w * 28 / 100, 112, 170), room = w - side - 8, top = y + 10, high = Math.min(bottom - 22 - top, room * 9 / 16), wide = high * 16 / 9;
         int px = x + (room - wide) / 2;
         Fair.paper(ui.c, px - 3, top - 3, wide + 6, high + 6, Fair.PAPER);
@@ -209,7 +209,7 @@ public final class Menu {
             double rate = Math.max(Reel.FPS, card.frames / Math.max(.1, card.seconds));
             int frame = (int) ((ms - playingSince) * rate / 1000 % Math.max(1, card.frames));
             // Tant que la première image n'est pas là, le plan ne démarre pas.
-            if (!sheets.draw(ui.c, now, frame, px, top, wide, high)) {
+            if (!sheets.draw(c, now, frame, px, top, wide, high)) {
                 playingSince = ms;
                 Fair.centered(ui.c, tr("sort.loading"), px + wide / 2, top + high / 2 - 4, Fair.CREAM);
             }

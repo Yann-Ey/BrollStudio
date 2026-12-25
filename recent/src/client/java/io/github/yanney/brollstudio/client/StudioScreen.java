@@ -1,7 +1,7 @@
 package io.github.yanney.brollstudio.client;
 
 import io.github.yanney.brollstudio.Studio;
-import io.github.yanney.brollstudio.ui.Canvas;
+import io.github.yanney.brollstudio.ui.PictureCanvas;
 import io.github.yanney.brollstudio.ui.Menu;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,7 +19,7 @@ import java.awt.image.BufferedImage;
 import com.mojang.blaze3d.platform.InputConstants;
 
 /** Branche le menu commun sur l'écran de Minecraft 1.21.1. */
-final class StudioScreen extends Screen implements Canvas {
+final class StudioScreen extends Screen implements PictureCanvas {
     private static final Identifier SHEET = Identifier.fromNamespaceAndPath("brollstudio", "textures/gui/fairground.png");
     private final Studio studio;
     private final Menu menu;

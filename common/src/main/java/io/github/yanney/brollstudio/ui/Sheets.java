@@ -25,14 +25,14 @@ final class Sheets {
     }
 
     private final Slot[] slots = new Slot[Reel.SHEETS * 2];
-    private Canvas canvas;
+    private PictureCanvas canvas;
 
     Sheets() {
         for (int i = 0; i < slots.length; i++) slots[i] = new Slot();
     }
 
     /** À chaque image, avant de dessiner. */
-    void keep(Canvas c, Deck.Item now, Deck.Item next) {
+    void keep(PictureCanvas c, Deck.Item now, Deck.Item next) {
         canvas = c;
         List<Path> wanted = new java.util.ArrayList<>(files(now));
         wanted.addAll(files(next));
@@ -50,7 +50,7 @@ final class Sheets {
         return i == null ? List.of() : i.pile().sheets(i.card());
     }
 
-    private static Loaded read(Canvas c, Path file) {
+    private static Loaded read(PictureCanvas c, Path file) {
         try {
             BufferedImage image = ImageIO.read(file.toFile());
             return image == null ? null : new Loaded(c.decode(image), image.getWidth(), image.getHeight());
@@ -65,7 +65,7 @@ final class Sheets {
     }
 
     /** Dessine une image de ce plan. @return faux si elle n'est pas encore lue */
-    boolean draw(Canvas c, Deck.Item item, int frame, int x, int y, int w, int h) {
+    boolean draw(PictureCanvas c, Deck.Item item, int frame, int x, int y, int w, int h) {
         int cell = frame % (Reel.COLUMNS * Reel.ROWS), sheet = frame / (Reel.COLUMNS * Reel.ROWS);
         List<Path> files = files(item);
         if (sheet >= files.size()) return false;
@@ -92,7 +92,7 @@ final class Sheets {
         if (s.shown) canvas.free(i);
         // Lue pour rien : ses pixels ne sont pas dans la mémoire de Java, personne ne les rendrait.
         else {
-            Canvas c = canvas;
+            PictureCanvas c = canvas;
             s.loading.thenAccept(l -> {
                 if (l != null) c.discard(l.pixels);
             });
