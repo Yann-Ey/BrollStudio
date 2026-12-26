@@ -7,6 +7,7 @@ import io.github.yanney.brollstudio.film.Shot;
 import io.github.yanney.brollstudio.link.Link;
 import io.github.yanney.brollstudio.moment.Moments;
 import io.github.yanney.brollstudio.moment.ObsFile;
+import io.github.yanney.brollstudio.sort.Deck;
 
 import java.util.List;
 
@@ -17,6 +18,8 @@ public final class Studio {
     public final Library library;
     public final Director director;
     public final Moments moments;
+    /** Les plans à trier, et ce que le joueur en a dit. */
+    public final Deck deck;
     public final Link link;
 
     public Studio(Platform game) {
@@ -25,6 +28,7 @@ public final class Studio {
         library = new Library(game.folder());
         director = new Director(game, settings, library);
         moments = new Moments(game, settings);
+        deck = new Deck(game.folder().resolve("tri"), System.currentTimeMillis());
         link = new Link(this, ObsFile.folder());
         link.update();
     }

@@ -7,12 +7,17 @@ import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.film.Shaders;
 import io.github.yanney.brollstudio.film.Shot;
+import io.github.yanney.brollstudio.link.Link;
 import io.github.yanney.brollstudio.math.Vec;
 import io.github.yanney.brollstudio.moment.Kind;
 import io.github.yanney.brollstudio.moment.ObsFile;
 import io.github.yanney.brollstudio.moment.Plan;
 import io.github.yanney.brollstudio.scene.Scene;
 import io.github.yanney.brollstudio.scene.SceneLibrary;
+import io.github.yanney.brollstudio.sort.Card;
+import io.github.yanney.brollstudio.sort.Deck;
+import io.github.yanney.brollstudio.sort.Fault;
+import io.github.yanney.brollstudio.sort.Reel;
 import io.github.yanney.brollstudio.ui.Ui.Look;
 
 import java.io.IOException;
@@ -21,9 +26,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-/** Le menu du studio : un stand de fête foraine avec sept comptoirs. Dessiné pareil dans les deux versions de Minecraft. */
+/** Le menu du studio : un stand de fête foraine avec un comptoir par étape. Dessiné pareil dans les deux versions de Minecraft. */
 public final class Menu {
-    private enum Tab { FILM, SCENES, TAKES, QUEUE, MOMENTS, PLANS, SETTINGS }
+    private enum Tab { FILM, SCENES, TAKES, QUEUE, MOMENTS, PLANS, SORT, SETTINGS }
+
+    public enum Key { LEFT, RIGHT, DOWN, BACKSPACE, VALIDATE, OTHER }
+
+    /** Une flèche gardée enfoncée se répète toute seule : elle ne doit pas trier dix plans d'un coup. */
+    private static final long REPEAT = 200;
 
     private static final int[] HEIGHTS = {720, 1080, 1440, 2160}, RATES = {24, 30, 60, 120}, STEPS = {50, 100, 250, 500}, SLOPES = {-1, 5, 12, 20, 30, 42, 55, 65, 80};
     /** Heures d'un plan : celle du replay, aube, matin, midi, coucher, nuit. */
@@ -43,10 +53,22 @@ public final class Menu {
     private String note = "";
     /** « Tout exporter » attend un deuxième clic. */
     private boolean sure;
+    private final Sheets sheets = new Sheets();
+    private long pressed;
+    /** Depuis quand le plan du tri tourne. */
+    private Deck.Item playing;
+    private long playingSince;
 
     public Menu(Studio studio) {
         this.studio = studio;
         this.set = studio.settings;
+        studio.deck.open(System.currentTimeMillis());
+        studio.deck.refresh();
+    }
+
+    /** Ouvre le menu sur le tri. */
+    public static void sorting() {
+        tab = Tab.SORT;
     }
 
     private String tr(String key, Object... args) {
@@ -56,6 +78,7 @@ public final class Menu {
     // ---------------------------------------------------------------- entrées
 
     public void click(double x, double y, int button) {
+        studio.link.awake();
         ui.click(x, y, button);
     }
 
@@ -68,12 +91,30 @@ public final class Menu {
         return ui.editing();
     }
 
-    /** @return vrai si la touche a servi au champ de texte */
-    public boolean key(boolean backspace, boolean validate) {
-        if (!ui.editing()) return false;
-        if (backspace) ui.backspace();
-        if (validate) ui.blur();
+    /** @return vrai si la touche a servi */
+    public boolean key(Key k) {
+        studio.link.awake();
+        if (ui.editing()) {
+            if (k == Key.BACKSPACE) ui.backspace();
+            if (k == Key.VALIDATE) ui.blur();
+            return true;
+        }
+        if (tab != Tab.SORT || k == Key.VALIDATE || k == Key.OTHER) return false;
+        long now = System.currentTimeMillis();
+        boolean held = now - pressed < REPEAT;
+        pressed = now;
+        if (!held) sort(k, now);
         return true;
+    }
+
+    private void sort(Key k, long now) {
+        note = "";
+        switch (k) {
+            case RIGHT -> studio.deck.choose(Card.Choice.YES, now);
+            case LEFT -> studio.deck.choose(Card.Choice.NO, now);
+            case DOWN -> studio.deck.choose(Card.Choice.LATER, now);
+            default -> studio.deck.undo(now);
+        }
     }
 
     public boolean takeSound() {
@@ -81,15 +122,20 @@ public final class Menu {
     }
 
     public void closed() {
+        sheets.close();
         studio.saveSettings();
         studio.library.saveQueue();
     }
 
     // ---------------------------------------------------------------- dessin
 
-    public void draw(Canvas c, int mx, int my) {
+    public void draw(PictureCanvas c, int mx, int my) {
         ui.begin(c, mx, my);
-        int w = Math.min(396, c.width() - 12), h = Math.min(262, c.height() - 8);
+        List<Tab> tabs = tabs();
+        if (!tabs.contains(tab)) tab = Tab.SORT;
+        // Le tri montre une image : il prend toute la place.
+        boolean wide = tab == Tab.SORT;
+        int w = Math.min(wide ? 720 : 396, c.width() - 12), h = Math.min(wide ? 420 : 262, c.height() - 8);
         w = w / 18 * 18;
         int x = (c.width() - w) / 2, y = (c.height() - h) / 2;
         Fair.shadow(c, x, y + 14, w, h - 14);
@@ -102,15 +148,18 @@ public final class Menu {
         c.sheet(sx + signW - 14, y + 7, 16, 64, 9, 9);
         Fair.centered(c, tr("title"), sx + signW / 2 + 2, y + 8, Fair.YELLOW);
 
-        int tabW = (w - 12) / Tab.values().length, ty = y + 42;
-        for (Tab t : Tab.values()) {
-            String label = tr("tab." + t.name().toLowerCase(Locale.ROOT));
-            if (t == Tab.QUEUE && !studio.library.queue.isEmpty()) label += " " + studio.library.queue.size();
-            if (ui.button(label, x + 6 + t.ordinal() * tabW, ty, tabW - 3, 16, Look.TAB, tab == t, true)) {
-                tab = t;
+        int ty = y + 42, tx = x + 6;
+        List<String> labels = tabs.stream().map(this::label).toList();
+        // Chacun la place de son mot, et le reste partagé.
+        int spare = (w - 12 - labels.stream().mapToInt(c::textWidth).sum()) / tabs.size();
+        for (int i = 0; i < tabs.size(); i++) {
+            int tw = c.textWidth(labels.get(i)) + spare;
+            if (ui.button(labels.get(i), tx, ty, tw - 2, 16, Look.TAB, tab == tabs.get(i), true)) {
+                tab = tabs.get(i);
                 scroll = 0;
                 note = "";
             }
+            tx += tw;
         }
         int cx = x + 8, cy = ty + 24, cw = w - 16, bottom = y + h - 6;
         switch (tab) {
@@ -120,10 +169,117 @@ public final class Menu {
             case QUEUE -> queue(cx, cy, cw, bottom);
             case MOMENTS -> moments(cx, cy, cw);
             case PLANS -> plans(cx, cy, cw, bottom);
+            case SORT -> sort(c, cx, cy, cw, bottom);
             case SETTINGS -> settings(cx, cy, cw, bottom);
         }
-        if (!note.isEmpty() && tab != Tab.PLANS) Fair.centered(c, Fair.fit(c, note, w - 10), x + w / 2, bottom - 31, Fair.YELLOW);
+        if (!note.isEmpty() && tab != Tab.PLANS && tab != Tab.SORT) Fair.centered(c, Fair.fit(c, note, w - 10), x + w / 2, bottom - 31, Fair.YELLOW);
         ui.end();
+    }
+
+    /** Au menu principal, il n'y a rien à filmer. */
+    private List<Tab> tabs() {
+        return studio.game.playing() ? List.of(Tab.values()) : List.of(Tab.SORT, Tab.MOMENTS, Tab.PLANS, Tab.SETTINGS);
+    }
+
+    private String label(Tab t) {
+        String label = tr("tab." + t.name().toLowerCase(Locale.ROOT));
+        int n = t == Tab.QUEUE ? studio.library.queue.size() : t == Tab.SORT ? studio.deck.count(k -> k.frames > 0 && !k.done && k.choice == null && k.faults.isEmpty()) : 0;
+        return n == 0 ? label : label + " " + n;
+    }
+
+    /** Un plan à la fois, en grand : oui, non ou plus tard. À droite, ce qu'on en fait. */
+    private void sort(PictureCanvas c, int x, int y, int w, int bottom) {
+        Deck deck = studio.deck;
+        Deck.Item now = deck.current();
+        sheets.keep(c, now, deck.following());
+        int side = Math.clamp(w * 28 / 100, 112, 170), room = w - side - 8, top = y + 10, high = Math.min(bottom - 22 - top, room * 9 / 16), wide = high * 16 / 9;
+        int px = x + (room - wide) / 2;
+        Fair.paper(ui.c, px - 3, top - 3, wide + 6, high + 6, Fair.PAPER);
+        ui.c.fill(px, top, px + wide, top + high, Fair.INK);
+        if (now == null) {
+            String key = deck.view() != Deck.View.NEW ? "sort.none" : deck.count(k -> k.choice != null) > 0 ? "sort.over" : "sort.help";
+            help(key, px + 6, top + high / 2 - 18, wide - 12);
+        } else {
+            Card card = now.card();
+            long ms = System.currentTimeMillis();
+            if (!now.equals(playing)) {
+                playing = now;
+                playingSince = ms;
+            }
+            double rate = Math.max(Reel.FPS, card.frames / Math.max(.1, card.seconds));
+            int frame = (int) ((ms - playingSince) * rate / 1000 % Math.max(1, card.frames));
+            // Tant que la première image n'est pas là, le plan ne démarre pas.
+            if (!sheets.draw(c, now, frame, px, top, wide, high)) {
+                playingSince = ms;
+                Fair.centered(ui.c, tr("sort.loading"), px + wide / 2, top + high / 2 - 4, Fair.CREAM);
+            }
+            String place = tr("sort.place", deck.position(), deck.total());
+            int nameRoom = room - ui.c.textWidth(place) - 14;
+            Fair.outlined(ui.c, Fair.fit(ui.c, card.name, nameRoom), x + 2, y - 4, Fair.CREAM);
+            Fair.outlined(ui.c, place, x + room - ui.c.textWidth(place) - 2, y - 4, Fair.YELLOW);
+            int line = top + 4;
+            if (!card.faults.isEmpty()) for (Fault f : card.faults) {
+                Fair.outlined(ui.c, tr("fault." + f.id()), px + 5, line, Fair.RED);
+                line += 11;
+            }
+            double shown = card.frames / rate;
+            if (card.seconds > shown * 1.2) Fair.outlined(ui.c, tr("fast", one(Math.rint(card.seconds / shown * 10) / 10)), px + 5, top + high - 12, Fair.CREAM);
+        }
+        int bw = (room + 3) / 4, by = bottom - 17;
+        boolean any = now != null;
+        if (ui.button(tr("sort.no"), x, by, bw - 3, 18, Look.WOOD, false, any)) sort(Key.LEFT, System.currentTimeMillis());
+        if (ui.button(tr("sort.later"), x + bw, by, bw - 3, 18, Look.WOOD, false, any)) sort(Key.DOWN, System.currentTimeMillis());
+        if (ui.button(tr("sort.undo"), x + 2 * bw, by, bw - 3, 18, Look.WOOD, false, deck.undoable())) sort(Key.BACKSPACE, System.currentTimeMillis());
+        if (ui.button(tr("sort.yes"), x + 3 * bw, by, bw - 3, 18, Look.CLOTH, false, any)) sort(Key.RIGHT, System.currentTimeMillis());
+        outcome(x + room + 8, y - 4, side, bottom);
+    }
+
+    private void outcome(int x, int y, int w, int bottom) {
+        Deck deck = studio.deck;
+        Settings.Format[] formats = Settings.Format.values();
+        int d = ui.stepper(tr("sort.format"), tr("sort.format." + set.format.name().toLowerCase(Locale.ROOT)), x, y, w);
+        set.format = formats[Math.floorMod(set.format.ordinal() + d, formats.length)];
+        int row = y + 38, wanted = deck.count(Card::wanted), aside = deck.count(Card::aside), refused = deck.count(k -> k.choice == Card.Choice.NO && k.frames > 0);
+        boolean free = !studio.link.asked();
+        if (ui.button(tr("sort.export", wanted), x, row, w, 22, Look.CLOTH, false, wanted > 0 && free)) {
+            studio.link.finish();
+            leave();
+        }
+        row += 26;
+        long guess = deck.estimate(deck.wanted() * (set.format == Settings.Format.BOTH ? 2 : 1));
+        if (wanted > 0 && guess > 0) {
+            line(tr("sort.guess", Link.time(guess)), x, row, w, Fair.CREAM);
+            row += 12;
+        }
+        if (ui.button(tr("sort.aside", aside), x, row, w, 16, Look.PAPER, deck.view() == Deck.View.ASIDE, aside > 0 || deck.view() == Deck.View.ASIDE)) view(Deck.View.ASIDE);
+        if (ui.button(tr("sort.refused", refused), x, row + 19, w, 16, Look.PAPER, deck.view() == Deck.View.REFUSED, refused > 0 || deck.view() == Deck.View.REFUSED)) view(Deck.View.REFUSED);
+        row += 42;
+        long[] spent = deck.spent();
+        String[] steps = {"sort.preparing", "sort.sorting", "sort.exporting"};
+        for (int i = 0; i < 3; i++) if (spent[i] > 0 && row < bottom - 34) {
+            line(tr(steps[i], Link.time(spent[i])), x, row, w, Fair.CREAM);
+            row += 11;
+        }
+        String waiting = !free && !studio.moments.replaying() && studio.game.playing() ? tr("sort.waiting") : note;
+        if (!waiting.isEmpty() && row < bottom - 30) line(waiting, x, bottom - 30, w, Fair.YELLOW);
+        if (ui.button(tr("sort.prepare"), x, bottom - 17, w, 18, Look.WOOD, false, free)) {
+            studio.link.prepare();
+            leave();
+        }
+    }
+
+    /** Le travail commence tout de suite dans un replay ou au menu, plus tard dans une partie. */
+    private void leave() {
+        if (studio.moments.replaying()) studio.game.closeMenu();
+    }
+
+    private void view(Deck.View v) {
+        studio.deck.show(studio.deck.view() == v ? Deck.View.NEW : v);
+        note = "";
+    }
+
+    private void line(String s, int x, int y, int w, int color) {
+        Fair.outlined(ui.c, Fair.fit(ui.c, s, w - 2), x + 1, y, color);
     }
 
     private void film(int x, int y, int w, int bottom) {
@@ -393,7 +549,10 @@ public final class Menu {
             if (original == null) set.plans.remove(p);
             else set.plans.set(plan, original);
         }
-        if (ui.button(note.isEmpty() ? tr("plan.redo") : note, rx + 2 * third, by, rw - 2 * third, 20, Look.CLOTH, false, ready)) note = tr("plan.done", studio.moments.redo());
+        if (ui.button(note.isEmpty() ? tr("plan.redo") : note, rx + 2 * third, by, rw - 2 * third, 20, Look.CLOTH, false, ready)) {
+            note = tr("plan.done", studio.moments.redo());
+            studio.link.stale();
+        }
     }
 
     private static boolean known(int hour) {

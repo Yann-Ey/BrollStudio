@@ -63,13 +63,14 @@ Le premier paramètre est le nom du repère, dans la langue du joueur. Le second
 
 Pour chaque grand moment, le mod note pendant la partie la place libre autour du joueur. À l'ouverture du replay, chaque plan est déjà là : une scène Flashback par moment, avec ses points de caméra à déplacer, supprimer ou exporter. La caméra montre le joueur et ce qu'il regarde, sans traverser les murs. Elle se tourne vers un Pokémon juste avant qu'il apparaisse, pour qu'il soit en plein cadre dès la première image. Un plan effacé ne revient pas.
 
-L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi, orbite, approche, recul, épaule, visage, profil, plongée, tour de l'île, timelapse, combat. Chacun se règle (trajet, distance, hauteur, angle de vue, durée avant et après, vitesse, calme) et se copie sous un autre nom. Dans un replay, **Refaire** ajoute les plans avec les réglages actuels, sans toucher aux anciens.
+Un plan dure 6 secondes : 2 avant le moment, 4 après. Un combat est filmé en entier, et **F8** garde ses 30 secondes de chaque côté. Pour un shiny, un légendaire, une capture ou une évolution, un des deux plans tourne autour du Pokémon, en gros. Une capture se filme quand la Ball touche le Pokémon, pas quand elle a fini de remuer. Pour une chute, elle tombe avec le joueur, du bord jusqu'à l'impact.
+
+L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi, orbite, approche, recul, épaule, visage, profil, plongée, tour de l'île, timelapse, combat, chute, chute vue d'oiseau. Chacun se règle (trajet, distance, hauteur, angle de vue, durée avant et après, vitesse, calme) et se copie sous un autre nom. Dans un replay, **Refaire** ajoute les plans avec les réglages actuels, sans toucher aux anciens.
 
 - **Combat** : la caméra se place derrière l'épaule pendant le choix de l'attaque, se rapproche sur les gros coups et sur les K.O., et reste toujours du même côté des deux Pokémon. Un combat compte s'il oppose un dresseur ou un Pokémon rare, ou si un Pokémon du joueur tombe K.O.
 - **Heure** : chaque plan peut avoir la sienne, par exemple un coucher de soleil, sans toucher au reste du replay.
 - **Tout exporter** : dans un replay, tous ses plans sortent à la suite, en 4K à 60 images par seconde, dans un même dossier. Le fichier `plans.txt` donne l'heure réelle de chacun. Maintenir Échap arrête l'export et ceux qui attendent ; ce qui était déjà fait est gardé, sous un nom qui finit par `(coupe)`.
 - **Shader des exports** : Complementary est mis juste avant un export en 4K, s'il est dans le dossier `shaderpacks`, puis le jeu retrouve son réglage, même après une coupure. On joue donc sans shader. **Réglages** permet d'en choisir un autre, ou « comme en jeu ». Il faut Iris.
-- **Export automatique** : au menu du jeu, après 3 minutes sans toucher la souris, le mod ouvre chaque partie pas encore exportée (version 0.5.0 ou plus) et sort ses plans, puis revient au menu. Maintenir Échap l'arrête jusqu'au prochain lancement. Il s'arrête aussi sous 20 Go libres. Cela se coupe dans **Réglages**.
 - **Fichier Premiere** : une fois les plans exportés, `… - montage.xml` apparaît à côté de la vidéo d'OBS. Voir [Le script OBS](#le-script-obs).
 
 Flashback ne connaît pas les Pokémon : dans un export, ils restaient invisibles à leur sortie de Ball, tournaient parfois le dos ou apparaissaient en double après un retour en arrière. Le mod corrige les trois. La direction n'est juste que dans les replays enregistrés avec la version 0.4.0 ou plus.
@@ -77,6 +78,25 @@ Flashback ne connaît pas les Pokémon : dans un export, ils restaient invisible
 Pendant l'enregistrement, Flashback et Cobblemon lisaient le même Pokémon en même temps quand il rejoignait l'équipe ou le PC : il pouvait manquer dans l'équipe, et son évolution coupait alors la partie. Le mod le corrige aussi.
 
 Flashback enregistre tout seul de l'entrée dans un monde jusqu'à la sortie. Cela se coupe dans **Réglages**.
+
+### Trier les plans
+
+L'onglet **Tri** montre les plans un par un, en boucle et en grand, avec le shader des exports. Seuls les « oui » sortent en 4K. Il s'ouvre aussi depuis le menu principal, avec la touche du mod ou le bouton « Plans à trier ».
+
+| Touche | Effet |
+| --- | --- |
+| Flèche droite | Oui |
+| Flèche gauche | Non |
+| Flèche bas | Plus tard : il revient à la fin |
+| Retour arrière | Annuler le dernier choix |
+
+- **Aperçus** : au menu principal, après 3 minutes sans toucher la souris, le mod ouvre chaque partie pas encore préparée, enregistre une petite version de ses plans, puis revient au menu. **Préparer les aperçus** le fait tout de suite. Dans un replay, le bouton commence par ce replay ; dans un monde, il attend le retour au menu. Maintenir Échap arrête tout jusqu'au prochain lancement. Rien ne sort en 4K sans être demandé.
+- **Ratés** : un plan est mis de côté tout seul si son sujet est trop petit, coupé au bord ou caché, si le décor clignote en noir ou si l'image est noire. **Ratés mis de côté** les montre avec la raison, et un « oui » récupère le plan. **Refusés** fait pareil pour les « non ».
+- **Exporter les oui en 4K** : ouvre chaque partie l'une après l'autre et range ses vidéos dans `brollstudio/videos/<nom du replay>`. Il faut 20 Go libres.
+- **Format** : 16:9, vertical (2160x3840, pour TikTok et Shorts) ou les deux. Le vertical n'est pas un recadrage : la caméra est placée de nouveau pour ce format. Il va dans le dossier `Vertical`, sans entrer dans le fichier Premiere.
+- **Chrono** : le temps passé à préparer, trier et exporter s'affiche dans l'onglet, et reste dans `temps.txt` à côté des vidéos. Après un premier export, le mod estime la durée du suivant.
+
+Les aperçus d'une partie triée s'effacent au bout d'une semaine, les choix restent.
 
 ### Brancher Claude
 

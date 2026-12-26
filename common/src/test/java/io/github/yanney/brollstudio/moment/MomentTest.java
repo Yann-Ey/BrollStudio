@@ -91,6 +91,8 @@ class MomentTest {
         for (int t = 0; t <= 4000; t += 20) {
             j.sample(OutsideShot.look(t, "a", at(0, 0), null, (a, b) -> 1));
             if (t == 600) j.moment(new Journal.Moment(Kind.SHINY, "Shiny Pikachu", 600, -1, -1));
+            if (t == 700) j.moment(new Journal.Moment(Kind.MOMENT, "Temps fort", 700, -1, -1));
+            if (t == 1800) j.moment(new Journal.Moment(Kind.MOMENT, "Temps fort", 1800, -1, -1));
             if (t == 900) j.moment(new Journal.Moment(Kind.CAPTURE, "Capture Pikachu", 900, -1, -1));
             if (t == 3900) j.moment(new Journal.Moment(Kind.DEATH, "Mort", 3900, -1, -1));
         }
@@ -102,12 +104,13 @@ class MomentTest {
     void journalJoinsLongShotsOnly(@TempDir Path folder) {
         Settings set = new Settings();
         List<Journal.Shot> shots = journal(folder.resolve("a.jsonl")).shots(set::plans, p -> p.id);
-        assertEquals(List.of("Shiny Pikachu + Capture Pikachu · follow", "Shiny Pikachu · orbit", "Capture Pikachu · push", "Mort · follow", "Mort · high"),
+        assertEquals(List.of("Shiny Pikachu · follow", "Shiny Pikachu · orbit", "Temps fort · long", "Capture Pikachu · follow", "Capture Pikachu · orbit", "Mort · follow", "Mort · high"),
                 shots.stream().map(Journal.Shot::name).toList());
-        assertEquals(1500, shots.get(0).end());
-        assertEquals(4000, shots.get(3).end(), "l'enregistrement s'arrête avant la fin du passage");
-        assertEquals(60, shots.get(2).fov());
-        assertEquals(50, shots.get(2).fovEnd());
+        assertEquals(560, shots.get(0).start(), "deux secondes avant");
+        assertEquals(680, shots.get(0).end(), "quatre secondes après");
+        assertEquals(100, shots.get(2).start());
+        assertEquals(2400, shots.get(2).end(), "deux longs suivis qui se touchent n'en font qu'un");
+        assertEquals(3980, shots.get(5).end(), 20);
         assertFalse(shots.get(0).keys().isEmpty());
     }
 
@@ -118,7 +121,7 @@ class MomentTest {
         Files.writeString(file, "{\"s\":{\"tick\":40", StandardOpenOption.APPEND);
         Journal j = Journal.read(file);
         assertEquals(201, j.samples.size());
-        assertEquals(3, j.moments.size());
+        assertEquals(5, j.moments.size());
         assertFalse(j.added);
     }
 
@@ -259,7 +262,7 @@ class MomentTest {
         assertEquals(List.of("follow", "Mon plan"), again.plans(Kind.SHINY).stream().map(p -> p.id).toList());
         again = Json.GSON.fromJson("{\"plans\":[null,{\"id\":\"x\",\"fov\":900}],\"shots\":{\"RIEN\":[\"x\"],\"DEATH\":[\"perdu\"]}}", Settings.class).clean();
         assertEquals(110, again.plan("x").fov);
-        assertEquals(12, again.plans.size());
+        assertEquals(Plan.originals().size() + 1, again.plans.size());
         assertTrue(again.plans(Kind.DEATH).isEmpty());
         again.plan(Kind.DEATH, 0, "x");
         assertEquals(1, again.plans(Kind.DEATH).size());
@@ -355,5 +358,156 @@ class MomentTest {
         assertEquals("", Moments.clean(null));
         String cut = Moments.clean("a".repeat(200));
         assertTrue(cut.length() <= 80 && cut.endsWith("…"));
+    }
+
+    private static final java.util.UUID ME = new java.util.UUID(0, 9), PIKACHU = new java.util.UUID(0, 25);
+
+    /** Debout sur un bloc, puis une vraie chute, mesurée comme pendant une partie. @param floor où le sol l'arrête, ou NaN pour le vide */
+    private static Journal fallen(Path file, double floor) {
+        Journal j = new Journal(file);
+        j.owner(ME);
+        double y = 100, x = 0, v = 0;
+        int last = -20;
+        boolean dropping = false;
+        for (int t = 0; t < 400; t++) {
+            boolean jumped = false;
+            double before = y;
+            if (t >= 150 && y != floor) {
+                v = (v + .08) * .98;
+                y -= v;
+                x += .08;
+                if (y < floor) y = floor;
+            }
+            if (Double.isNaN(floor) && t == 260) {
+                // Mort dans le vide, il réapparaît en haut.
+                y = 100;
+                x = v = 0;
+                jumped = true;
+                floor = 100;
+            }
+            double down = jumped ? 0 : before - y;
+            boolean fast = down > .6 || dropping;
+            if (jumped || t - last >= (fast ? 4 : 20)) {
+                dropping = down > .6;
+                last = t;
+                j.sample(OutsideShot.look(t, "a", new Subject(new Vec(x, y, 0), .6, 1.8, 0), null, (a, b) -> 1).landed(jumped));
+            }
+            if (t == 172) j.moment(new Journal.Moment(Kind.FALL, "Chute", t, -1, -1));
+            // Dans le vide, il meurt en tombant et n'a pas d'autre plan.
+            if (t == 240 && Double.isNaN(floor)) j.moment(new Journal.Moment(Kind.DEATH, "Mort", t, -1, -1));
+        }
+        return j;
+    }
+
+    @Test
+    void fallingCameraRidesThePlayerUntilTheImpact(@TempDir Path folder) {
+        for (double floor : new double[] {40, Double.NaN}) {
+            List<Journal.Shot> shots = fallen(folder.resolve("a.jsonl"), floor).shots(new Settings()::plans, p -> p.id);
+            assertEquals(List.of("Chute · fall", "Chute · bird"), shots.stream().map(Journal.Shot::name).toList());
+            for (Journal.Shot s : shots) {
+                assertEquals(ME, s.rides());
+                assertEquals(110, s.start(), 5, "deux secondes avant de quitter le bord");
+                if (floor == 40) assertEquals(191 + 16, s.end(), 6, "l'impact, et presque une seconde après");
+                else assertTrue(s.end() > 220 && s.end() < 260, "avant de réapparaître : " + s.end());
+                for (OutsideShot.Key k : s.keys()) {
+                    Vec eye = new Vec(k.x(), k.y(), k.z());
+                    assertFalse(k.cut());
+                    assertTrue(eye.length() > 3 && eye.length() < 8, "le joueur reste gros : " + eye);
+                    for (double part : new double[] {0, 1.8}) assertTrue(OutsideShot.edge(new Vec(0, part, 0).sub(eye), k.yaw(), k.pitch(), s.fov(), 16 / 9.) < .5, "hors cadre");
+                }
+                // Il part vers l'est : la caméra est de ce côté, le bloc reste derrière lui.
+                assertTrue(s.keys().getFirst().x() > 1);
+            }
+        }
+    }
+
+    @Test
+    void fastFallIsNotATeleport() {
+        List<OutsideShot.Sample> run = new ArrayList<>();
+        for (int i = 0; i < 6; i++) run.add(OutsideShot.look(i * 20, "a", new Subject(new Vec(0, 300 - 55 * i, 0), .6, 1.8, 0), null, (a, b) -> 1).landed(i == 5));
+        List<OutsideShot.Key> keys = OutsideShot.path(run, Plan.original("long"));
+        for (int i = 0; i < 6; i++) assertEquals(i == 4, keys.get(i).cut(), "point " + i);
+        assertTrue(keys.get(3).y() > 300 - 55 * 3, "la caméra compte le retard d'affichage du replay");
+    }
+
+    @Test
+    void shinyIsTheStarOfItsOrbit(@TempDir Path folder) {
+        Journal j = new Journal(folder.resolve("a.jsonl"));
+        j.owner(ME);
+        for (int t = 0; t <= 400; t += 20) {
+            j.sample(OutsideShot.look(t, "a", at(0, 0), at(9, 0), (a, b) -> 1));
+            if (t >= 200) j.star(new Journal.Star(PIKACHU, OutsideShot.fighter(t, "a", new Subject(new Vec(9, 64, 0), .5, .5, 0), null, (a, b) -> 1)));
+            if (t == 200) j.moment(new Journal.Moment(Kind.SHINY, "Shiny", t, -1, -1));
+        }
+        j.save();
+        Journal.Shot orbit = Journal.read(folder.resolve("a.jsonl")).shots(new Settings()::plans, p -> p.id).get(1);
+        assertEquals(PIKACHU, orbit.subject());
+        assertEquals(200, orbit.start(), "pas avant qu'on le voie");
+        for (OutsideShot.Key k : orbit.keys()) assertTrue(new Vec(k.x() - 9, k.y() - 64, k.z()).length() < 2.2, "loin du Pokémon : " + k);
+    }
+
+    /** Le shiny s'envole, le joueur regarde ailleurs : la caméra reste sur le shiny. */
+    @Test
+    void namedStarWinsOverTheOneWatched(@TempDir Path folder) {
+        java.util.UUID bee = new java.util.UUID(5, 5);
+        Journal j = new Journal(folder.resolve("a.jsonl"));
+        j.owner(ME);
+        for (int t = 0; t <= 400; t += 20) {
+            j.sample(OutsideShot.look(t, "a", at(0, 0), at(9, 0), (a, b) -> 1));
+            boolean shiny = t >= 160 && t < 260;
+            j.star(new Journal.Star(shiny ? PIKACHU : bee, OutsideShot.fighter(t, "a", new Subject(new Vec(shiny ? 9 : -9, 64, 0), .5, .5, 0), null, (a, b) -> 1)));
+            if (t == 200) j.moment(new Journal.Moment(Kind.SHINY, "Shiny", t, -1, -1, PIKACHU, null));
+        }
+        j.save();
+        Journal.Shot orbit = Journal.read(folder.resolve("a.jsonl")).shots(new Settings()::plans, p -> p.id).get(1);
+        assertEquals(PIKACHU, orbit.subject());
+        for (OutsideShot.Key k : orbit.keys()) assertTrue(k.x() > 5, "autour d'un autre : " + k);
+        assertEquals(PIKACHU, Journal.read(folder.resolve("a.jsonl")).shots(new Settings()::plans, p -> p.id).getFirst().subject(), "trop loin du joueur pour les montrer ensemble");
+    }
+
+    /** Une capture se filme quand la Ball touche le Pokémon, pas quand elle a fini de remuer. */
+    @Test
+    void captureIsFilmedFromTheHit(@TempDir Path folder) {
+        Journal j = new Journal(folder.resolve("a.jsonl"));
+        j.owner(ME);
+        for (int t = 0; t <= 600; t += 20) {
+            j.sample(OutsideShot.look(t, "a", at(0, 0), at(9, 0), (a, b) -> 1));
+            if (t <= 400) j.star(new Journal.Star(PIKACHU, OutsideShot.fighter(t, "a", new Subject(new Vec(9, 64, 0), .5, .5, 0), null, (a, b) -> 1)));
+            if (t == 400) j.moment(new Journal.Moment(Kind.CAPTURE, "Capture", t, -1, -1, PIKACHU, 240));
+        }
+        j.save();
+        for (Journal.Shot s : Journal.read(folder.resolve("a.jsonl")).shots(new Settings()::plans, p -> p.id)) {
+            assertEquals(200, s.start(), s.name());
+            assertEquals(320, s.end(), s.name());
+        }
+    }
+
+    @Test
+    void oldDurationsFollowUnlessChanged(@TempDir Path folder) throws IOException {
+        Path file = folder.resolve("reglages.json");
+        Files.writeString(file, "{\"plans\":[{\"id\":\"orbit\",\"before\":4,\"after\":8},{\"id\":\"push\",\"before\":4,\"after\":9}],\"shots\":{\"MOMENT\":[\"follow\"]}}");
+        Settings set = Settings.load(file);
+        assertEquals(2, set.plan("orbit").before);
+        assertEquals(4, set.plan("orbit").after);
+        assertEquals(9, set.plan("push").after, "choisi par le joueur");
+        assertEquals("long", set.plans(Kind.MOMENT).getFirst().id);
+        set.plan("orbit").before = 4;
+        set.plan("orbit").after = 8;
+        set.save(file);
+        assertEquals(8, Settings.load(file).plan("orbit").after, "une seule fois");
+    }
+
+    @Test
+    void uprightShotKeepsBothInANarrowImage() {
+        List<OutsideShot.Sample> run = new ArrayList<>();
+        for (int i = 0; i < 8; i++) run.add(OutsideShot.look(i * 20, "a", at(0, 0), at(4, 0), (a, b) -> 1));
+        for (String id : List.of("follow", "push", "orbit")) {
+            Plan p = Plan.original(id).upright();
+            for (OutsideShot.Key k : OutsideShot.path(run, p)) {
+                Vec eye = new Vec(k.x(), k.y(), k.z());
+                double edge = OutsideShot.edge(new Vec(0, 65, 0).sub(eye), k.yaw(), k.pitch(), p.fovEnd, 9 / 16.);
+                assertTrue(edge < .95, id + " : joueur hors de l'image, " + edge);
+            }
+        }
     }
 }

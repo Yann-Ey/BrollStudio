@@ -173,17 +173,20 @@ final class Replays {
         return before;
     }
 
+    /** @param bitrate 0 pour une image PNG par image de la vidéo, dans un dossier qui existe déjà */
+    record Frame(int width, int height, double fps, int bitrate) {}
+
     /** Lance l'export d'une scène. Les réglages sont remplis par leur nom : leur liste change d'une version de Flashback à l'autre. @return l'export, pour {@link #whole} */
-    static Object export(int scene, Path file, int width, int height, int fps, int bitrate, boolean sound, Vec from) throws ReflectiveOperationException {
+    static Object export(int scene, Path file, Frame frame, boolean sound, Vec from) throws ReflectiveOperationException {
         Scene s = scenes().get(scene);
         edit((state, scenes, stamp) -> call(state, "setSceneIndex", scene, stamp));
         Object codec = constant("combo_options.VideoCodec", "H264");
         String[] encoders = (String[]) call(codec, "getEncoders");
         if (encoders.length == 0) throw new ReflectiveOperationException("Aucun encodeur H.264 sur cet ordinateur");
         Map<String, Object> wanted = Map.ofEntries(Map.entry("name", s.name), Map.entry("editorState", call(call(server(), "getEditorState"), "copy")),
-                Map.entry("resolutionX", width), Map.entry("resolutionY", height), Map.entry("startTick", s.start), Map.entry("endTick", s.end),
-                Map.entry("framerate", (double) fps), Map.entry("container", constant("combo_options.VideoContainer", "MP4")), Map.entry("codec", codec),
-                Map.entry("encoder", encoders[0]), Map.entry("bitrate", bitrate), Map.entry("noGui", true), Map.entry("recordAudio", sound), Map.entry("stereoAudio", sound), Map.entry("output", file));
+                Map.entry("resolutionX", frame.width), Map.entry("resolutionY", frame.height), Map.entry("startTick", s.start), Map.entry("endTick", s.end),
+                Map.entry("framerate", frame.fps), Map.entry("container", constant("combo_options.VideoContainer", frame.bitrate == 0 ? "PNG_SEQUENCE" : "MP4")), Map.entry("codec", codec),
+                Map.entry("encoder", encoders[0]), Map.entry("bitrate", frame.bitrate), Map.entry("noGui", true), Map.entry("recordAudio", sound), Map.entry("stereoAudio", sound), Map.entry("output", file));
         Class<?> type = Class.forName(ROOT + "exporting.ExportSettings"), job = Class.forName(ROOT + "exporting.ExportJob");
         RecordComponent[] parts = type.getRecordComponents();
         Class<?>[] types = new Class<?>[parts.length];
@@ -211,6 +214,22 @@ final class Replays {
             return written.getInt(job) >= job.getClass().getField("progressOutOf").getInt(job);
         } catch (ReflectiveOperationException | RuntimeException e) {
             return true; // une version de Flashback qui compte autrement
+        }
+    }
+
+    /** Où en est l'export dans la scène, en ticks depuis son début. */
+    static double moment(Object job) throws ReflectiveOperationException {
+        return (double) call(job, "getCurrentTickDouble");
+    }
+
+    /** Le nombre d'images écrites, 0 si cette version de Flashback compte autrement. */
+    static int written(Object job) {
+        try {
+            var written = job.getClass().getDeclaredField("writtenFrames");
+            written.setAccessible(true);
+            return written.getInt(job);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return 0;
         }
     }
 

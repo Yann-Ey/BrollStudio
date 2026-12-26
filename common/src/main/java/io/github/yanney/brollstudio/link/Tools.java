@@ -5,7 +5,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.yanney.brollstudio.Studio;
+import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Json;
+import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.film.Shaders;
 import io.github.yanney.brollstudio.link.Rpc.Refused;
 import io.github.yanney.brollstudio.link.Rpc.Tool;
@@ -14,6 +16,10 @@ import io.github.yanney.brollstudio.montage.Premiere;
 import io.github.yanney.brollstudio.moment.Journal;
 import io.github.yanney.brollstudio.moment.OutsideShot;
 import io.github.yanney.brollstudio.moment.Plan;
+import io.github.yanney.brollstudio.sort.Card;
+import io.github.yanney.brollstudio.sort.Pile;
+import io.github.yanney.brollstudio.sort.Quality;
+import io.github.yanney.brollstudio.sort.Reel;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -33,15 +39,22 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Ce que Claude peut demander. Rien d'autre que les replays, leurs plans et le dossier des vidéos. */
 final class Tools {
@@ -53,11 +66,21 @@ final class Tools {
     private static final int WIDTH = 640, SECOND = 20;
     private static final DateTimeFormatter FOLDER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss"), HOUR = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    /** Ce que donne un export : une vidéo à montrer à Claude, les images du tri, ou une vidéo finie. */
+    private enum Shape { DRAFT, REEL, WIDE, TALL }
+
+    /** Le plan à trier d'où vient un export. @param last le dernier fichier demandé pour lui */
+    private record Source(Pile pile, Card card, boolean last) {}
+
     /**
-     * @param all demandé avec tous les autres depuis le menu
+     * @param all demandé avec d'autres depuis le menu : un échec arrête les suivants
      * @param spans l'heure réelle de chaque passage du plan, vide si la partie a été enregistrée sans
+     * @param from {@code null} hors du tri
      */
-    private record Export(int scene, String name, Path file, boolean full, boolean all, List<Journal.Span> spans) {}
+    private record Export(int scene, String name, Path file, Shape shape, boolean all, List<Journal.Span> spans, Source from) {}
+
+    /** Une scène de Flashback cadrée pour un téléphone tenu debout. */
+    private static final String UPRIGHT = " · Vertical";
 
     private final Studio studio;
     private final Premiere premiere;
@@ -70,6 +93,13 @@ final class Tools {
     private final Dress dress;
     /** Le dernier export de tous les plans a été annulé. */
     private boolean stopped;
+    /** Quand l'export en cours a commencé, en millisecondes. */
+    private long since;
+    /** Le sujet mesuré à chaque image du plan en cours, par instant : Flashback dessine parfois deux fois la même. */
+    private final TreeMap<Double, Optional<Quality.Look>> looks = new TreeMap<>();
+    private UUID subject;
+    private final ExecutorService packer = Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("brollstudio-tri").factory());
+    private final AtomicInteger packing = new AtomicInteger();
 
     Tools(Studio studio, Premiere premiere) {
         this.studio = studio;
@@ -86,7 +116,7 @@ final class Tools {
                  "fin": {"type": "integer", "description": "Dernier tick"},
                  "prereglage": {"type": "string", "description": "Identifiant d'un préréglage, follow si absent"},
                  "nom": {"type": "string"},
-                 "mouvement": {"type": "string", "enum": ["FREE", "BEHIND", "FRONT", "SIDE", "ORBIT", "FIXED", "BATTLE"], "description": "BATTLE : change de place selon le combat, pour un moment de type battle"},
+                 "mouvement": {"type": "string", "enum": ["FREE", "BEHIND", "FRONT", "SIDE", "ORBIT", "FIXED", "BATTLE", "FALL"], "description": "FALL : tombe avec le joueur, pour un moment de type fall ou death. BATTLE : change de place selon le combat, pour un moment de type battle"},
                  "distance": {"type": "number", "description": "1 = cadrage normal, 0.7 = serré, 2 = large"},
                  "distance_fin": {"type": "number"},
                  "hauteur": {"type": "integer", "description": "Degrés au-dessus du joueur, -1 pour laisser choisir"},
@@ -95,6 +125,7 @@ final class Tools {
                  "apres": {"type": "integer", "description": "Secondes après le moment"},
                  "vitesse": {"type": "number", "description": "1 = temps réel, 10 = timelapse, 0.5 = ralenti"},
                  "heure": {"type": "integer", "description": "Heure du jour pendant ce plan, en ticks : 1000 matin, 6000 midi, 12200 coucher du soleil, 18000 nuit, -1 celle du replay"},
+                 "vertical": {"type": "boolean", "description": "Cadré pour un téléphone tenu debout. « exporter » en finale le sort en 2160x3840"},
                  "calme": {"type": "integer", "description": "0 suit chaque pas, 1 normal, 2 calme"},
                  "camera": {"type": "array", "description": "Ses propres points : position des yeux de la caméra, angles de Minecraft", "items": {"type": "object",
                    "properties": {"tick": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}, "z": {"type": "number"},
@@ -106,7 +137,7 @@ final class Tools {
                 {"plan": {"type": "integer"}, "ticks": {"type": "array", "items": {"type": "integer"}, "maxItems": 8}}""", true, this::look, "plan");
         add("exporter", "Met des plans en file d'export vers le dossier brollstudio/videos. Le jeu est occupé pendant ce temps : suivre avec « etat ».", """
                 {"plans": {"type": "array", "items": {"type": "integer"}, "minItems": 1},
-                 "qualite": {"type": "string", "enum": ["apercu", "finale"], "description": "apercu : 960x540 à 30 images par seconde. finale : 3840x2160 à 60, avec le shader d'export réglé dans le menu, sauf si « choisir_shader » a servi."}}""", false, this::export, "plans", "qualite");
+                 "qualite": {"type": "string", "enum": ["apercu", "finale"], "description": "apercu : 960x540 à 30 images par seconde. finale : 3840x2160 à 60 (2160x3840 pour un plan vertical), avec le shader d'export réglé dans le menu, sauf si « choisir_shader » a servi."}}""", false, this::export, "plans", "qualite");
         add("choisir_shader", "Change le shader d'Iris, pour l'image et les exports. Vide : aucun shader.", """
                 {"nom": {"type": "string"}}""", false, this::shader, "nom");
     }
@@ -288,15 +319,18 @@ final class Tools {
         String id = text(a, "prereglage", "follow");
         Plan base = studio.settings.plan(id);
         if (base == null) throw new Refused("Préréglage inconnu : " + id + ". Les connus : " + studio.settings.plans.stream().map(p -> p.id).collect(java.util.stream.Collectors.joining(", ")));
-        Plan p = adjust(base, a);
+        boolean tall = a.has("vertical") && a.get("vertical").getAsBoolean();
+        Plan p = tall ? adjust(base, a).upright() : adjust(base, a);
         int from, to;
         String name;
+        Journal.Moment moment = null;
         if (a.has("moment")) {
             int n = a.get("moment").getAsInt();
             if (n < 0 || n >= j.moments.size()) throw new Refused("Pas de moment " + n);
             Journal.Moment m = j.moments.get(n);
             from = m.from() >= 0 ? m.from() : m.tick() - p.before * SECOND;
             to = m.from() >= 0 ? m.to() : m.tick() + p.after * SECOND;
+            if (m.from() < 0 && !p.joins()) moment = m;
             name = m.name() + " · " + studio.moments.title(base);
         } else if (a.has("debut") && a.has("fin")) {
             from = a.get("debut").getAsInt();
@@ -305,7 +339,8 @@ final class Tools {
         } else {
             throw new Refused("Donner un moment, ou debut et fin, ou camera.");
         }
-        Journal.Shot shot = j.shot(text(a, "nom", name), from, to, p);
+        name = text(a, "nom", name) + (tall ? UPRIGHT : "");
+        Journal.Shot shot = moment == null ? j.shot(name, from, to, p) : j.shot(name, moment, from, to, p);
         if (shot == null) throw new Refused("Rien n'a été enregistré entre les ticks " + from + " et " + to + ".");
         return shot;
     }
@@ -342,7 +377,7 @@ final class Tools {
         }
         if (keys.size() < 2) throw new Refused("Il faut au moins deux points de caméra à des ticks différents.");
         Plan p = adjust(Plan.original("follow"), a);
-        return new Journal.Shot(text(a, "nom", "Plan " + time(keys.firstKey())), keys.firstKey(), keys.lastKey(), p.fov, p.fovEnd, p.speed, p.hour, List.copyOf(keys.values()));
+        return new Journal.Shot(text(a, "nom", "Plan " + time(keys.firstKey())), keys.firstKey(), keys.lastKey(), p.fov, p.fovEnd, p.speed, p.hour, List.copyOf(keys.values()), null, null);
     }
 
     private Replays.Scene scene(int n) throws Exception {
@@ -450,7 +485,8 @@ final class Tools {
             for (int n : numbers) {
                 Replays.Scene s = scene(n);
                 if (!s.ready()) throw new Refused("Le plan « " + s.name() + " » est vide.");
-                asked.add(export(n, s, file(folder, s.name() + (full ? "" : " (aperçu)"), asked.stream().map(Export::file).toList()), full, false));
+                Path file = file(folder, s.name() + (full ? "" : " (aperçu)"), asked.stream().map(Export::file).toList());
+                asked.add(export(n, s, file, !full ? Shape.DRAFT : s.name().endsWith(UPRIGHT) ? Shape.TALL : Shape.WIDE, false, null));
             }
             synchronized (waiting) {
                 waiting.addAll(asked);
@@ -464,7 +500,7 @@ final class Tools {
         try {
             int count = 0, ticks = 0;
             for (Replays.Scene s : Replays.scenes()) {
-                if (!s.ready()) continue;
+    if (!s.ready()) continue;
                 count++;
                 ticks += s.end() - s.start();
             }
@@ -477,47 +513,125 @@ final class Tools {
 
     /** Met tous les plans du replay ouvert en file, en 4K, dans un dossier à part. */
     void exportAll() {
-        exportAll(LocalDateTime.now().format(FOLDER));
-    }
-
-    /** @param into le nom du dossier, dans « videos ». @return le nombre de plans mis en file */
-    int exportAll(String into) {
-        stopped = false;
-        try {
-            Path folder = Files.createDirectories(studio.game.folder().resolve("videos").resolve(into).toAbsolutePath());
-            List<Replays.Scene> scenes = Replays.scenes();
+        ask(scenes -> {
+            Path folder = Files.createDirectories(studio.game.folder().resolve("videos").resolve(LocalDateTime.now().format(FOLDER)).toAbsolutePath());
             List<Export> asked = new ArrayList<>();
             for (int i = 0; i < scenes.size(); i++) {
-                if (!scenes.get(i).ready()) continue;
-                String name = scenes.get(i).name();
+                Replays.Scene s = scenes.get(i);
+                if (!s.ready()) continue;
                 // Le numéro garde l'ordre du replay dans le dossier.
-                asked.add(export(i, scenes.get(i), file(folder, "%02d ".formatted(asked.size() + 1) + name, List.of()), true, true));
+                asked.add(export(i, s, file(folder, "%02d ".formatted(asked.size() + 1) + s.name(), List.of()), s.name().endsWith(UPRIGHT) ? Shape.TALL : Shape.WIDE, true, null));
             }
-            Journal j = studio.moments.journal();
-            if (j != null && !asked.isEmpty()) Files.writeString(folder.resolve("plans.txt"), list(j, asked, scenes));
+            write(folder, asked, scenes);
+            return asked;
+        });
+    }
+
+    /** Prépare la petite vidéo de chaque plan du replay ouvert qui n'en a pas encore. @return leur nombre */
+    int reels(Pile pile) {
+        return ask(scenes -> {
+            // Un plan refait ou effacé dans Flashback n'est plus à trier.
+            pile.cards.removeIf(c -> !c.done && scenes.stream().noneMatch(s -> c.is(s.name(), s.start(), s.end())));
+            List<Export> asked = new ArrayList<>();
+            Set<Card> met = new HashSet<>();
+            for (int i = 0; i < scenes.size(); i++) {
+                Replays.Scene s = scenes.get(i);
+                if (!s.ready() || s.name().endsWith(UPRIGHT)) continue;
+                Card c = pile.add(s.name(), s.start(), s.end());
+                // Le même plan est parfois deux fois dans le replay.
+                if (!met.add(c) || c.frames > 0 || c.done) continue;
+                Path pictures = pile.folder().resolve("images-" + c.number).toAbsolutePath();
+                // Ce qu'un export arrêté y avait laissé.
+                Reel.clear(pictures);
+                asked.add(export(i, s, Files.createDirectories(pictures), Shape.REEL, true, new Source(pile, c, true)));
+            }
+            pile.save();
+            return asked;
+        });
+    }
+
+    /** Met en file, en 4K, les « oui » de cette partie. @return leur nombre */
+    int finals(Pile pile) {
+        Settings.Format format = studio.settings.format;
+        return ask(scenes -> {
+            Path folder = Files.createDirectories(studio.game.folder().resolve("videos").resolve(pile.replay.replaceFirst("\\.zip$", "")).toAbsolutePath());
+            List<Export> asked = new ArrayList<>();
+            List<Replays.Scene> all = new ArrayList<>(scenes);
+            for (Card c : pile.cards) {
+                if (!c.wanted()) continue;
+                int at = -1;
+                for (int i = 0; i < scenes.size(); i++) if (scenes.get(i).ready() && c.is(scenes.get(i).name(), scenes.get(i).start(), scenes.get(i).end())) at = i;
+                // Raccourci à la main dans Flashback depuis le tri : c'est toujours le même plan.
+                if (at < 0) for (int i = 0; i < scenes.size(); i++) if (scenes.get(i).ready() && scenes.get(i).name().equals(c.name)) at = i;
+                if (at < 0) {
+                    System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Plan effacé dans Flashback depuis le tri : " + c.name);
+                    c.choice = Card.Choice.NO;
+                    continue;
+                }
+                String name = "%02d ".formatted(c.number) + c.name;
+                if (format.wide()) asked.add(export(at, scenes.get(at), file(folder, name, List.of()), Shape.WIDE, true, new Source(pile, c, !format.tall())));
+                if (!format.tall()) continue;
+                int tall = upright(all, at);
+                Path upright = Files.createDirectories(folder.resolve("Vertical"));
+                asked.add(export(tall, all.get(tall), file(upright, name, List.of()), Shape.TALL, true, new Source(pile, c, true)));
+            }
+            pile.save();
+            write(folder, asked, all);
+            return asked;
+        });
+    }
+
+    /** La scène verticale de ce plan, ajoutée au replay si elle n'y est pas. Un plan fait à la main garde sa caméra. */
+    private int upright(List<Replays.Scene> all, int wide) {
+        Replays.Scene s = all.get(wide);
+        for (int i = 0; i < all.size(); i++) if (all.get(i).name().equals(s.name() + UPRIGHT) && Math.abs(all.get(i).start() - s.start()) <= 5 * SECOND) return i;
+        Journal.Shot shot = studio.moments.upright(s.name(), s.start());
+        if (shot == null || !studio.moments.add(shot.named(s.name() + UPRIGHT))) return wide;
+        all.add(new Replays.Scene(s.name() + UPRIGHT, shot.start(), shot.end()));
+        return all.size() - 1;
+    }
+
+    private interface Asked {
+        List<Export> of(List<Replays.Scene> scenes) throws IOException;
+    }
+
+    private int ask(Asked what) {
+        stopped = false;
+        try {
+            List<Export> asked = what.of(Replays.scenes());
             synchronized (waiting) {
                 waiting.addAll(asked);
             }
             return asked.size();
         } catch (ReflectiveOperationException | IOException | RuntimeException e) {
             System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
-            // Sans cela, l'export automatique croirait cette partie terminée.
+            // Sans cela, on croirait cette partie terminée.
             stopped = true;
             return 0;
         }
     }
 
-    private Export export(int scene, Replays.Scene s, Path file, boolean full, boolean all) {
+    private void write(Path folder, List<Export> asked, List<Replays.Scene> scenes) throws IOException {
         Journal j = studio.moments.journal();
-        return new Export(scene, s.name(), file, full, all, j == null ? List.of() : j.spans(s.start(), s.end()));
+        if (j == null || asked.isEmpty()) return;
+        Path file = folder.resolve("plans.txt");
+        // Un deuxième tri de la même partie complète la liste.
+        Files.writeString(file, (Files.exists(file) ? Files.readString(file) : TITLE) + list(j, folder, asked, scenes));
+    }
+
+    private Export export(int scene, Replays.Scene s, Path file, Shape shape, boolean all, Source from) {
+        Journal j = studio.moments.journal();
+        return new Export(scene, s.name(), file, shape, all, j == null ? List.of() : j.spans(s.start(), s.end()), from);
     }
 
     /** De quoi retrouver chaque plan dans le rush sans Premiere : la vidéo d'OBS a son heure de début dans son propre fichier de repères. */
-    private static String list(Journal j, List<Export> asked, List<Replays.Scene> scenes) {
-        StringBuilder out = new StringBuilder("PLANS EXTÉRIEURS DE CETTE PARTIE\n\nDans Premiere, importez « ... - montage.xml », à côté de la vidéo d'OBS : le rush, les repères et ces plans y sont déjà posés.\n\nHeure réelle du début et de la fin de l'action filmée | fichier\n\n");
+    private static final String TITLE = "PLANS EXTÉRIEURS DE CETTE PARTIE\n\nDans Premiere, importez « ... - montage.xml », à côté de la vidéo d'OBS : le rush, les repères et ces plans y sont déjà posés.\n\nHeure réelle du début et de la fin de l'action filmée | fichier\n\n";
+
+    private static String list(Journal j, Path folder, List<Export> asked, List<Replays.Scene> scenes) {
+        StringBuilder out = new StringBuilder();
         for (Export e : asked) {
             Replays.Scene s = scenes.get(e.scene);
-            out.append(hour(j, s.start())).append(" à ").append(hour(j, s.end())).append(" | ").append(e.file.getFileName()).append('\n');
+            out.append(hour(j, s.start())).append(" à ").append(hour(j, s.end())).append(" | ").append(folder.relativize(e.file).toString().replace('\\', '/')).append('\n');
         }
         return out.toString();
     }
@@ -529,7 +643,7 @@ final class Tools {
 
     boolean busy() {
         synchronized (waiting) {
-            return current != null || !waiting.isEmpty();
+            return current != null || !waiting.isEmpty() || packing.get() > 0;
         }
     }
 
@@ -570,17 +684,22 @@ final class Tools {
             if (Replays.exporting()) return;
             if (next != null) {
                 current = null;
-                boolean made = Files.exists(next.file), whole = made && job != null && Replays.whole(job);
+                boolean whole = Files.exists(next.file) && job != null && Replays.whole(job), cut = Files.exists(next.file) && !whole;
+                int written = whole ? Replays.written(job) : 0;
                 job = null;
-                synchronized (done) {
+                if (next.shape == Shape.REEL) {
+                    if (whole) pack(next, written);
+                    else Reel.clear(next.file);
+                } else synchronized (done) {
                     done.add(next);
                 }
-                if (whole && next.full) premiere.add(next.file, next.name, next.spans);
-                boolean cut = made && !whole;
+                // Le fichier de Premiere est en 16:9.
+                if (whole && next.shape == Shape.WIDE) premiere.add(next.file, next.name, next.spans);
+                if (whole && next.from != null && next.shape != Shape.REEL) count(next.from, written);
                 if (cut) drop();
-                if (next.all) follow(whole);
+                if (next.all) follow(whole, next.shape);
                 // Plus courte que demandé : on la prendrait pour la bonne.
-                if (cut) Files.move(next.file, file(next.file.getParent(), next.file.getFileName().toString().replace(".mp4", " (coupé)"), List.of()));
+                if (cut && next.shape != Shape.REEL) Files.move(next.file, file(next.file.getParent(), next.file.getFileName().toString().replace(".mp4", " (coupé)"), List.of()));
                 return;
             }
             synchronized (waiting) {
@@ -588,15 +707,84 @@ final class Tools {
                     waiting.clear();
                     return;
                 }
-                if (waiting.peek().full && !dress.on(System.currentTimeMillis())) return;
+                if (waiting.isEmpty() || waiting.peek().shape != Shape.DRAFT && !dress.on(System.currentTimeMillis())) return;
                 current = next = waiting.poll();
             }
-            Vec from = studio.game.self(1).feet();
-            if (next.full) job = Replays.export(next.scene, next.file, 3840, 2160, 60, 80_000_000, studio.settings.replaySound, from);
-            else job = Replays.export(next.scene, next.file, 960, 540, 30, 4_000_000, false, from);
+            since = System.currentTimeMillis();
+            looks.clear();
+            Replays.Scene s = Replays.scenes().get(next.scene);
+            Journal j = studio.moments.journal();
+            subject = next.shape == Shape.REEL && j != null ? j.subject(s.name(), s.start()) : null;
+            Replays.Frame frame = switch (next.shape) {
+                case DRAFT -> new Replays.Frame(960, 540, 30, 4_000_000);
+                case REEL -> new Replays.Frame(Reel.WIDTH, Reel.HEIGHT, Reel.fps((s.end() - s.start()) / (double) SECOND), 0);
+                case WIDE -> new Replays.Frame(3840, 2160, 60, 80_000_000);
+                case TALL -> new Replays.Frame(2160, 3840, 60, 80_000_000);
+            };
+            boolean sound = studio.settings.replaySound && (next.shape == Shape.WIDE || next.shape == Shape.TALL);
+            job = Replays.export(next.scene, next.file, frame, sound, studio.game.self(1).feet());
         } catch (ReflectiveOperationException | IOException | RuntimeException e) {
             System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
         }
+    }
+
+    /** À chaque image dessinée : pendant la préparation du tri, où est le sujet dans l'image ? */
+    void frame() {
+        Export now = current;
+        Object running = job;
+        if (now == null || now.shape != Shape.REEL || subject == null || running == null) return;
+        try {
+            Subject s = studio.game.entity(subject);
+            looks.put(Replays.moment(running), s == null ? Optional.empty()
+                    : Optional.of(Quality.look(studio.game.view(), Reel.WIDTH / (double) Reel.HEIGHT, s, studio.game::clear)));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Le tri marche sans cette mesure : seuls les plans noirs seront reconnus.
+            subject = null;
+            looks.clear();
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Plans ratés impossibles à reconnaître", e);
+        }
+    }
+
+    /** Range les images d'un plan sur leurs planches, hors du fil du jeu. */
+    private void pack(Export e, int written) {
+        Pile pile = e.from.pile;
+        Card card = e.from.card;
+        long spent = System.currentTimeMillis() - since;
+        List<Quality.Look> seen = new ArrayList<>();
+        looks.values().forEach(l -> seen.add(l.orElse(null)));
+        packing.incrementAndGet();
+        packer.execute(() -> {
+            Reel.Packed packed = null;
+            try {
+                packed = Reel.pack(e.file, pile.folder(), card.number);
+            } catch (IOException | RuntimeException x) {
+                System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Aperçu impossible : " + e.name, x);
+            }
+            Reel.Packed result = packed;
+            studio.game.onGameThread(() -> {
+                if (result != null) {
+                    card.frames = result.frames();
+                    card.sheets = result.sheets();
+                    card.seconds = written / fps(card);
+                    card.faults = Quality.judge(seen, result.light());
+                    pile.preparing += spent;
+                    pile.save();
+                }
+                packing.decrementAndGet();
+            });
+        });
+    }
+
+    private static double fps(Card c) {
+        return Reel.fps((c.end - c.start) / (double) SECOND);
+    }
+
+    /** Un « oui » est sorti en 4K. */
+    private void count(Source from, int written) {
+        from.pile.exporting += System.currentTimeMillis() - since;
+        from.pile.exported += written / 60.0;
+        from.card.done |= from.last;
+        from.pile.save();
     }
 
     /** Arrêter un export dans Flashback arrête aussi ceux qui le suivent : le joueur veut reprendre son jeu. */
@@ -612,14 +800,14 @@ final class Tools {
     }
 
     /** Un plan de « Tout exporter » qui échoue arrête les suivants, et le dernier prévient le joueur. */
-    private void follow(boolean made) {
+    private void follow(boolean made, Shape shape) {
         boolean over;
         synchronized (waiting) {
             if (!made) waiting.removeIf(Export::all);
             stopped |= !made;
             over = waiting.stream().noneMatch(Export::all);
         }
-        if (over) studio.game.toast(made ? "brollstudio.export.done" : "brollstudio.export.stopped");
+        if (over && shape != Shape.REEL) studio.game.toast(made ? "brollstudio.export.done" : "brollstudio.export.stopped");
     }
 
     private List<Object> shader(JsonObject a) throws Exception {

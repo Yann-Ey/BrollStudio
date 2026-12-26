@@ -214,15 +214,22 @@ final class Flashback {
             Object angle = Class.forName(ROOT + "keyframe.types.FOVKeyframeType").getField("INSTANCE").get(null);
             Object camera = cameraType.getField("INSTANCE").get(null), smooth = blend.getField("SMOOTH").get(null), hold = blend.getField("HOLD").get(null);
 
+            // Une caméra accrochée à un personnage : Flashback part de ses pieds, là où il les affiche.
+            Class<?> body = Class.forName(ROOT + "combo_options.TrackingBodyPart");
+            var newRide = Class.forName(ROOT + "keyframe.impl.TrackEntityKeyframe").getConstructor(UUID.class, body, float.class, float.class, vector, vector, float.class, blend);
+            Object ride = Class.forName(ROOT + "keyframe.types.TrackEntityKeyframeType").getField("INSTANCE").get(null), feet = body.getField("ROOT").get(null);
+
             long stamp = (long) state.getClass().getMethod("acquireWrite").invoke(state);
             try {
                 var scenes = (Collection<Object>) state.getClass().getMethod("getScenes", long.class).invoke(state, stamp);
                 for (Journal.Shot shot : shots) {
                     Object scene = sceneType.getConstructor(String.class).newInstance(shot.name());
-                    Object track = newTrack.newInstance(camera);
+                    Object track = newTrack.newInstance(shot.rides() == null ? camera : ride);
                     var keys = (Map<Integer, Object>) trackType.getField("keyframesByTick").get(track);
                     for (OutsideShot.Key k : shot.keys()) {
-                        keys.put(k.tick(), newKey.newInstance(newVector.newInstance(k.x(), k.y() - EYES, k.z()), k.yaw(), k.pitch(), 0f, k.cut() ? hold : smooth));
+                        Object blended = k.cut() ? hold : smooth;
+                        keys.put(k.tick(), shot.rides() == null ? newKey.newInstance(newVector.newInstance(k.x(), k.y() - EYES, k.z()), k.yaw(), k.pitch(), 0f, blended)
+                                : newRide.newInstance(shot.rides(), feet, k.yaw(), k.pitch(), newVector.newInstance(k.x(), k.y(), k.z()), newVector.newInstance(0, 0, 0), 0f, blended));
                     }
                     Object zoom = newTrack.newInstance(angle);
                     var angles = (Map<Integer, Object>) trackType.getField("keyframesByTick").get(zoom);

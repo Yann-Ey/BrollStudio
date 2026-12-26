@@ -53,7 +53,11 @@ final class Rares {
                 if (p.getOwnerUUID() != null) continue;
                 Gone back = gone.remove(p.getUUID());
                 if (back != null) followed.put(p, back.name);
-                else if (rare(p.getPokemon())) hidden.add(p);
+                else if (rare(p.getPokemon())) {
+                    hidden.add(p);
+                    // Suivi dès maintenant : le plan commence un peu avant que le joueur l'aperçoive.
+                    if (game.star() == null) game.star = p;
+                }
             }
         }
         // Un shiny dans une grotte ne vaut rien tant que le joueur ne l'a pas vu.
@@ -67,7 +71,7 @@ final class Rares {
                 String name = BrollStudioClient.name(p.getPokemon());
                 followed.put(p, game.text("brollstudio.moment." + kind.id(), name));
                 // Un Pokémon qui s'éloigne puis revient est rechargé par le jeu.
-                if (seen.add(p.getUUID())) BrollStudioClient.studio.moments.happened(kind, name);
+                if (seen.add(p.getUUID())) BrollStudioClient.studio.moments.starring(kind, p.getUUID(), name);
             }
         }
         if (!followed.isEmpty()) follow(mc);

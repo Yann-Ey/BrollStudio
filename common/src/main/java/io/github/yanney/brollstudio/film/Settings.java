@@ -21,6 +21,22 @@ import java.util.regex.Pattern;
 
 /** Réglages gardés d'une partie à l'autre dans {@code brollstudio/reglages.json}. */
 public final class Settings {
+    /** Pour YouTube, pour un téléphone tenu debout, ou les deux. */
+    public enum Format {
+        WIDE, TALL, BOTH;
+
+        public boolean wide() {
+            return this != TALL;
+        }
+
+        public boolean tall() {
+            return this != WIDE;
+        }
+    }
+
+    /** 1 : plans de six secondes. Un fichier plus ancien n'a pas ce numéro. */
+    private static final int VERSION = 1;
+    private int version;
     public int height = 1080;
     public int fps = 60;
     /** Une image clé à chaque image : le fichier est plus lourd mais Premiere le lit sans saccade. */
@@ -44,8 +60,10 @@ public final class Settings {
     public Map<Kind, List<String>> shots = new EnumMap<>(Kind.class);
     /** Flashback enregistre chaque partie du début à la fin, sans qu'on y pense. */
     public boolean autoRecord = true;
-    /** Au menu principal, quand personne n'est là, exporter les plans des parties qui viennent d'être jouées. */
+    /** Au menu principal, quand personne n'est là, préparer les petites vidéos des parties qui viennent d'être jouées, pour le tri. */
     public boolean autoExport = true;
+    /** Ce que donne « Exporter les oui ». */
+    public Format format = Format.WIDE;
     /** Garder le son du jeu dans les plans exportés par Claude. */
     public boolean replaySound = false;
     /** Le shader mis le temps d'exporter en 4K. Vide : celui du jeu. {@code null}, tant que rien n'est choisi : Complementary s'il est là. */
@@ -65,7 +83,7 @@ public final class Settings {
         if (Files.notExists(file)) return new Settings();
         try {
             Settings s = Json.GSON.fromJson(Files.readString(file), Settings.class);
-            if (s != null) return s.clean();
+            if (s != null) return s.updated().clean();
         } catch (IOException | RuntimeException e) {
             System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Réglages illisibles, gardés à côté : " + file, e);
         }
@@ -89,6 +107,17 @@ public final class Settings {
         return Pattern.compile("\\d{1,6}").matcher(name).results().mapToInt(m -> Integer.parseInt(m.group())).toArray();
     }
 
+    /** Des réglages d'une version précédente : ce que le joueur n'avait pas changé suit les nouveaux réglages d'origine. */
+    private Settings updated() {
+        if (version < 1 && plans != null) {
+            for (Plan p : plans) if (p != null && p.id != null) p.shorten();
+            // Ces deux touches gardent leur long passage, que « Suivi » ne donne plus.
+            if (shots != null) for (Kind k : List.of(Kind.MOMENT, Kind.KEEP)) if (shots.get(k) != null) shots.put(k, new ArrayList<>(shots.get(k).stream().map(id -> "follow".equals(id) ? "long" : id).toList()));
+        }
+        version = VERSION;
+        return this;
+    }
+
     public Settings clean() {
         height = Math.clamp(height, 240, 4320) / 2 * 2;
         fps = Math.clamp(fps, 10, 240);
@@ -96,6 +125,7 @@ public final class Settings {
         speed = Math.clamp(speed, .05, 4);
         distance = Math.clamp(distance, .3, 5);
         platformEvery = Math.clamp(platformEvery, 50, 1000);
+        if (format == null) format = Format.WIDE;
         muted = muted == null ? new HashSet<>() : new HashSet<>(muted);
         muted.remove(null);
         plans = plans == null ? new ArrayList<>() : new ArrayList<>(plans);
@@ -141,6 +171,7 @@ public final class Settings {
     }
 
     public void save(Path file) {
+        version = VERSION;
         Json.write(file, this);
     }
 }

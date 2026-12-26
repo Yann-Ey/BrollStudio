@@ -5,14 +5,14 @@ import java.util.Locale;
 
 /** Ce qui mérite un repère. La couleur est celle du repère dans Flashback. */
 public enum Kind {
-    SHINY(0xAF8BB1, "follow", "orbit"), LEGENDARY(0xAF8BB1, "follow", "reveal"), CAPTURE(0x718637, "follow", "push"), EVOLUTION(0x718637, "follow", "orbit"), BATTLE(0xD22C36, "battle"), KO(0xD22C36),
+    SHINY(0xAF8BB1, "follow", "orbit"), LEGENDARY(0xAF8BB1, "follow", "orbit"), CAPTURE(0x718637, "follow", "orbit"), EVOLUTION(0x718637, "follow", "orbit"), BATTLE(0xD22C36, "battle"), KO(0xD22C36),
     /** Les échecs : ils racontent la partie autant que les réussites. */
-    DEATH(0xE96F24, "follow", "high"), FALL(0xE96F24, "follow", "high"), MISS(0xE96F24), LOST(0xE96F24, "follow"), TRY(0x428DFC, "reveal"),
+    DEATH(0xE96F24, "follow", "high"), FALL(0xE96F24, "fall", "bird"), MISS(0xE96F24), LOST(0xE96F24, "follow"), TRY(0x428DFC, "reveal"),
     PLATFORM(0x428DFC, "island", "timelapse"), DIMENSION(0x428DFC, "follow", "reveal"), ADVANCEMENT(0x19F4D6), CRAFT(0x19F4D6),
     /** Les moments que les autres mods annoncent : les grands, avec des plans, et les petits, avec un simple repère. */
     EVENT(0xD0A12B, "follow", "orbit"), NEWS(0xD0A12B),
     /** Les trois touches du joueur. */
-    MOMENT(0xD0A12B, "follow"), KEEP(0xD0A12B, "follow"), CUT(0xD22C36);
+    MOMENT(0xD0A12B, "long"), KEEP(0xD0A12B, "long"), CUT(0xD22C36);
 
     public final int color;
     /** Les plans extérieurs d'origine, deux au plus. */
@@ -30,6 +30,11 @@ public enum Kind {
     /** Repéré tout seul, donc réglable dans le menu. */
     public boolean automatic() {
         return ordinal() < MOMENT.ordinal();
+    }
+
+    /** Le Pokémon est la vedette : la caméra tourne autour de lui, pas autour du joueur. */
+    boolean starring() {
+        return this == SHINY || this == LEGENDARY || this == CAPTURE || this == EVOLUTION;
     }
 
     /** Seulement dans la version Cobblemon. */

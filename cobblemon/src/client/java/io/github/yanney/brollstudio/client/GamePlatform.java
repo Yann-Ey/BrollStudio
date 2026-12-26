@@ -23,6 +23,7 @@ import io.github.yanney.brollstudio.actor.Actor;
 import io.github.yanney.brollstudio.actor.ActorFrame;
 import io.github.yanney.brollstudio.actor.Costume;
 import io.github.yanney.brollstudio.actor.Role;
+import io.github.yanney.brollstudio.camera.CameraPose;
 import io.github.yanney.brollstudio.camera.Subject;
 import io.github.yanney.brollstudio.film.Encoder;
 import io.github.yanney.brollstudio.film.Gate;
@@ -97,6 +98,11 @@ final class GamePlatform implements Platform {
     private long realTime;
     private float realRain, realThunder;
 
+    /** La caméra s'intéresse à ce Pokémon, s'il est affiché. */
+    void star(java.util.UUID id) {
+        for (Entity e : mc.level.entitiesForRendering()) if (e.getUUID().equals(id)) star = e;
+    }
+
     /** Le monde est fermé : ces entités le garderaient en mémoire. */
     void forget() {
         star = watched = null;
@@ -159,6 +165,37 @@ final class GamePlatform implements Platform {
             watchedAt = now;
         }
         return watched == null ? null : GameActor.subject(watched, 1);
+    }
+
+    @Override
+    public java.util.UUID watchedId() {
+        return watched instanceof Mob ? watched.getUUID() : null;
+    }
+
+    @Override
+    public Subject star() {
+        if (star == null) return null;
+        if (star.isRemoved() || !star.isAlive() || star.level() != mc.level || star.distanceTo(mc.player) > 64) return null;
+        return GameActor.subject(star, 1);
+    }
+
+    @Override
+    public java.util.UUID starId() {
+        return star == null ? null : star.getUUID();
+    }
+
+    @Override
+    public Subject entity(java.util.UUID id) {
+        float partial = mc.getTimer().getGameTimeDeltaPartialTick(true);
+        for (Entity e : mc.level.entitiesForRendering()) if (e.getUUID().equals(id)) return GameActor.subject(e, partial);
+        return null;
+    }
+
+    @Override
+    public CameraPose view() {
+        var camera = mc.gameRenderer.getMainCamera();
+        Vec3 at = camera.getPosition();
+        return new CameraPose(new Vec(at.x, at.y, at.z), camera.getYRot(), camera.getXRot(), mc.options.fov().get());
     }
 
     @Override
@@ -474,6 +511,12 @@ final class GamePlatform implements Platform {
     @Override
     public void closeMenu() {
         mc.setScreen(null);
+    }
+
+    @Override
+    public void openMenu() {
+        io.github.yanney.brollstudio.ui.Menu.sorting();
+        mc.setScreen(new StudioScreen(BrollStudioClient.studio));
     }
 
     @Override
