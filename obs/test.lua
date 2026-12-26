@@ -1,6 +1,6 @@
 -- luajit test.lua [fichier.xml à écrire]
 local M = dofile((arg[0]:match("^(.*/)") or "") .. "temps-forts.lua")
-local function eq(got, want) assert(got == want, string.format("obtenu « %s », attendu « %s »", got, want)) end
+local function eq(got, want) assert(got == want, string.format("obtenu « %s », attendu « %s »", tostring(got), tostring(want))) end
 
 eq(M.url("C:\\Users\\Yann E\\Vidéos\\a.mp4"), "file://localhost/C%3a/Users/Yann%20E/Vid%c3%a9os/a.mp4")
 eq(M.url("/tmp/a.mp4"), "file://localhost/tmp/a.mp4")
@@ -34,6 +34,18 @@ assert(text:find("00:00:03 à 00:00:05 | JETER  | À couper 1\n", 1, true), text
 -- Cinq secondes, une pause, puis deux secondes : la vidéo reprend à l'image où elle s'était arrêtée.
 eq(M.rush({ { from = 1766420000250, to = 1766420005250 }, { from = 1766420065000, to = 1766420067000 } }, v, "/tmp/a - repères.xml"),
   "1766420000250\t1766420005250\t0\t300\t/tmp/a - repères.xml\n1766420065000\t1766420067000\t300\t420\t/tmp/a - repères.xml\n")
+-- Pistes 2 à 6 enregistrées : le micro seul sur la piste 3 est la deuxième de la vidéo.
+local game, music, voice = { name = "Jeu", input = true, mix = 3 }, { name = "Musique", input = true, mix = 9 }, { name = "Micro Wave", input = true, mix = 5 }
+local all = { game, music, voice }
+eq(M.mic(all), voice)
+eq(M.alone(all, voice, 62), 1)
+game.mix = 7
+eq(M.alone(all, voice, 62), -1)
+game.muted = true
+eq(M.alone(all, voice, 62), 1)
+eq(M.alone(all, nil, 62), -1)
+eq(M.mic({ game, music }), nil)
+eq(M.mic({ { name = "Bureau", mix = 1 }, music }), music)
 if arg[1] then
   local f = assert(io.open(arg[1], "wb"))
   f:write(xml)

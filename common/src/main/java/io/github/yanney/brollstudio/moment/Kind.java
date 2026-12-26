@@ -11,6 +11,8 @@ public enum Kind {
     PLATFORM(0x428DFC, "island", "timelapse"), DIMENSION(0x428DFC, "follow", "reveal"), ADVANCEMENT(0x19F4D6), CRAFT(0x19F4D6),
     /** Les moments que les autres mods annoncent : les grands, avec des plans, et les petits, avec un simple repère. */
     EVENT(0xD0A12B, "follow", "orbit"), NEWS(0xD0A12B),
+    /** Un cri ou un rire, entendu après coup dans la piste du micro. */
+    REACTION(0xF2F2F2),
     /** Les trois touches du joueur. */
     MOMENT(0xD0A12B, "long"), KEEP(0xD0A12B, "long"), CUT(0xD22C36);
 
@@ -35,6 +37,11 @@ public enum Kind {
     /** Le Pokémon est la vedette : la caméra tourne autour de lui, pas autour du joueur. */
     boolean starring() {
         return this == SHINY || this == LEGENDARY || this == CAPTURE || this == EVOLUTION;
+    }
+
+    /** Un moment dont on parlera dans la vidéo : le résumé le met en avant, sauf si le joueur dit le contraire. */
+    public boolean great() {
+        return this == SHINY || this == LEGENDARY || this == LOST || this == EVENT || this == MOMENT || this == KEEP;
     }
 
     /** Seulement dans la version Cobblemon. */

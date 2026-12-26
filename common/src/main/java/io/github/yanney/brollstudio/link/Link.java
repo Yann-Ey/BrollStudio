@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.github.yanney.brollstudio.Studio;
 import io.github.yanney.brollstudio.montage.Premiere;
+import io.github.yanney.brollstudio.recap.Recaps;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,7 +16,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -32,6 +36,9 @@ public final class Link {
     private final Premiere premiere;
     private final Tools tools;
     private final Rounds rounds;
+    /** Les parties enregistrées, leur résumé, et ce qu'il faut vérifier avant de tourner. */
+    public final Recaps recaps;
+    private final Map<Path, UUID> ids = new HashMap<>();
     private int clock;
     private HttpServer server;
     private ExecutorService worker;
@@ -44,13 +51,31 @@ public final class Link {
         premiere = new Premiere(folder, () -> studio.game.onGameThread(() -> studio.game.toast("brollstudio.premiere.done")));
         tools = new Tools(studio, premiere);
         rounds = new Rounds(studio, tools);
+        recaps = new Recaps(studio, folder, this::replays, Replays::installed, premiere::again);
+    }
+
+    /** Lu hors du fil du jeu. L'identifiant est dans le fichier : on ne le relit pas à chaque fois. */
+    private Map<UUID, Path> replays() {
+        Map<UUID, Path> all = new HashMap<>();
+        if (!Replays.installed()) return all;
+        try {
+            for (Path f : Replays.all()) {
+                UUID id = ids.computeIfAbsent(f, Replays::id);
+                if (id != null) all.put(id, f);
+            }
+        } catch (ReflectiveOperationException | IOException e) {
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Replays illisibles", e);
+        }
+        return all;
     }
 
     /** À chaque tick, même dans les menus. */
     public void always() {
         rounds.tick(System.currentTimeMillis());
         tools.rest();
-        if (clock++ % 100 == 0 && !tools.busy()) premiere.watch();
+        if (clock++ % 100 != 0 || tools.busy()) return;
+        premiere.watch();
+        recaps.watch(!studio.game.playing());
     }
 
     /** À chaque tick, dans un monde ou un replay : suit le réglage et fait avancer les exports. */
@@ -98,14 +123,19 @@ public final class Link {
         tools.exportAll();
     }
 
-    /** Prépare le tri des parties qui ne le sont pas encore. */
-    public void prepare() {
-        rounds.ask(Rounds.Work.REELS);
+    /** Prépare le tri des parties qui ne le sont pas encore. @param one une seule, ou {@code null} pour toutes */
+    public void prepare(UUID one) {
+        rounds.ask(Rounds.Work.REELS, one);
+    }
+
+    /** Un autre angle a été demandé pendant le tri. */
+    public void wished() {
+        rounds.again();
     }
 
     /** Sort en 4K les « oui » du tri. */
     public void finish() {
-        rounds.ask(Rounds.Work.FINALS);
+        rounds.ask(Rounds.Work.FINALS, null);
     }
 
     /** Les plans du replay ouvert ont changé : ils seront préparés de nouveau. */

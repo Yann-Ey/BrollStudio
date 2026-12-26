@@ -6,7 +6,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -22,7 +25,7 @@ public final class Journal {
         }
 
         /** Le tick autour duquel filmer. */
-        int filmed() {
+        public int filmed() {
             return scene != null ? scene : tick;
         }
     }
@@ -46,6 +49,9 @@ public final class Journal {
     /** Qui ce plan doit bien montrer, ou {@code null} : gardé pour reconnaître les plans ratés après avoir rouvert le replay. */
     private record Aim(String name, int start, UUID subject) {}
 
+    /** Le joueur a mis ou retiré l'étoile d'un moment du résumé. */
+    private record Mark(String moment, boolean on) {}
+
     /** Une ligne du fichier : une seule case est remplie. */
     private static final class Line {
         OutsideShot.Sample s;
@@ -57,6 +63,8 @@ public final class Journal {
         Clock t;
         Star star;
         Aim aim;
+        String world;
+        Mark mark;
 
         static Line of(java.util.function.Consumer<Line> fill) {
             Line l = new Line();
@@ -86,6 +94,9 @@ public final class Journal {
     final List<Clock> clocks = new ArrayList<>();
     final List<Star> stars = new ArrayList<>();
     private final List<Aim> aims = new ArrayList<>();
+    private final Map<String, Boolean> marks = new HashMap<>();
+    /** Le nom du monde, ou {@code null} pour une partie d'avant la version 0.10. */
+    public String world;
     /** Le premier tick en retard, à l'heure la plus tôt vue depuis, ou {@code null} si le jeu suit. */
     private Clock slip;
     /** Le joueur qui enregistre : son pseudo est caché sur les plans. */
@@ -101,7 +112,7 @@ public final class Journal {
         this.file = file;
     }
 
-    static Journal read(Path file) {
+    public static Journal read(Path file) {
         Journal j = new Journal(file);
         Disk.flush();
         try {
@@ -120,6 +131,8 @@ public final class Journal {
                 if (l.b != null && l.b.bodies() != null) j.beats.add(l.b);
                 if (l.h != null) j.blows.add(l.h);
                 if (l.who != null) j.who = l.who;
+                if (l.world != null) j.world = l.world;
+                if (l.mark != null && l.mark.moment != null) j.marks.put(l.mark.moment, l.mark.on);
                 if (l.t != null) j.clocks.add(l.t);
                 j.added |= l.added != null;
                 j.exported |= l.exported != null;
@@ -137,6 +150,22 @@ public final class Journal {
     void owner(UUID player) {
         who = player;
         write(Line.of(l -> l.who = player));
+    }
+
+    void place(String name) {
+        world = name;
+        write(Line.of(l -> l.world = name));
+    }
+
+    /** @param moment sa clé dans le résumé. @return {@code null} tant que le joueur n'y a pas touché */
+    public Boolean marked(String moment) {
+        return marks.get(moment);
+    }
+
+    public void mark(String moment, boolean on) {
+        marks.put(moment, on);
+        write(Line.of(l -> l.mark = new Mark(moment, on)));
+        save();
     }
 
     void sample(OutsideShot.Sample s) {
@@ -191,6 +220,27 @@ public final class Journal {
         Clock before = null;
         for (Clock c : clocks) if (before == null || c.tick <= tick) before = c;
         return before == null ? -1 : before.at(tick);
+    }
+
+    /** Le tick joué à cette heure, ou -1 si la partie n'était pas enregistrée à ce moment-là. */
+    public int tick(long time) {
+        for (Span s : spans(0, length())) {
+            long tick = s.from + (time - s.time) * SECOND / 1000;
+            if (tick >= s.from && tick <= s.to) return (int) tick;
+        }
+        return -1;
+    }
+
+    /** Durée de la partie, en ticks. */
+    public int length() {
+        return Math.max(samples.isEmpty() ? 0 : samples.getLast().tick(), moments.stream().mapToInt(Moment::tick).max().orElse(0));
+    }
+
+    /** La dimension où était le joueur, ou {@code null}. */
+    public String dimension(int tick) {
+        String now = samples.isEmpty() ? null : samples.getFirst().dimension();
+        for (OutsideShot.Sample s : samples) if (s.tick() <= tick) now = s.dimension();
+        return now;
     }
 
     /** Ce plan, coupé partout où le jeu s'est arrêté : pendant une pause la vidéo d'OBS avance, le replay non. Vide sans heure connue. */
@@ -301,7 +351,7 @@ public final class Journal {
         }
         List<Shot> all = new ArrayList<>();
         for (Part p : parts) {
-            String name = p.name + " · " + title.apply(p.plan);
+            String name = p.name + Moments.OF + title.apply(p.plan);
             Shot s = p.whole || p.joins() ? shot(name, p.from, p.to, p.plan) : shot(name, p.moment, p.from, p.to, p.plan);
             if (s != null) all.add(s);
         }
@@ -316,6 +366,22 @@ public final class Journal {
         // Un combat change sans cesse de sujet, une caméra posée laisse le joueur s'éloigner, et un timelapse montre le décor.
         UUID subject = plan.move == Plan.Move.BATTLE || plan.move == Plan.Move.FIXED || plan.speed >= 4 ? null : who;
         return made(name, plan, keys, run.getFirst().jumped() ? ARRIVING : 0, null, subject);
+    }
+
+    /**
+     * Le même moment, filmé autrement.
+     *
+     * @param title le nom du moment, comme dans celui du plan : plusieurs quand un long plan en couvre plusieurs
+     * @param from  où commence et finit le plan qu'on a déjà
+     * @return {@code null} si l'on n'a pas de quoi le filmer ainsi
+     */
+    Shot angle(String title, int from, int to, Plan plan, String name) {
+        List<String> names = List.of(title.split(" \\+ "));
+        Moment m = moments.stream().filter(o -> names.contains(o.name) && o.filmed() >= from - 2 * SECOND && o.filmed() <= to + 2 * SECOND)
+                .min(Comparator.comparingInt(o -> Math.abs(o.filmed() - (from + to) / 2))).orElse(null);
+        if (m == null) return null;
+        // Un combat ou un passage choisi garde sa durée ; ailleurs, c'est le préréglage qui décide.
+        return m.from >= 0 ? shot(name, m.from, m.to, plan) : shot(name, m, m.filmed() - plan.before * SECOND, m.filmed() + plan.after * SECOND, plan);
     }
 
     /** Un plan court autour d'un seul moment : il s'arrête plutôt que de couper, et montre celui dont on parle. */

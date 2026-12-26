@@ -28,7 +28,7 @@ tasks.register('shareCommon', Sync) {
     // Gradle ne voit pas un changement des remplacements ci-dessous : sans cela, il garderait l'ancienne copie.
     inputs.file('build.gradle')
     from('../common/src/main/java') {
-        include '**/ui/Fair.java', '**/ui/Ui.java', '**/ui/Canvas.java', '**/actor/Costume.java', '**/film/Shaders.java', '**/film/Encoder.java', '**/film/Ffmpeg.java', '**/film/Inside.java', '**/math/*.java'
+        include '**/ui/Fair.java', '**/ui/Canvas.java', '**/actor/Costume.java', '**/film/Shaders.java', '**/film/Encoder.java', '**/film/Ffmpeg.java', '**/film/Inside.java', '**/math/*.java'
         filter { it.replace('io.github.yanney.brollstudio', 'io.github.yanney.photostudio') }
         eachFile { it.path = it.path.replace('yanney/brollstudio', 'yanney/photostudio') }
         includeEmptyDirs = false

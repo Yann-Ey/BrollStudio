@@ -90,6 +90,20 @@ public final class Quality {
         return faults;
     }
 
+    /** En dessous de cette clarté moyenne, sur 255, un plan est difficile à voir sur un téléphone en plein jour. */
+    private static final double DIM = 48;
+
+    /** Un plan de nuit : on y voit quelque chose, mais trop peu. */
+    public static boolean dim(List<byte[]> light) {
+        return !light.isEmpty() && light.stream().mapToDouble(Quality::mean).average().orElse(255) < DIM;
+    }
+
+    static double mean(byte[] cells) {
+        int sum = 0;
+        for (byte b : cells) sum += b & 0xFF;
+        return sum / (double) cells.length;
+    }
+
     private static double dark(byte[] cells) {
         int n = 0;
         for (byte b : cells) if ((b & 0xFF) < DARK) n++;

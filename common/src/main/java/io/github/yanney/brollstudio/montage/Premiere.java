@@ -23,20 +23,20 @@ import java.util.regex.Pattern;
  * même ordre : chaque plan et chaque vidéo ont leur ligne dans le dossier commun, et on refait le fichier dès que l'un arrive.
  */
 public final class Premiere {
-    private static final String MARKS = " - repères.xml", MONTAGE = " - montage.xml";
-    private static final Pattern PLAN = Pattern.compile("(?m)^(\\d{1,18})\t(\\d{1,18})\t([\\d.]{1,9})\t([\\d.]{1,9})\t([^\t\n]+)\t([^\t\n]+)$"),
-            RUSH = Pattern.compile("(?m)^(\\d{1,18})\t(\\d{1,18})\t(\\d{1,9})\t(\\d{1,9})\t([^\t\n]+)$");
+    private static final String MONTAGE = " - montage.xml";
+    private static final Pattern PLAN = Pattern.compile("(?m)^(\\d{1,18})\t(\\d{1,18})\t([\\d.]{1,9})\t([\\d.]{1,9})\t([^\t\n]+)\t([^\t\n]+)$");
 
-    private final Path plans, rushes;
+    private final Path folder, plans, rushes;
     private final Runnable ready;
     /** Les fichiers écrits depuis le lancement du jeu. */
     private final Set<Path> made = new LinkedHashSet<>();
-    private long seen;
+    private volatile long seen;
 
     /** @param ready appelé hors du fil du jeu quand un fichier vient de changer */
     public Premiere(Path folder, Runnable ready) {
+        this.folder = folder;
         plans = folder.resolve("plans-exportes.txt");
-        rushes = folder.resolve("rushs.txt");
+        rushes = Rushes.file(folder);
         this.ready = ready;
     }
 
@@ -73,6 +73,11 @@ public final class Premiere {
         });
     }
 
+    /** Les repères d'une vidéo ont changé : son montage est à refaire. */
+    public void again() {
+        seen = -1;
+    }
+
     public synchronized List<Path> made() {
         return List.copyOf(made);
     }
@@ -81,42 +86,37 @@ public final class Premiere {
     synchronized boolean build() {
         // Le même plan exporté deux fois : le dernier remplace l'autre.
         Map<String, Montage.Clip> clips = new LinkedHashMap<>();
-        for (MatchResult l : lines(plans, PLAN)) {
+        for (MatchResult l : Rushes.lines(plans, PLAN)) {
             Path file = Path.of(l.group(5));
             if (Files.exists(file)) clips.put(l.group(1) + l.group(2) + l.group(6), new Montage.Clip(Long.parseLong(l.group(1)), Long.parseLong(l.group(2)), Double.parseDouble(l.group(3)), Double.parseDouble(l.group(4)), file, l.group(6)));
         }
-        Map<Path, List<Montage.Part>> parts = new LinkedHashMap<>();
-        for (MatchResult l : lines(rushes, RUSH)) {
-            Montage.Part p = new Montage.Part(Long.parseLong(l.group(1)), Long.parseLong(l.group(2)), Integer.parseInt(l.group(3)), Integer.parseInt(l.group(4)));
-            if (p.to() > p.from()) parts.computeIfAbsent(Path.of(l.group(5)), f -> new ArrayList<>()).add(p);
-        }
         boolean changed = false;
-        for (var rush : parts.entrySet()) {
+        for (Rushes.Rush rush : Rushes.read(folder)) {
             try {
-                if (!write(rush.getKey(), rush.getValue(), clips.values())) continue;
-                made.add(montage(rush.getKey()));
+                if (!write(rush, clips.values())) continue;
+                made.add(montage(rush));
                 changed = true;
             } catch (IOException | RuntimeException e) {
-                warn(rush.getKey(), e);
+                warn(rush.marks(), e);
             }
         }
         return changed;
     }
 
     /** @return faux s'il n'y a rien à poser, ou si le fichier est déjà à jour */
-    private static boolean write(Path marks, List<Montage.Part> rush, Collection<Montage.Clip> clips) throws IOException {
-        if (!Files.exists(marks)) return false;
+    private static boolean write(Rushes.Rush rush, Collection<Montage.Clip> clips) throws IOException {
+        if (!Files.exists(rush.marks())) return false;
         List<Montage.Media> media = new ArrayList<>();
         for (Montage.Clip c : clips) {
-            if (rush.stream().noneMatch(p -> p.saw(c))) continue;
+            if (rush.parts().stream().noneMatch(p -> p.saw(c))) continue;
             try {
                 media.add(new Montage.Media(c, Mp4.read(c.file())));
             } catch (IOException e) {
                 warn(c.file(), e); // les autres plans se posent quand même
             }
         }
-        String xml = Montage.build(Files.readString(marks), rush, media);
-        Path to = montage(marks);
+        String xml = Montage.build(Files.readString(rush.marks()), rush.parts(), media);
+        Path to = montage(rush);
         if (xml == null || Files.exists(to) && Files.readString(to).equals(xml)) return false;
         // Écrit à côté puis remplacé : Premiere ne lit jamais un fichier à moitié fait.
         Path temp = to.resolveSibling(to.getFileName() + ".tmp");
@@ -125,18 +125,8 @@ public final class Premiere {
         return true;
     }
 
-    private static Path montage(Path marks) {
-        String name = marks.getFileName().toString();
-        return marks.resolveSibling((name.endsWith(MARKS) ? name.substring(0, name.length() - MARKS.length()) : name) + MONTAGE);
-    }
-
-    private static List<MatchResult> lines(Path file, Pattern shape) {
-        try {
-            return Files.exists(file) ? shape.matcher(Files.readString(file)).results().toList() : List.of();
-        } catch (IOException e) {
-            warn(file, e);
-            return List.of();
-        }
+    private static Path montage(Rushes.Rush rush) {
+        return rush.marks().resolveSibling(rush.name() + MONTAGE);
     }
 
     private static void warn(Path file, Exception e) {

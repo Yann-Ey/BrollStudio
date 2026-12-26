@@ -88,8 +88,11 @@ public final class BrollStudioClient implements ClientModInitializer {
             ScreenKeyboardEvents.afterKeyPress(screen).register((s, key, scan, modifiers) -> {
                 if (MENU.matches(key, scan)) game.openMenu();
             });
-            int n = studio.deck.count(c -> c.frames > 0 && !c.done && c.choice == null && c.faults.isEmpty());
-            if (n > 0) Screens.getButtons(screen).add(Button.builder(Component.translatable("brollstudio.tri.button", n), b -> game.openMenu()).bounds(width - 126, 6, 120, 20).build());
+            // Rien à proposer avant la première partie filmée. Aucun titre de moment ici : l'écran d'accueil passe parfois en direct.
+            if (!studio.moments.any()) return;
+            int n = studio.deck.waiting(null);
+            Component label = n == 0 ? Component.translatable("brollstudio.tri.button") : Component.translatable("brollstudio.tri.button.count", n);
+            Screens.getButtons(screen).add(Button.builder(label, b -> game.openGames()).bounds(width - 126, 6, 120, 20).build());
         });
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (mc.level != null) ReplayRepair.end(studio.moments, mc.level.entitiesForRendering());

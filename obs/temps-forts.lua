@@ -2,6 +2,7 @@
 -- OBS > Outils > Scripts > + > ce fichier, puis OBS > Paramètres > Raccourcis clavier > « Temps forts ».
 -- À côté de la vidéo : « ... - repères.xml » pour Premiere (Fichier > Importer) et « ... - repères.txt » à lire ou à donner à une IA.
 -- Avec le mod B-roll, il note aussi l'heure exacte de la vidéo : le mod s'en sert pour poser ses plans en face, dans « ... - montage.xml ».
+-- Il lui dit aussi si OBS enregistre et quelle piste ne contient que le micro. Il lit ces réglages, il ne les change jamais.
 
 local obs = obslua
 
@@ -164,6 +165,38 @@ function M.rush(parts, v, file)
   return table.concat(lines)
 end
 
+-- Le micro parmi les sources audio : celle dont le nom le dit, sinon la seule entrée de son.
+-- all : liste de { name, input (vrai pour une entrée de son), muted, mix (pistes cochées, un bit chacune) }
+function M.mic(all)
+  local inputs = {}
+  for _, s in ipairs(all) do
+    local name = s.name:lower()
+    if name:find("mic", 1, true) or name:find("voix", 1, true) or name:find("voice", 1, true) then return s end
+    if s.input then inputs[#inputs + 1] = s end
+  end
+  return #inputs == 1 and inputs[1] or nil
+end
+
+local function has(mask, track)
+  return math.floor(mask / 2 ^ track) % 2 == 1
+end
+
+-- La place, dans la vidéo, de la piste où l'on n'entend que le micro. recorded : pistes enregistrées, un bit chacune. -1 : aucune.
+function M.alone(all, mic, recorded)
+  local place = 0
+  for track = 0, 5 do
+    if has(recorded, track) then
+      local only = mic and has(mic.mix, track)
+      for _, s in ipairs(all) do
+        if s ~= mic and not s.muted and has(s.mix, track) then only = false end
+      end
+      if only then return place end
+      place = place + 1
+    end
+  end
+  return -1
+end
+
 if not obs then return M end -- lancé par les tests
 
 ---------------------------------------------------------------- OBS
@@ -241,9 +274,9 @@ local function begin()
   resume()
 end
 
--- Rend le fichier des repères, ou rien s'il n'y en a pas.
+-- Rend le nom du fichier des repères, écrit seulement s'il y en a.
 local function save()
-  if not rec or #rec.marks == 0 then return end
+  if not rec then return end
   local folder, base, ext = M.split(rec.path)
   if base == "" then
     obs.script_log(obs.LOG_WARNING, "Chemin de la vidéo inconnu : repères non enregistrés.")
@@ -255,6 +288,7 @@ local function save()
   local v = { path = folder .. name, name = name, base = base, fps_num = rec.fps_num, fps_den = rec.fps_den,
     width = rec.width, height = rec.height, tracks = rec.tracks, total = math.max(1, rec.total), started = rec.started }
   local target = folder .. base .. " - repères"
+  if #rec.marks == 0 then return target .. ".xml" end
   local done = write(target .. ".xml", M.build(v, rec.marks)) and write(target .. ".txt", M.text(v, rec.marks))
   last = done and string.format("%d repère(s) dans : %s.xml et .txt", #rec.marks, target) or "Impossible d'écrire : " .. target
   obs.script_log(obs.LOG_INFO, last)
@@ -291,7 +325,7 @@ end
 -- Le mod B-roll ajoute une ligne à ce fichier à chaque moment important du jeu.
 local appdata, home = os.getenv("APPDATA"), os.getenv("HOME")
 local SHARED = appdata and appdata .. "\\brollstudio\\" or (home or "") .. "/.brollstudio/"
-local GAME, RUSHES = SHARED .. "reperes.txt", SHARED .. "rushs.txt"
+local GAME, RUSHES, MICS, STATE = SHARED .. "reperes.txt", SHARED .. "rushs.txt", SHARED .. "micros.txt", SHARED .. "obs-etat.txt"
 local read_to = 0
 
 local function read_game()
@@ -338,6 +372,58 @@ local function toggle(kind)
   end
 end
 
+---------------------------------------------------------------- Pour le contrôle « Avant de tourner » du mod : OBS est seulement lu
+
+local function sounds()
+  local all, list = {}, obs.obs_enum_sources()
+  for _, s in ipairs(list or {}) do
+    if obs.obs_source_active(s) and bit.band(obs.obs_source_get_output_flags(s), obs.OBS_SOURCE_AUDIO) ~= 0 then
+      all[#all + 1] = { name = obs.obs_source_get_name(s), muted = obs.obs_source_muted(s), mix = obs.obs_source_get_audio_mixers(s),
+        input = obs.obs_source_get_unversioned_id(s):find("input_capture", 1, true) ~= nil }
+    end
+  end
+  if list then obs.source_list_release(list) end
+  return all
+end
+
+-- Les pistes cochées dans le profil pour l'enregistrement.
+local function recorded()
+  local config = obs.obs_frontend_get_profile_config()
+  local advanced = obs.config_get_string(config, "Output", "Mode") == "Advanced"
+  local mask = tonumber(obs.config_get_int(config, advanced and "AdvOut" or "SimpleOutput", "RecTracks"))
+  -- Un réglage inhabituel d'OBS enregistre peut-être d'autres pistes : dans le doute, aucune.
+  local real, ticked = with_output(function(output)
+    local n = 0
+    for i = 0, 5 do if obs.obs_output_get_audio_encoder(output, i) then n = n + 1 end end
+    return n
+  end) or 0, 0
+  for i = 0, 5 do if has(mask, i) then ticked = ticked + 1 end end
+  return (real == 0 or real == ticked) and mask or 0
+end
+
+local folder, folder_age = "", 0
+
+local function state()
+  -- Demandé rarement : OBS garde en mémoire chaque réponse à cette question.
+  if folder_age % 30 == 0 then folder = obs.obs_frontend_get_current_record_output_path() or "" end
+  folder_age = folder_age + 1
+  local all = sounds()
+  local mic = M.mic(all)
+  local track = M.alone(all, mic, recorded())
+  if rec and track >= 0 then rec.mic = { track = track, name = mic.name } end
+  local function flag(v) return v and 1 or 0 end
+  write(STATE, string.format("heure\t%d\nenregistre\t%d\npause\t%d\ndossier\t%s\nmicro\t%s\nmuet\t%d\npiste\t%d\n", os.time(), flag(obs.obs_frontend_recording_active()),
+    flag(obs.obs_frontend_recording_paused()), folder, mic and (mic.name:gsub("%c", " ")) or "", flag(mic and mic.muted), track))
+end
+
+-- Ajoute une ligne à un fichier du dossier commun. Sans le mod B-roll, ce dossier n'existe pas et rien n'est écrit.
+local function append(path, text)
+  local f = io.open(path, "ab")
+  if not f then return end
+  f:write(text)
+  f:close()
+end
+
 local function on_event(event)
   if event == obs.OBS_FRONTEND_EVENT_RECORDING_STARTED then
     begin()
@@ -357,11 +443,9 @@ local function on_event(event)
       if rec.open[kind] then mark(kind, rec.open[kind], rec.total) end
     end
     local file = save()
-    -- Sans le mod B-roll, ce dossier n'existe pas et rien n'est écrit.
-    local rushes = file and io.open(RUSHES, "ab")
-    if rushes then
-      rushes:write(M.rush(rec.parts, rec, file))
-      rushes:close()
+    if file then
+      append(RUSHES, M.rush(rec.parts, rec, file))
+      if rec.mic then append(MICS, string.format("%d\t%s\t%s\n", rec.mic.track, (rec.mic.name:gsub("%c", " ")), file)) end
     end
     rec = nil
   end
@@ -412,6 +496,7 @@ function script_load(s)
   obs.timer_add(read_game, 250)
   tune()
   obs.timer_add(tune, 60000)
+  obs.timer_add(state, 2000)
   if obs.obs_frontend_recording_active() then
     begin()
     if obs.obs_frontend_recording_paused() then pause() end
