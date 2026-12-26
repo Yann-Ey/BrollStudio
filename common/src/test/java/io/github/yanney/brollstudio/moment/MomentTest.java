@@ -5,6 +5,7 @@ import io.github.yanney.brollstudio.film.Json;
 import io.github.yanney.brollstudio.film.Settings;
 import io.github.yanney.brollstudio.math.Ease;
 import io.github.yanney.brollstudio.math.Vec;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -18,6 +19,12 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MomentTest {
+    /** Le journal s'écrit en arrière-plan : JUnit ne peut pas effacer un dossier qui se remplit encore. */
+    @AfterEach
+    void written() {
+        Disk.flush();
+    }
+
     private static Subject at(double x, double z) {
         return new Subject(new Vec(x, 64, z), .6, 1.8, 0);
     }

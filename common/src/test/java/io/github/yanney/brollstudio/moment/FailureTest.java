@@ -1,6 +1,7 @@
 package io.github.yanney.brollstudio.moment;
 
 import io.github.yanney.brollstudio.math.Vec;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +14,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Ce qui raconte les échecs d'une partie : les chutes, l'heure réelle et les repères des parties d'avant. */
 class FailureTest {
+    /** Le journal s'écrit en arrière-plan : JUnit ne peut pas effacer un dossier qui se remplit encore. */
+    @AfterEach
+    void written() {
+        Disk.flush();
+    }
+
     /** Tombe avec la vraie gravité du jeu. @return la hauteur déjà perdue au moment du repère, ou -1 */
     private static double drop(Fall fall, double height, double drift) {
         double y = 100, speed = 0, x = 0, told = -1;
