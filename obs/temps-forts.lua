@@ -165,18 +165,6 @@ function M.rush(parts, v, file)
   return table.concat(lines)
 end
 
--- Le micro parmi les sources audio : celle dont le nom le dit, sinon la seule entrée de son.
--- all : liste de { name, input (vrai pour une entrée de son), muted, mix (pistes cochées, un bit chacune) }
-function M.mic(all)
-  local inputs = {}
-  for _, s in ipairs(all) do
-    local name = s.name:lower()
-    if name:find("mic", 1, true) or name:find("voix", 1, true) or name:find("voice", 1, true) then return s end
-    if s.input then inputs[#inputs + 1] = s end
-  end
-  return #inputs == 1 and inputs[1] or nil
-end
-
 local function has(mask, track)
   return math.floor(mask / 2 ^ track) % 2 == 1
 end
@@ -195,6 +183,22 @@ function M.alone(all, mic, recorded)
     end
   end
   return -1
+end
+
+-- Le micro parmi les sources audio : celle dont le nom le dit, sinon la seule entrée de son.
+-- Le même micro peut y être deux fois, une pour le live et une à part pour le montage : celle à part d'abord.
+-- all : liste de { name, input (vrai pour une entrée de son), muted, mix (pistes cochées, un bit chacune) }
+function M.mic(all, recorded)
+  local inputs, named = {}, {}
+  for _, s in ipairs(all) do
+    local name = s.name:lower()
+    if name:find("mic", 1, true) or name:find("voix", 1, true) or name:find("voice", 1, true) then named[#named + 1] = s end
+    if s.input then inputs[#inputs + 1] = s end
+  end
+  for _, s in ipairs(named) do
+    if M.alone(all, s, recorded) >= 0 then return s end
+  end
+  return named[1] or (#inputs == 1 and inputs[1] or nil)
 end
 
 if not obs then return M end -- lancé par les tests
@@ -408,8 +412,9 @@ local function state()
   if folder_age % 30 == 0 then folder = obs.obs_frontend_get_current_record_output_path() or "" end
   folder_age = folder_age + 1
   local all = sounds()
-  local mic = M.mic(all)
-  local track = M.alone(all, mic, recorded())
+  local tracks = recorded()
+  local mic = M.mic(all, tracks)
+  local track = M.alone(all, mic, tracks)
   if rec and track >= 0 then rec.mic = { track = track, name = mic.name } end
   local function flag(v) return v and 1 or 0 end
   write(STATE, string.format("heure\t%d\nenregistre\t%d\npause\t%d\ndossier\t%s\nmicro\t%s\nmuet\t%d\npiste\t%d\n", os.time(), flag(obs.obs_frontend_recording_active()),
