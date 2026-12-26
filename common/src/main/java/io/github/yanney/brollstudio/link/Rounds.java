@@ -37,6 +37,8 @@ final class Rounds {
     /** Les parties dont le replay n'existe plus. */
     private final Set<UUID> gone = new HashSet<>();
     private final EnumSet<Work> asked = EnumSet.noneOf(Work.class);
+    /** La seule partie à préparer, ou {@code null} pour toutes. */
+    private UUID only;
     private String still;
     private long since, wait = ALONE;
     /** Le travail en cours, ou {@code null}, et son replay. */
@@ -57,11 +59,18 @@ final class Rounds {
         this.tools = tools;
     }
 
-    void ask(Work w) {
+    /** @param one une seule partie, ou {@code null} */
+    void ask(Work w, UUID one) {
         asked.add(w);
+        if (w == Work.REELS) only = one;
         gone.clear();
         seen.clear();
         since = System.currentTimeMillis();
+    }
+
+    /** Un autre angle vient d'être demandé dans une partie déjà regardée. */
+    void again() {
+        seen.clear();
     }
 
     boolean asked() {
@@ -103,6 +112,8 @@ final class Rounds {
             back = true;
         } else if (!more) {
             asked.remove(first);
+            if (first == Work.REELS) forget();
+            only = null;
             seen.clear();
             if (asked.isEmpty() && back) {
                 back = false;
@@ -139,7 +150,7 @@ final class Rounds {
     private boolean due(Work w, UUID id) {
         Pile p = studio.deck.find(id);
         if (w == Work.FINALS) return p != null && p.cards.stream().anyMatch(Card::wanted);
-        return p == null || !p.ready;
+        return p == null || !p.ready || p.wishing();
     }
 
     /** La plus ancienne partie d'abord : les vidéos sortent dans l'ordre du tournage. */
@@ -166,9 +177,26 @@ final class Rounds {
             if (!seen.add(all.get(i))) continue;
             more = i > 0;
             UUID id = Replays.id(all.get(i));
-            return id != null && due(w, id) && studio.moments.unexported(id) ? all.get(i) : null;
+            if (id == null || !due(w, id)) return null;
+            boolean mine = only != null ? only.equals(id) : wished(id) || studio.moments.unexported(id);
+            return mine ? all.get(i) : null;
         }
         return null;
+    }
+
+    /** Tous les replays ont été regardés : un angle qui attend encore ne viendra plus, et le premier plan revient au tri. */
+    private void forget() {
+        for (Pile p : studio.deck.piles()) {
+            if (!p.wishing() || only != null && !only.equals(p.id)) continue;
+            for (Card c : p.cards) c.wish = null;
+            p.save();
+        }
+        studio.deck.refresh();
+    }
+
+    private boolean wished(UUID id) {
+        Pile p = studio.deck.find(id);
+        return p != null && p.wishing();
     }
 
     /** Rien ne reprend tout seul après un arrêt. */
@@ -176,6 +204,7 @@ final class Rounds {
         work = null;
         off = true;
         back = false;
+        only = null;
         asked.clear();
     }
 

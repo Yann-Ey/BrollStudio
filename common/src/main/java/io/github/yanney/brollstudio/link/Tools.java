@@ -14,6 +14,7 @@ import io.github.yanney.brollstudio.link.Rpc.Tool;
 import io.github.yanney.brollstudio.math.Vec;
 import io.github.yanney.brollstudio.montage.Premiere;
 import io.github.yanney.brollstudio.moment.Journal;
+import io.github.yanney.brollstudio.moment.Moments;
 import io.github.yanney.brollstudio.moment.OutsideShot;
 import io.github.yanney.brollstudio.moment.Plan;
 import io.github.yanney.brollstudio.sort.Card;
@@ -331,7 +332,7 @@ final class Tools {
             from = m.from() >= 0 ? m.from() : m.tick() - p.before * SECOND;
             to = m.from() >= 0 ? m.to() : m.tick() + p.after * SECOND;
             if (m.from() < 0 && !p.joins()) moment = m;
-            name = m.name() + " · " + studio.moments.title(base);
+            name = m.name() + Moments.OF + studio.moments.title(base);
         } else if (a.has("debut") && a.has("fin")) {
             from = a.get("debut").getAsInt();
             to = a.get("fin").getAsInt();
@@ -529,6 +530,7 @@ final class Tools {
 
     /** Prépare la petite vidéo de chaque plan du replay ouvert qui n'en a pas encore. @return leur nombre */
     int reels(Pile pile) {
+        grant(pile);
         return ask(scenes -> {
             // Un plan refait ou effacé dans Flashback n'est plus à trier.
             pile.cards.removeIf(c -> !c.done && scenes.stream().noneMatch(s -> c.is(s.name(), s.start(), s.end())));
@@ -548,6 +550,18 @@ final class Tools {
             pile.save();
             return asked;
         });
+    }
+
+    /** Ajoute au replay les autres angles que le joueur a demandés pendant le tri. */
+    private void grant(Pile pile) {
+        for (Card c : List.copyOf(pile.cards)) {
+            Card.Wish w = c.wish;
+            if (w == null) continue;
+            c.wish = null;
+            Journal.Shot s = studio.moments.angle(c.moment(), c.start, c.end, w.plan(), w.hour());
+            // Rien à cet endroit ne permet ce plan : le premier revient au tri, et le prochain essai en prendra un autre.
+            if (s != null) pile.add(s.name(), s.start(), s.end()).instead = c.instead != 0 ? c.instead : c.number;
+        }
     }
 
     /** Met en file, en 4K, les « oui » de cette partie. @return leur nombre */
@@ -749,6 +763,9 @@ final class Tools {
     private void pack(Export e, int written) {
         Pile pile = e.from.pile;
         Card card = e.from.card;
+        Journal j = studio.moments.journal();
+        // Changer l'heure n'éclaire ni une grotte du Nether ni l'espace.
+        boolean sky = j != null && "minecraft:overworld".equals(j.dimension(card.start));
         long spent = System.currentTimeMillis() - since;
         List<Quality.Look> seen = new ArrayList<>();
         looks.values().forEach(l -> seen.add(l.orElse(null)));
@@ -767,6 +784,7 @@ final class Tools {
                     card.sheets = result.sheets();
                     card.seconds = written / fps(card);
                     card.faults = Quality.judge(seen, result.light());
+                    card.dark = sky && card.faults.isEmpty() && Quality.dim(result.light());
                     pile.preparing += spent;
                     pile.save();
                 }

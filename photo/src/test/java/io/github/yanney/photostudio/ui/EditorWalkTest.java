@@ -66,9 +66,6 @@ class EditorWalkTest {
         public void fill(int x0, int y0, int x1, int y1, int argb) {}
 
         @Override
-        public void sheet(int x, int y, int u, int v, int w, int h) {}
-
-        @Override
         public void text(String s, int x, int y, int argb) {
             if (s == null) throw new IllegalArgumentException("texte absent");
         }

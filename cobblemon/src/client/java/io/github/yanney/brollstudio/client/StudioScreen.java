@@ -16,7 +16,6 @@ import org.lwjgl.glfw.GLFW;
 
 /** Branche le menu commun sur l'écran de Minecraft 1.21.1. */
 final class StudioScreen extends Screen implements PictureCanvas {
-    private static final ResourceLocation SHEET = ResourceLocation.fromNamespaceAndPath("brollstudio", "textures/gui/fairground.png");
     private final Studio studio;
     private final Menu menu;
     private GuiGraphics g;
@@ -60,6 +59,7 @@ final class StudioScreen extends Screen implements PictureCanvas {
         if (menu.key(switch (key) {
             case GLFW.GLFW_KEY_LEFT -> Menu.Key.LEFT;
             case GLFW.GLFW_KEY_RIGHT -> Menu.Key.RIGHT;
+            case GLFW.GLFW_KEY_UP -> Menu.Key.UP;
             case GLFW.GLFW_KEY_DOWN -> Menu.Key.DOWN;
             case GLFW.GLFW_KEY_BACKSPACE -> Menu.Key.BACKSPACE;
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_ESCAPE -> Menu.Key.VALIDATE;
@@ -91,11 +91,6 @@ final class StudioScreen extends Screen implements PictureCanvas {
     @Override
     public void fill(int x0, int y0, int x1, int y1, int argb) {
         g.fill(x0, y0, x1, y1, argb);
-    }
-
-    @Override
-    public void sheet(int x, int y, int u, int v, int w, int h) {
-        g.blit(SHEET, x, y, u, v, w, h);
     }
 
     @Override

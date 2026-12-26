@@ -20,7 +20,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 /** Branche le menu commun sur l'écran de Minecraft 1.21.1. */
 final class StudioScreen extends Screen implements PictureCanvas {
-    private static final Identifier SHEET = Identifier.fromNamespaceAndPath("brollstudio", "textures/gui/fairground.png");
     private final Studio studio;
     private final Menu menu;
     private GuiGraphicsExtractor g;
@@ -69,6 +68,7 @@ final class StudioScreen extends Screen implements PictureCanvas {
         if (menu.key(switch (key) {
             case InputConstants.KEY_LEFT -> Menu.Key.LEFT;
             case InputConstants.KEY_RIGHT -> Menu.Key.RIGHT;
+            case InputConstants.KEY_UP -> Menu.Key.UP;
             case InputConstants.KEY_DOWN -> Menu.Key.DOWN;
             case InputConstants.KEY_BACKSPACE -> Menu.Key.BACKSPACE;
             case InputConstants.KEY_RETURN, InputConstants.KEY_ESCAPE -> Menu.Key.VALIDATE;
@@ -100,11 +100,6 @@ final class StudioScreen extends Screen implements PictureCanvas {
     @Override
     public void fill(int x0, int y0, int x1, int y1, int argb) {
         g.fill(x0, y0, x1, y1, argb);
-    }
-
-    @Override
-    public void sheet(int x, int y, int u, int v, int w, int h) {
-        g.blit(RenderPipelines.GUI_TEXTURED, SHEET, x, y, u, v, w, h, 256, 256);
     }
 
     @Override

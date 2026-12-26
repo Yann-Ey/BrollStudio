@@ -103,6 +103,13 @@ public final class Plan {
                 new Plan("timelapse", Move.FIXED, 2, 2, 30, 70, 70, 120, 5, 10)));
     }
 
+    /** @param now le plan qu'on a déjà, ou {@code null}. @return vrai si celui-ci peut montrer le même moment */
+    public boolean suits(Plan now) {
+        // Une chute se filme en tombant avec le joueur, le reste avec une caméra ordinaire.
+        if (now != null && now.move == Move.FALL) return move == Move.FALL;
+        return move != Move.FALL && move != Move.BATTLE && speed == 1 && before + after <= 20 && !id.equals("island");
+    }
+
     public static Plan original(String id) {
         return originals().stream().filter(p -> p.id.equals(id)).findFirst().orElse(null);
     }

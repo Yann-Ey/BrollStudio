@@ -12,9 +12,9 @@ import java.util.regex.Pattern;
  * Le fichier de repères du script OBS, avec en plus les plans du replay posés au-dessus du rush, à l'heure où ils se sont
  * passés. Le rush reste entier : rien n'est choisi ni coupé à la place du monteur.
  */
-final class Montage {
+public final class Montage {
     /** Un morceau du rush sans pause : ses heures réelles en millisecondes, et ses images dans la vidéo. */
-    record Part(long from, long to, int first, int last) {
+    public record Part(long from, long to, int first, int last) {
         double frame(long time) {
             return first + (double) (time - from) * (last - first) / (to - from);
         }

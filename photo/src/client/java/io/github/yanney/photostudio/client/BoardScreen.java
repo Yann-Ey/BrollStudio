@@ -16,7 +16,6 @@ import java.nio.file.Path;
 
 /** Un écran du jeu où le menu du studio sait se dessiner. */
 abstract class BoardScreen extends Screen implements Board {
-    private static final ResourceLocation SHEET = ResourceLocation.fromNamespaceAndPath("photostudio", "textures/gui/fairground.png");
     private static final int RAISED = 250;
 
     /** À prendre au début de chaque image. */
@@ -123,11 +122,6 @@ abstract class BoardScreen extends Screen implements Board {
     @Override
     public void lower() {
         g.pose().popPose();
-    }
-
-    @Override
-    public void sheet(int x, int y, int u, int v, int w, int h) {
-        g.blit(SHEET, x, y, u, v, w, h);
     }
 
     @Override

@@ -15,11 +15,16 @@ Des outils pour filmer des vidéos Minecraft et Cobblemon. Tout se passe côté 
 Il faut Fabric API et [ffmpeg](https://ffmpeg.org) (`winget install ffmpeg`).
 
 - **B** ouvre le studio, et arrête une prise ou un tournage.
+- **Avant de tourner** : ce qui manque pour filmer, d'un coup d'œil.
+- **Parties** : le [résumé](#le-résumé-dune-partie) de chaque partie et ses plans à trier.
+- **Tri** : [garder ou jeter](#trier-les-plans) les plans extérieurs, un par un.
 - **Filmer** : un mouvement de caméra, un sujet, une durée, une vitesse. Chaque image est calculée une par une, donc la vidéo est fluide et le ralenti est un vrai ralenti, même si le jeu rame.
 - **Scènes** : des séquences prêtes (boss, shiny, capture, duel, équipe, évolution, poursuite).
 - **Prises** : jouez un rôle, un acteur rejoue vos gestes pendant que vous filmez.
 - **Liste** : `brollstudio/liste-de-plans.txt`, une ligne par plan, tout est filmé à la suite.
-- **Réglages** : jusqu'en 4K, sons dans un WAV à part, sauvages cachés, pseudos.
+- **Réglages** : jusqu'en 4K, sons dans un WAV à part, sauvages cachés, pseudos. C'est aussi là que se choisissent les repères et les plans.
+
+Filmer, Scènes, Prises et Liste demandent d'être dans un monde. Le reste s'ouvre aussi depuis le menu principal.
 
 Les vidéos vont dans `brollstudio/videos`.
 
@@ -34,7 +39,7 @@ Les vidéos vont dans `brollstudio/videos`.
 
 ## Les repères
 
-Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, le même battu ou disparu sous ses yeux (« Perdu »), capture, évolution d'un Pokémon de l'équipe, combat important et chaque K.O. de ce combat, mort, chute de plus de 10 blocs, Ball ratée, monde neuf (« Nouvel essai »), dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Les [autres mods](#pour-les-autres-mods) peuvent annoncer les leurs. Chacun se coupe dans l'onglet **Repères**. Rien ne s'affiche à l'écran.
+Pendant une partie, le mod marque tout seul les moments importants : shiny ou légendaire **vu par le joueur**, le même battu ou disparu sous ses yeux (« Perdu »), capture, évolution d'un Pokémon de l'équipe, combat important et chaque K.O. de ce combat, mort, chute de plus de 10 blocs, Ball ratée, monde neuf (« Nouvel essai »), dimension, succès, premier objet fabriqué, plateforme agrandie (9, 25, 50, 100 blocs puis tous les 100). Les [autres mods](#pour-les-autres-mods) peuvent annoncer les leurs. Chacun se coupe dans **Réglages**, **Repères**. Rien ne s'affiche à l'écran.
 
 Le même repère, avec le même nom, est posé à deux endroits :
 
@@ -65,7 +70,7 @@ Pour chaque grand moment, le mod note pendant la partie la place libre autour du
 
 Un plan dure 6 secondes : 2 avant le moment, 4 après. Un combat est filmé en entier, et **F8** garde ses 30 secondes de chaque côté. Pour un shiny, un légendaire, une capture ou une évolution, un des deux plans tourne autour du Pokémon, en gros. Une capture se filme quand la Ball touche le Pokémon, pas quand elle a fini de remuer. Pour une chute, elle tombe avec le joueur, du bord jusqu'à l'impact.
 
-L'onglet **Plans** choisit un ou deux préréglages par sorte de moment : suivi, orbite, approche, recul, épaule, visage, profil, plongée, tour de l'île, timelapse, combat, chute, chute vue d'oiseau. Chacun se règle (trajet, distance, hauteur, angle de vue, durée avant et après, vitesse, calme) et se copie sous un autre nom. Dans un replay, **Refaire** ajoute les plans avec les réglages actuels, sans toucher aux anciens.
+**Réglages**, **Plans** choisit un ou deux préréglages par sorte de moment : suivi, orbite, approche, recul, épaule, visage, profil, plongée, tour de l'île, timelapse, combat, chute, chute vue d'oiseau. Chacun se règle (trajet, distance, hauteur, angle de vue, durée avant et après, vitesse, calme) et se copie sous un autre nom. Dans un replay, **Refaire** ajoute les plans avec les réglages actuels, sans toucher aux anciens.
 
 - **Combat** : la caméra se place derrière l'épaule pendant le choix de l'attaque, se rapproche sur les gros coups et sur les K.O., et reste toujours du même côté des deux Pokémon. Un combat compte s'il oppose un dresseur ou un Pokémon rare, ou si un Pokémon du joueur tombe K.O.
 - **Heure** : chaque plan peut avoir la sienne, par exemple un coucher de soleil, sans toucher au reste du replay.
@@ -79,20 +84,36 @@ Pendant l'enregistrement, Flashback et Cobblemon lisaient le même Pokémon en m
 
 Flashback enregistre tout seul de l'entrée dans un monde jusqu'à la sortie. Cela se coupe dans **Réglages**.
 
+### Avant de tourner
+
+La page **Avant de tourner** vérifie que Flashback enregistrera la partie, qu'OBS est ouvert et enregistre, que le micro n'est pas coupé et a sa propre piste, et qu'il reste de la place pour la vidéo et pour les replays. L'état d'OBS et du micro vient du [script OBS](#le-script-obs), qui lit les réglages sans jamais les changer. Rien ne s'affiche pendant le jeu.
+
+### Le résumé d'une partie
+
+**Parties** liste les parties enregistrées, au menu principal ou dans le jeu, sans rien dire de ce qui s'y est passé. **Résumé** ouvre tous les moments dans l'ordre, ratés compris, avec l'heure de la vidéo d'OBS quand il y en a une, sinon celle du replay. Une étoile marque les plus gros : un clic la met ou la retire. Un clic sur un moment montre ses plans dans le tri.
+
+Le même résumé, en texte, s'ajoute à la fin du fichier `… - repères.txt` à côté de la vidéo, et suit les étoiles pendant une semaine.
+
+**Réactions** : si OBS enregistre le micro seul sur une piste, le mod l'écoute une fois la vidéo finie, au menu principal, et cherche les cris et les rires. Chacun est comparé à la voix habituelle de cet enregistrement. Ils entrent dans le résumé et dans le fichier de repères pour Premiere. Tout se passe sur l'ordinateur, et cela se coupe dans **Repères**. Sans piste à part, rien n'est cherché : le son du jeu passerait pour des cris.
+
 ### Trier les plans
 
-L'onglet **Tri** montre les plans un par un, en boucle et en grand, avec le shader des exports. Seuls les « oui » sortent en 4K. Il s'ouvre aussi depuis le menu principal, avec la touche du mod ou le bouton « Plans à trier ».
+L'onglet **Tri** montre les plans un par un, en boucle et en grand, avec le shader des exports. Seuls les « oui » sortent en 4K. Il s'ouvre aussi depuis le menu principal, avec la touche du mod ou le bouton « Trier mes plans ».
 
 | Touche | Effet |
 | --- | --- |
 | Flèche droite | Oui |
 | Flèche gauche | Non |
 | Flèche bas | Plus tard : il revient à la fin |
+| Flèche haut | Autre angle |
 | Retour arrière | Annuler le dernier choix |
 
-- **Aperçus** : au menu principal, après 3 minutes sans toucher la souris, le mod ouvre chaque partie pas encore préparée, enregistre une petite version de ses plans, puis revient au menu. **Préparer les aperçus** le fait tout de suite. Dans un replay, le bouton commence par ce replay ; dans un monde, il attend le retour au menu. Maintenir Échap arrête tout jusqu'au prochain lancement. Rien ne sort en 4K sans être demandé.
-- **Ratés** : un plan est mis de côté tout seul si son sujet est trop petit, coupé au bord ou caché, si le décor clignote en noir ou si l'image est noire. **Ratés mis de côté** les montre avec la raison, et un « oui » récupère le plan. **Refusés** fait pareil pour les « non ».
-- **Exporter les oui en 4K** : ouvre chaque partie l'une après l'autre et range ses vidéos dans `brollstudio/videos/<nom du replay>`. Il faut 20 Go libres.
+- **Aperçus** : au menu principal, après 3 minutes sans toucher la souris, le mod ouvre chaque partie pas encore préparée, enregistre une petite version de ses plans, puis revient au menu. **Tout préparer** le fait tout de suite, et **Préparer**, dans **Parties**, pour une seule. Dans un replay, le bouton commence par ce replay ; dans un monde, il attend le retour au menu. Maintenir Échap arrête tout jusqu'au prochain lancement. Rien ne sort en 4K sans être demandé.
+- **Ratés** : un plan est mis de côté tout seul si son sujet est trop petit, coupé au bord ou caché, si le décor clignote en noir ou si l'image est noire. **Ratés** les montre avec la raison, et un « oui » récupère le plan. **Refusés** fait pareil pour les « non ».
+- **Autre angle** : le même moment avec un autre préréglage. Les demandes s'accumulent pendant le tri, puis **Refaire les plans** rouvre la partie, les filme toutes et les montre à côté des premiers.
+- **Trop sombre** : le plan est signalé, pas mis de côté. **Refaire de jour** demande le même, à la même place, en plein jour.
+- **Goûts** : quand un moment a plusieurs plans, le genre que vous gardez le plus souvent passe en premier, et **Autre angle** le propose d'abord.
+- **Exporter en 4K** : ouvre chaque partie l'une après l'autre et range ses vidéos dans `brollstudio/videos/<nom du replay>`. Il faut 20 Go libres.
 - **Format** : 16:9, vertical (2160x3840, pour TikTok et Shorts) ou les deux. Le vertical n'est pas un recadrage : la caméra est placée de nouveau pour ce format. Il va dans le dossier `Vertical`, sans entrer dans le fichier Premiere.
 - **Chrono** : le temps passé à préparer, trier et exporter s'affiche dans l'onglet, et reste dans `temps.txt` à côté des vidéos. Après un premier export, le mod estime la durée du suivant.
 
@@ -211,6 +232,8 @@ Outils > Scripts > +, puis choisir les touches dans Paramètres > Raccourcis cla
 Avec le mod B-roll, un troisième fichier arrive quand les plans du replay sont exportés :
 
 - `… - montage.xml` : à importer dans Premiere à la place du premier (Fichier > Importer). Les vidéos sont rangées dans deux dossiers, **Rushs** et **Plans**. Le rush entier est sur la piste 1 avec ses repères, et chaque plan est déjà posé au-dessus, sur la piste 2, à la seconde où il s'est passé. Deux plans du même moment se mettent l'un au-dessus de l'autre.
+
+Pour les [réactions](#le-résumé-dune-partie), le micro doit être seul sur une piste enregistrée : dans **Propriétés audio avancées**, une piste cochée pour le micro et pour aucune autre source, puis la même piste cochée dans Paramètres > Sortie > Enregistrement.
 
 Rien n'est choisi à votre place : un plan qui ne plaît pas se supprime, et le rush entier est dessous. Les pauses d'OBS et du jeu sont prises en compte : un plan qui en traverse une est posé en plusieurs morceaux, chacun à son heure. Il faut le script de cette version et une partie enregistrée avec lui, au moins un repère dans la vidéo, et des plans sortis par **Tout exporter**, l'export automatique ou Claude : un export lancé à la main dans Flashback n'est pas repris.
 

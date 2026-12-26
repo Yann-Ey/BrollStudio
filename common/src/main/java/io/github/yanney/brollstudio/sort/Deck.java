@@ -9,14 +9,16 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Le tri : les plans de toutes les parties, montrés un par un, et ce que le joueur en a dit. Rien ici ne touche au jeu. */
 public final class Deck {
-    /** Ce qu'on fait défiler : les nouveaux, les ratés mis de côté, ou ceux qu'on a refusés. */
-    public enum View { NEW, ASIDE, REFUSED }
+    /** Ce qu'on fait défiler : les nouveaux, les ratés mis de côté, ceux qu'on a refusés, ou tous ceux d'un seul moment. */
+    public enum View { NEW, ASIDE, REFUSED, MOMENT }
 
     /** Un plan entièrement réglé garde sa petite vidéo une semaine, au cas où. */
     private static final long KEPT = 7L * 24 * 3600 * 1000;
@@ -32,6 +34,13 @@ public final class Deck {
     private final Deque<Item> queue = new ArrayDeque<>();
     private final Deque<Step> history = new ArrayDeque<>();
     private View view = View.NEW;
+    /** Pour {@link View#MOMENT} : la partie, et l'instant en ticks. */
+    private UUID game;
+    private int tick;
+    /** La seule partie à trier, ou {@code null} pour toutes. */
+    private UUID only;
+    /** Combien de fois chaque genre de plan a été gardé et refusé. */
+    private final Map<String, int[]> taste = new HashMap<>();
     private int total;
     private long last;
 
@@ -83,20 +92,50 @@ public final class Deck {
         refresh();
     }
 
+    /** Les nouveaux plans d'une partie, ou de toutes. */
+    public void sort(UUID game) {
+        only = game;
+        show(View.NEW);
+    }
+
+    /** @param game une seule partie, ou {@code null}. @return combien de plans attendent un premier avis */
+    public int waiting(UUID game) {
+        return (int) piles.stream().filter(p -> game == null || p.id.equals(game)).flatMap(p -> p.cards.stream())
+                .filter(c -> c.frames > 0 && !c.done && c.choice == null && c.wish == null && c.faults.isEmpty()).count();
+    }
+
+    /** Tous les plans où l'on voit cet instant, même déjà triés. */
+    public void show(UUID game, int tick) {
+        this.game = game;
+        this.tick = tick;
+        show(View.MOMENT);
+    }
+
+    /** @return combien de plans montrent cet instant */
+    public int count(UUID game, int tick) {
+        Pile p = find(game);
+        return p == null ? 0 : (int) p.cards.stream().filter(c -> c.frames > 0 && c.start <= tick && tick <= c.end).count();
+    }
+
     /** Des plans viennent d'arriver, ou d'être exportés. */
     public void refresh() {
         Item now = queue.peek();
         queue.clear();
+        learn();
         List<Item> later = new ArrayList<>();
-        for (Pile p : piles) for (Card c : p.cards) {
-            if (c.frames == 0 || c.done) continue;
+        for (Pile p : piles) for (Card c : p.ordered(k -> liking(k.angle()))) {
+            if (c.frames == 0 || c.wish != null || c.done && view != View.MOMENT) continue;
+            if (view == View.NEW && only != null && !p.id.equals(only)) continue;
             Item i = new Item(p, c);
             if (view == View.NEW && c.choice == Choice.LATER) later.add(i);
-            else if (view == View.NEW ? c.choice == null && c.faults.isEmpty() : view == View.ASIDE ? c.aside() : c.choice == Choice.NO) queue.add(i);
+            else if (view == View.MOMENT ? p.id.equals(game) && c.start <= tick && tick <= c.end : view == View.NEW ? c.choice == null && c.faults.isEmpty() : view == View.ASIDE ? c.aside() : c.choice == Choice.NO) queue.add(i);
         }
         queue.addAll(later);
-        // Celui qu'on est en train de regarder ne change pas sous les yeux.
-        if (now != null && queue.remove(now)) queue.addFirst(now);
+        // Celui qu'on est en train de regarder ne change pas sous les yeux, sauf pour l'autre angle qu'il attendait.
+        if (now != null && queue.contains(now) && queue.stream().noneMatch(i -> i.card.instead == now.card.number && i.pile == now.pile)) {
+            queue.remove(now);
+            queue.addFirst(now);
+        }
         total = queue.size() + (int) history.stream().map(Step::item).distinct().filter(i -> !queue.contains(i)).count();
     }
 
@@ -128,6 +167,17 @@ public final class Deck {
         i.pile.save();
     }
 
+    /** Refaire ce plan autrement : il attend que le replay soit rouvert, et revient avec le nouveau. */
+    public void wish(Card.Wish w, long now) {
+        Item i = queue.poll();
+        if (i == null) return;
+        history.push(new Step(i, i.card.choice));
+        i.card.wish = w;
+        i.card.tried.add(w.plan());
+        spend(i.pile, now);
+        i.pile.save();
+    }
+
     /** Annule le dernier choix et remontre ce plan. */
     public void undo(long now) {
         Step s = history.poll();
@@ -135,6 +185,10 @@ public final class Deck {
         queue.remove(s.item);
         queue.addFirst(s.item);
         s.item.card.choice = s.before;
+        if (s.item.card.wish != null) {
+            s.item.card.tried.remove(s.item.card.wish.plan());
+            s.item.card.wish = null;
+        }
         spend(s.item.pile, now);
         s.item.pile.save();
     }
@@ -151,6 +205,22 @@ public final class Deck {
     private void spend(Pile p, long now) {
         p.sorting += Math.clamp(now - last, 0, AWAY);
         last = now;
+    }
+
+    // ---------------------------------------------------------------- goûts
+
+    private void learn() {
+        taste.clear();
+        for (Pile p : piles) for (Card c : p.cards) {
+            if (c.angle().isEmpty() || c.choice != Choice.YES && c.choice != Choice.NO) continue;
+            taste.computeIfAbsent(c.angle(), a -> new int[2])[c.choice == Choice.YES ? 0 : 1]++;
+        }
+    }
+
+    /** De 0 à 1 : la part de ces plans que le joueur garde. Un demi tant qu'on n'en sait rien. */
+    public double liking(String angle) {
+        int[] n = taste.getOrDefault(angle, new int[2]);
+        return (n[0] + 1.0) / (n[0] + n[1] + 2);
     }
 
     // ---------------------------------------------------------------- comptes

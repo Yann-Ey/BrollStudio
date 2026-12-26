@@ -251,6 +251,7 @@ public final class Moments {
             recording = now.id();
             journal = new Journal(file(recording));
             journal.owner(game.player());
+            journal.place(game.worldName());
             begun = null;
             lastSample = -SECOND;
         }
@@ -375,6 +376,28 @@ public final class Moments {
                 .filter(s -> s.name().equals(name) && Math.abs(s.start() - start) <= 5 * SECOND).findFirst().orElse(null);
     }
 
+    /** Entre le nom du moment et celui du plan, dans le nom d'une scène. */
+    public static final String OF = " · ";
+
+    /**
+     * Refait un plan du replay ouvert sous un autre angle, et l'ajoute à Flashback.
+     *
+     * @param hour heure du jour, ou -1 pour celle du préréglage
+     * @return {@code null} s'il ne vient pas d'un moment, ou si on n'a pas de quoi le filmer ainsi
+     */
+    public Journal.Shot angle(String title, int start, int end, String plan, int hour) {
+        Plan p = settings.plan(plan);
+        if (replay == null || p == null) return null;
+        String name = title + OF + title(p);
+        if (hour >= 0) {
+            p = p.copy(p.id);
+            p.hour = hour;
+            name += " " + game.text("brollstudio.plan.day");
+        }
+        Journal.Shot s = replay.angle(title, start, end, p, name);
+        return s != null && add(s) ? s : null;
+    }
+
     public String title(Plan p) {
         return Plan.original(p.id) == null ? p.id : game.text("brollstudio.plan." + p.id);
     }
@@ -388,6 +411,17 @@ public final class Moments {
     }
 
     private Path file(UUID id) {
-        return game.folder().resolve("replays").resolve(id + ".jsonl");
+        return folder().resolve(id + ".jsonl");
+    }
+
+    /** Au moins une partie a été enregistrée. */
+    public boolean any() {
+        String[] files = folder().toFile().list();
+        return files != null && files.length > 0;
+    }
+
+    /** Un journal par partie enregistrée. */
+    public Path folder() {
+        return game.folder().resolve("replays");
     }
 }

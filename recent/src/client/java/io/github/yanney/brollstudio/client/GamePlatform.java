@@ -474,6 +474,12 @@ final class GamePlatform implements Platform {
         mc.gui.setScreen(null);
     }
 
+    /** Les parties filmées et leur résumé. */
+    void openGames() {
+        io.github.yanney.brollstudio.ui.Menu.games();
+        mc.gui.setScreen(new StudioScreen(BrollStudioClient.studio));
+    }
+
     @Override
     public void openMenu() {
         io.github.yanney.brollstudio.ui.Menu.sorting();

@@ -192,4 +192,87 @@ class SortTest {
         assertTrue(Files.notExists(sheet));
         assertEquals(Choice.NO, later.find(p.id).cards.getFirst().choice);
     }
+
+    private static Card shot(Pile p, String name, int start) {
+        Card c = p.add(name, start, start + 120);
+        c.frames = 72;
+        c.seconds = 6;
+        return c;
+    }
+
+    private static List<String> names(Deck deck) {
+        List<String> all = new ArrayList<>();
+        while (deck.current() != null) {
+            all.add(deck.current().card().name);
+            deck.choose(Choice.NO, 0);
+        }
+        return all;
+    }
+
+    @Test
+    void theKindOfShotThePlayerKeepsComesFirst(@TempDir Path folder) {
+        Deck deck = new Deck(folder, 0);
+        Pile old = deck.pile(UUID.randomUUID(), "a.zip");
+        for (int i = 0; i < 3; i++) {
+            shot(old, "Mort · Vu de haut", i * 1000).choice = Choice.YES;
+            shot(old, "Mort · Suivi", i * 1000).choice = Choice.NO;
+        }
+        Pile p = deck.pile(UUID.randomUUID(), "b.zip");
+        shot(p, "Mort · Suivi", 100);
+        shot(p, "Chute · Chute", 600);
+        shot(p, "Mort · Vu de haut", 110);
+        shot(p, "Mort · Suivi", 2000);
+        deck.refresh();
+        assertEquals(3, deck.count(p.id, 700) + deck.count(p.id, 150));
+        assertEquals(List.of("Mort · Vu de haut", "Mort · Suivi", "Chute · Chute", "Mort · Suivi"), names(deck));
+    }
+
+    @Test
+    void anotherAngleReplacesTheShotOnScreen(@TempDir Path folder) {
+        Deck deck = new Deck(folder, 0);
+        Pile p = deck.pile(UUID.randomUUID(), "a.zip");
+        Card first = shot(p, "Mort · Suivi", 100);
+        shot(p, "Chute · Chute", 600);
+        p.ready = true;
+        deck.refresh();
+        assertEquals("Mort", first.moment());
+        assertEquals("Suivi", first.angle());
+        deck.wish(new Card.Wish("high", -1), 0);
+        assertEquals("Chute · Chute", deck.current().card().name, "il attend, on passe au suivant");
+        assertTrue(p.open());
+        deck.undo(0);
+        assertNull(first.wish);
+        assertEquals(List.of(), first.tried, "annulé, cet angle pourra revenir");
+        deck.wish(new Card.Wish("high", -1), 0);
+        Deck again = new Deck(folder, 0);
+        assertEquals("high", again.piles().getFirst().cards.getFirst().wish.plan(), "le jeu fermé, la demande reste");
+        first.wish = null;
+        shot(p, "Mort · Vu de haut", 90).instead = first.number;
+        deck.refresh();
+        assertEquals(3, deck.waiting(null));
+        assertEquals(List.of("Chute · Chute", "Mort · Vu de haut", "Mort · Suivi"), names(deck), "le plan à l'écran ne change pas tout seul, le nouvel angle vient juste après");
+    }
+
+    @Test
+    void onlyOneGameCanBeSorted(@TempDir Path folder) {
+        Deck deck = new Deck(folder, 0);
+        Pile a = deck.pile(UUID.randomUUID(), "a.zip"), b = deck.pile(UUID.randomUUID(), "b.zip");
+        shot(a, "Mort · Suivi", 100).choice = Choice.YES;
+        shot(a, "Chute · Chute", 600);
+        shot(b, "Shiny · Orbite", 100);
+        deck.sort(b.id);
+        assertEquals(1, deck.total());
+        assertEquals("Shiny · Orbite", deck.current().card().name);
+        deck.show(a.id, 150);
+        assertEquals("Mort · Suivi", deck.current().card().name, "depuis le résumé, un plan déjà trié se revoit");
+        deck.sort(null);
+        assertEquals(2, deck.total());
+    }
+
+    @Test
+    void aDarkShotIsNotABadOne() {
+        assertTrue(Quality.dim(light(.9, .9, .9)));
+        assertFalse(Quality.dim(light(0, 0, 0)));
+        assertEquals(List.of(), Quality.judge(List.of(), light(.9, .9, .9)));
+    }
 }
