@@ -37,15 +37,22 @@ eq(M.rush({ { from = 1766420000250, to = 1766420005250 }, { from = 1766420065000
 -- Pistes 2 à 6 enregistrées : le micro seul sur la piste 3 est la deuxième de la vidéo.
 local game, music, voice = { name = "Jeu", input = true, mix = 3 }, { name = "Musique", input = true, mix = 9 }, { name = "Micro Wave", input = true, mix = 5 }
 local all = { game, music, voice }
-eq(M.mic(all), voice)
+eq(M.mic(all, 62), voice)
 eq(M.alone(all, voice, 62), 1)
 game.mix = 7
 eq(M.alone(all, voice, 62), -1)
 game.muted = true
 eq(M.alone(all, voice, 62), 1)
 eq(M.alone(all, nil, 62), -1)
-eq(M.mic({ game, music }), nil)
-eq(M.mic({ { name = "Bureau", mix = 1 }, music }), music)
+eq(M.mic({ game, music }, 62), nil)
+eq(M.mic({ { name = "Bureau", mix = 1 }, music }, 62), music)
+-- Le micro du live, mélangé au jeu, et le même à part : dans les deux sens.
+local live, apart = { name = "mic / aux", input = true, mix = 3 }, { name = "Micro seul", input = true, mix = 4 }
+local play = { name = "Capture de jeu", mix = 11 }
+eq(M.mic({ live, play, apart }, 62), apart)
+eq(M.mic({ apart, play, live }, 62), apart)
+eq(M.alone({ live, play, apart }, apart, 62), 1)
+eq(M.mic({ live, play, apart }, 1), live)
 if arg[1] then
   local f = assert(io.open(arg[1], "wb"))
   f:write(xml)
