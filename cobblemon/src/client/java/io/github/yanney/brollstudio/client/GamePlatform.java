@@ -5,19 +5,6 @@ import net.minecraft.client.Screenshot;
 import java.awt.image.BufferedImage;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.screens.TitleScreen;
-import com.cobblemon.mod.common.CobblemonEntities;
-import com.cobblemon.mod.common.CobblemonSounds;
-import com.cobblemon.mod.common.api.pokemon.PokemonProperties;
-import com.cobblemon.mod.common.api.pokemon.aspect.AspectProvider;
-import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
-import com.cobblemon.mod.common.api.battles.model.actor.ActorType;
-import com.cobblemon.mod.common.client.CobblemonClient;
-import com.cobblemon.mod.common.client.battle.ActiveClientBattlePokemon;
-import com.cobblemon.mod.common.client.battle.ClientBattle;
-import com.cobblemon.mod.common.client.battle.ClientBattleActor;
-import com.cobblemon.mod.common.client.battle.ClientBattlePokemon;
-import com.cobblemon.mod.common.client.battle.ClientBattleSide;
-import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import io.github.yanney.brollstudio.Platform;
 import io.github.yanney.brollstudio.actor.Actor;
 import io.github.yanney.brollstudio.actor.ActorFrame;
@@ -74,8 +61,10 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Minecraft 1.21.1 avec Cobblemon. */
+/** Minecraft 1.21.1, avec ou sans Cobblemon. */
 final class GamePlatform implements Platform {
+    /** Tout ce qui touche à Cobblemon est dans {@link Pokemons}, que le jeu ne charge jamais sans lui. */
+    static final boolean COBBLEMON = FabricLoader.getInstance().isModLoaded("cobblemon");
     private static final EquipmentSlot[] SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -117,7 +106,12 @@ final class GamePlatform implements Platform {
 
     @Override
     public boolean cobblemon() {
-        return true;
+        return COBBLEMON;
+    }
+
+    @Override
+    public boolean mystery() {
+        return Train.HERE;
     }
 
     @Override
@@ -213,41 +207,7 @@ final class GamePlatform implements Platform {
 
     @Override
     public Fight fight() {
-        ClientBattle b = CobblemonClient.INSTANCE.getBattle();
-        if (b == null) return null;
-        ClientBattleSide ours = null;
-        for (ClientBattleSide s : b.getSides()) for (ClientBattleActor a : s.getActors()) if (a.getUuid().equals(mc.player.getUUID())) ours = s;
-        // Un combat que le joueur regarde seulement n'est pas le sien.
-        if (ours == null) return null;
-        Set<UUID> team = new HashSet<>();
-        for (ClientBattleActor a : ours.getActors()) team.add(a.getUuid());
-        List<PokemonEntity> out = mc.level.getEntitiesOfClass(PokemonEntity.class, mc.player.getBoundingBox().inflate(48),
-                p -> p.getEntityData().get(PokemonEntity.getBATTLE_ID()).equals(Optional.of(b.getBattleId())));
-        String foe = "";
-        boolean matters = false;
-        List<Fight.Fighter> fighters = new ArrayList<>();
-        for (ClientBattleSide s : b.getSides()) {
-            boolean ally = s == ours;
-            if (!ally) for (ClientBattleActor a : s.getActors()) {
-                if (foe.isEmpty()) foe = a.getDisplayName().getString();
-                matters |= a.getType() != ActorType.WILD;
-            }
-            for (ActiveClientBattlePokemon active : s.getActiveClientBattlePokemon()) {
-                ClientBattlePokemon p = active.getBattlePokemon();
-                if (p == null) continue;
-                // Le jeu ne dit pas quelle entité est quel combattant : on la reconnaît à son camp et à son espèce.
-                PokemonEntity body = null;
-                for (PokemonEntity e : out) if (e.getPokemon().getSpecies() == p.getSpecies() && ally == (e.getOwnerUUID() != null && team.contains(e.getOwnerUUID()))) body = e;
-                if (body != null) {
-                    out.remove(body);
-                    var pokemon = body.getPokemon();
-                    if (!ally) matters |= pokemon.getShiny() || pokemon.isLegendary() || pokemon.isMythical() || pokemon.isUltraBeast();
-                }
-                double health = p.isHpFlat() ? p.getHpValue() / Math.max(1, p.getMaxHp()) : p.getHpValue();
-                fighters.add(new Fight.Fighter(p.getUuid(), p.getDisplayName().getString(), ally, health, body == null ? null : GameActor.subject(body, 1)));
-            }
-        }
-        return new Fight(b.getBattleId(), foe, matters, b.getMustChoose(), fighters);
+        return COBBLEMON ? Pokemons.fight() : null;
     }
 
     @Override
@@ -272,7 +232,7 @@ final class GamePlatform implements Platform {
     public Actor spawn(Role role, ActorFrame at) {
         Entity e = switch (role.kind()) {
             case Role.PLAYER -> new ActorPlayer(mc.level, Costume.parse(role.name(), folder()));
-            case Role.POKEMON -> pokemon(role.name());
+            case Role.POKEMON -> COBBLEMON ? Pokemons.spawn(role.name()) : null;
             case Role.MOB -> {
                 ResourceLocation id = ResourceLocation.tryParse(role.name().toLowerCase(Locale.ROOT));
                 EntityType<?> type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
@@ -292,27 +252,6 @@ final class GamePlatform implements Platform {
         actors.removeIf(a -> a.entity.isRemoved());
         actors.add(actor);
         return actor;
-    }
-
-    private Entity pokemon(String properties) {
-        PokemonProperties wanted = PokemonProperties.Companion.parse(properties);
-        if (wanted.getSpecies() == null || PokemonSpecies.getByIdentifier(species(wanted.getSpecies())) == null) return null;
-        var pokemon = wanted.create();
-        PokemonEntity entity = new PokemonEntity(mc.level, pokemon, CobblemonEntities.POKEMON);
-        // Le serveur calcule d'habitude ces données : sans elles, un shiny garde ses couleurs normales.
-        Set<String> aspects = new HashSet<>(wanted.getAspects());
-        for (AspectProvider provider : AspectProvider.Companion.getProviders()) aspects.addAll(provider.provide(pokemon));
-        if (pokemon.getShiny()) aspects.add("shiny");
-        entity.getEntityData().set(PokemonEntity.getSPECIES(), pokemon.getSpecies().getResourceIdentifier().toString());
-        entity.getEntityData().set(PokemonEntity.getASPECTS(), aspects);
-        entity.getEntityData().set(PokemonEntity.getHIDE_LABEL(), true);
-        // À son apparition, Cobblemon tourne un Pokémon dans une direction au hasard pendant une seconde.
-        entity.setTicksLived(20);
-        return entity;
-    }
-
-    private static ResourceLocation species(String name) {
-        return name.contains(":") ? ResourceLocation.parse(name) : ResourceLocation.fromNamespaceAndPath("cobblemon", name);
     }
 
     boolean isHidden(Entity e) {
@@ -357,7 +296,7 @@ final class GamePlatform implements Platform {
             case FLASH -> {
                 puff(ParticleTypes.FLASH, at, 2, 0);
                 puff(ParticleTypes.END_ROD, at, 40, .2);
-                sound(CobblemonSounds.POKE_BALL_HIT, at, 1, 1);
+                ball("hit", at);
             }
             case SPARKLES -> {
                 puff(ParticleTypes.END_ROD, at, 25, .06);
@@ -368,12 +307,12 @@ final class GamePlatform implements Platform {
                 mc.level.setSkyFlashTime(3);
                 sound(SoundEvents.LIGHTNING_BOLT_THUNDER, at, 4, .9f);
             }
-            case BALL_THROW -> sound(CobblemonSounds.POKE_BALL_THROW, at, 1, 1);
+            case BALL_THROW -> ball("throw", at);
             case BALL_SHAKE -> {
                 puff(ParticleTypes.POOF, at, 3, .02);
-                sound(SoundEvent.createVariableRangeEvent(species("poke_ball.shake")), at, 1, 1);
+                ball("shake", at);
             }
-            case BALL_CLICK -> sound(SoundEvent.createVariableRangeEvent(species("poke_ball.capture_succeeded")), at, 1, 1);
+            case BALL_CLICK -> ball("capture_succeeded", at);
             default -> {}
         }
     }
@@ -384,6 +323,11 @@ final class GamePlatform implements Platform {
             mc.level.addAlwaysVisibleParticle(type, true, s.feet().x() + (r.nextDouble() - .5) * s.width() * 1.2, s.feet().y() + r.nextDouble() * s.height(),
                     s.feet().z() + (r.nextDouble() - .5) * s.width() * 1.2, r.nextGaussian() * speed, r.nextGaussian() * speed + speed * .3, r.nextGaussian() * speed);
         }
+    }
+
+    /** Sans Cobblemon, ce son n'existe pas et rien ne se joue. */
+    private void ball(String id, Subject at) {
+        sound(SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("cobblemon", "poke_ball." + id)), at, 1, 1);
     }
 
     private void sound(SoundEvent event, Subject at, float volume, float pitch) {
@@ -557,12 +501,7 @@ final class GamePlatform implements Platform {
         }
         String name = t.startsWith("pokemon:") ? t.substring(8) : t;
         List<String> found = new ArrayList<>();
-        for (var s : PokemonSpecies.getSpecies()) {
-            String id = s.getResourceIdentifier().getPath();
-            // Le modèle manque pour une partie du Pokédex : ne proposer que ceux qui existent.
-            if (s.getImplemented() && id.startsWith(name) && !id.equals(name)) found.add("pokemon:" + id);
-            if (found.size() >= 6) break;
-        }
+        if (COBBLEMON) Pokemons.suggest(name, found);
         if (t.startsWith("mob:")) {
             for (ResourceLocation id : BuiltInRegistries.ENTITY_TYPE.keySet()) if (id.getPath().startsWith(t.substring(4)) && found.size() < 6) found.add("mob:" + id);
         }

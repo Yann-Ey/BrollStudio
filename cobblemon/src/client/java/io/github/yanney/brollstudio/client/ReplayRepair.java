@@ -1,6 +1,5 @@
 package io.github.yanney.brollstudio.client;
 
-import com.cobblemon.mod.common.api.scheduling.ClientTaskTracker;
 import io.github.yanney.brollstudio.moment.Moments;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -75,6 +74,6 @@ public final class ReplayRepair {
         if (tick < 0) return;
         for (Entity e : entities) if (cobblemon(e)) before.add(e);
         // Cobblemon fait grandir un Pokémon qui sort de sa Ball à la fin de chaque image, où un export ne passe jamais : il resterait invisible.
-        if (moments.exporting()) ClientTaskTracker.INSTANCE.update(1 / 20f);
+        if (GamePlatform.COBBLEMON && moments.exporting()) Pokemons.catchUp();
     }
 }

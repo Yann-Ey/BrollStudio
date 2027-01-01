@@ -111,7 +111,7 @@ final class SettingsPage {
     /** Tout est allumé d'origine : éteindre un moment le rend muet. */
     void moments(int x, int y, int w, int bottom) {
         int from = m.text(m.tr("moments.help"), x + 4, y, w - 8, Ui.DIM, false) + 5;
-        List<Kind> kinds = Arrays.stream(Kind.values()).filter(k -> k.automatic() && (!k.cobblemon() || studio.game.cobblemon())).toList();
+        List<Kind> kinds = Arrays.stream(Kind.values()).filter(k -> k.automatic() && k.in(studio.game)).toList();
         grid(x, from, w, Math.min(20, (bottom - from) / ((kinds.size() + 2) / 2)));
         for (Kind k : kinds) {
             if (toggle("mark." + k.id(), !set.muted.contains(k))) set.muted.remove(k);
@@ -129,7 +129,7 @@ final class SettingsPage {
 
     private void uses(int x, int y, int w, int bottom) {
         // Un K.O. est déjà dans le plan de son combat, et un petit moment ou un cri ne mérite qu'un repère.
-        List<Kind> kinds = Arrays.stream(Kind.values()).filter(k -> k != Kind.CUT && k != Kind.KO && k != Kind.NEWS && k != Kind.REACTION && (!k.cobblemon() || studio.game.cobblemon())).toList();
+        List<Kind> kinds = Arrays.stream(Kind.values()).filter(k -> k != Kind.CUT && k != Kind.KO && k != Kind.NEWS && k != Kind.REACTION && k != Kind.ROUND && k != Kind.ACTION && k.in(studio.game)).toList();
         int h = Math.clamp((bottom - y) / kinds.size(), 15, 18), label = Math.min(64, w * 32 / 100), bw = (w - label) / 2;
         int visible = Math.min(kinds.size(), (bottom - y) / h), from = m.scroll(kinds.size(), visible);
         ui.bar(x + w + 4, y, visible * h - 2, from, visible, kinds.size());

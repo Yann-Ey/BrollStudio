@@ -1,7 +1,5 @@
 package io.github.yanney.brollstudio.client;
 
-import com.cobblemon.mod.common.client.entity.PokemonClientDelegate;
-import com.cobblemon.mod.common.entity.pokemon.PokemonEntity;
 import io.github.yanney.brollstudio.actor.Actor;
 import io.github.yanney.brollstudio.actor.ActorFrame;
 import io.github.yanney.brollstudio.camera.Subject;
@@ -82,8 +80,8 @@ final class GameActor implements Actor {
 
     @Override
     public void cry() {
-        if (entity instanceof PokemonEntity p && p.getDelegate() instanceof PokemonClientDelegate d) d.cry();
-        else if (entity instanceof Mob m) {
+        if (GamePlatform.COBBLEMON && Pokemons.cry(entity)) return;
+        if (entity instanceof Mob m) {
             var sound = ((MobInvoker) m).brollstudio$ambientSound();
             if (sound != null) level.playLocalSound(m.getX(), m.getY(), m.getZ(), sound, m.getSoundSource(), 1, 1, false);
         }
@@ -96,7 +94,7 @@ final class GameActor implements Actor {
 
     static Subject subject(Entity e, float partial) {
         var p = e.getPosition(partial);
-        return new Subject(new Vec(p.x, p.y, p.z), Math.max(.4, e.getBbWidth()), Math.max(.4, e instanceof PokemonEntity ? ModelHeight.of(e, partial) : e.getBbHeight()),
+        return new Subject(new Vec(p.x, p.y, p.z), Math.max(.4, e.getBbWidth()), Math.max(.4, GamePlatform.COBBLEMON && Pokemons.is(e) ? ModelHeight.of(e, partial) : e.getBbHeight()),
                 e instanceof LivingEntity l ? net.minecraft.util.Mth.rotLerp(partial, l.yBodyRotO, l.yBodyRot) : e.getViewYRot(partial));
     }
 

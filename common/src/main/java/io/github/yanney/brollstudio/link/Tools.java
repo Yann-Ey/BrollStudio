@@ -91,6 +91,10 @@ final class Tools {
     private volatile Export current;
     /** L'export de Flashback qui fait {@code current}, ou {@code null} s'il n'a pas pu partir. */
     private Object job;
+    /** Depuis combien de ticks on attend le décor du prochain export, ou 0. */
+    private int arriving;
+    private int settled;
+    private static final int ARRIVAL = 20;
     private final Dress dress;
     /** Le dernier export de tous les plans a été annulé. */
     private boolean stopped;
@@ -682,6 +686,7 @@ final class Tools {
             // Le replay a été fermé pendant un export.
             waiting.clear();
             current = null;
+            arriving = 0;
         }
         if (busy()) return;
         dress.off();
@@ -696,6 +701,10 @@ final class Tools {
         }
         try {
             if (Replays.exporting()) return;
+            if (next != null && arriving > 0) {
+                arrive(next);
+                return;
+            }
             if (next != null) {
                 current = null;
                 boolean whole = Files.exists(next.file) && job != null && Replays.whole(job), cut = Files.exists(next.file) && !whole;
@@ -726,7 +735,30 @@ final class Tools {
             }
             since = System.currentTimeMillis();
             looks.clear();
+            Replays.Scene first = Replays.scenes().get(next.scene);
+            Replays.show(next.scene, first.start());
+            arriving = 1;
+            settled = 0;
+        } catch (ReflectiveOperationException | IOException | RuntimeException e) {
+            arriving = 0;
+            System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
+        }
+    }
+
+    /** Un plan filmé loin du précédent commençait par des images noires : on y va d'abord, le temps que le décor se dessine. */
+    private void arrive(Export next) {
+        try {
             Replays.Scene s = Replays.scenes().get(next.scene);
+            if (arriving++ < 30 * ARRIVAL) {
+                // On ne compte qu'une fois arrivé, la caméra posée.
+                if (studio.moments.replayTick() != s.start()) settled = 0;
+                else if (settled == 0) {
+                    Replays.frame();
+                    settled = 1;
+                } else if (settled > 1 || Replays.framed()) settled++;
+                if (settled < ARRIVAL || !studio.game.ready()) return;
+            }
+            arriving = 0;
             Journal j = studio.moments.journal();
             subject = next.shape == Shape.REEL && j != null ? j.subject(s.name(), s.start()) : null;
             Replays.Frame frame = switch (next.shape) {
@@ -737,7 +769,8 @@ final class Tools {
             };
             boolean sound = studio.settings.replaySound && (next.shape == Shape.WIDE || next.shape == Shape.TALL);
             job = Replays.export(next.scene, next.file, frame, sound, studio.game.self(1).feet());
-        } catch (ReflectiveOperationException | IOException | RuntimeException e) {
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            arriving = 0;
             System.getLogger("brollstudio").log(System.Logger.Level.WARNING, "Export impossible", e);
         }
     }

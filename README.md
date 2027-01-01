@@ -4,7 +4,7 @@ Des outils pour filmer des vidéos Minecraft et Cobblemon. Tout se passe côté 
 
 | Dossier | Contenu |
 | --- | --- |
-| `cobblemon/` | Le mod pour Minecraft 1.21.1 et Cobblemon 1.7.3 ou plus |
+| `cobblemon/` | Le mod pour Minecraft 1.21.1, avec Cobblemon 1.7.3 ou plus, ou sans Cobblemon |
 | `recent/` | Le mod pour Minecraft 26.3, sans Cobblemon |
 | `common/` | Le moteur partagé par les deux : caméras, scènes, prises, tournage, menu |
 | `photo/` | Studio photo, un mod à part pour les miniatures, Minecraft 1.21.1 et Cobblemon 1.7.3 ou plus |
@@ -62,7 +62,22 @@ if (FabricLoader.getInstance().getObjectShare().get("brollstudio:moment") instan
 }
 ```
 
-Le premier paramètre est le nom du repère, dans la langue du joueur. Le second vaut `true` pour un grand moment, qui a aussi ses plans extérieurs, et `false` pour un simple repère. Sans ce mod, il ne se passe rien. Rien n'est marqué dans un replay. Seulement dans la version Cobblemon.
+Le premier paramètre est le nom du repère, dans la langue du joueur. Le second vaut `true` pour un grand moment, qui a aussi ses plans extérieurs, et `false` pour un simple repère. Sans ce mod, il ne se passe rien. Rien n'est marqué dans un replay. Seulement dans la version 1.21.1.
+
+### Les manches de jeu de meurtre
+
+Avec [Wathe](https://modrinth.com/mod/wathe), le jeu de The Last Voyage of the Harpy Express, le mod marque aussi ce qui se passe dans chaque manche, pour tous les joueurs :
+
+- le départ, avec le rôle de chacun, et la fin, avec le camp gagnant et les survivants ;
+- chaque mort à sa seconde, même loin de la caméra, avec le rôle de la victime ;
+- vos kills et votre mort, avec un plan extérieur ;
+- les corps que vous trouvez, les tirs et les grenades qui n'ont tué personne, les coupures de courant, les joueurs en mode psychopathe, ceux qui changent de rôle ou reviennent à la vie.
+
+**Rien ne se voit avant la fin de la manche**, car ces noms donneraient le coupable. Les repères attendent, le menu reste fermé, puis chacun est posé à l'heure où il s'est passé, dans OBS comme dans Flashback.
+
+Le tueur et l'arme sont toujours donnés quand vous hébergez la partie. Invité chez quelqu'un d'autre, ils le sont seulement quand c'est sûr, par exemple un coup de feu près de vous ; sinon le repère dit seulement qui est mort. Les rôles ajoutés par d'autres mods sont reconnus, avec le nom que leur mod leur donne. Essayé avec Wathe 1.4.1.
+
+Pendant un enregistrement, Flashback et la bibliothèque Cardinal Components lisaient le même message en même temps : le rôle, l'argent ou l'état de la manche pouvaient ne pas arriver jusqu'à l'écran. Le mod le corrige.
 
 ### Plans extérieurs
 

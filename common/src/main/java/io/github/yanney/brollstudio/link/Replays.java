@@ -164,6 +164,12 @@ final class Replays {
         ((AtomicBoolean) server.getClass().getField("forceApplyKeyframes").get(server)).set(true);
     }
 
+    /** Flashback a-t-il répondu à {@link #frame} ? Tant qu'il rejoue la partie jusqu'au début de la scène, il annonce déjà le bon tick mais ne fait rien d'autre. */
+    static boolean framed() throws ReflectiveOperationException {
+        Object server = server();
+        return !((AtomicBoolean) server.getClass().getField("forceApplyKeyframes").get(server)).get();
+    }
+
     /** Montre ou cache le tracé jaune de la caméra. @return ce qu'il en était avant */
     static boolean cameraPath(boolean shown) throws ReflectiveOperationException {
         Object state = call(server(), "getEditorState"), visuals = state.getClass().getField("replayVisuals").get(state);

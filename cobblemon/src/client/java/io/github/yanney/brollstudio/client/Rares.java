@@ -68,7 +68,7 @@ final class Rares {
                 it.remove();
                 game.star = p;
                 Kind kind = p.getPokemon().getShiny() ? Kind.SHINY : Kind.LEGENDARY;
-                String name = BrollStudioClient.name(p.getPokemon());
+                String name = Pokemons.name(p.getPokemon());
                 followed.put(p, game.text("brollstudio.moment." + kind.id(), name));
                 // Un Pokémon qui s'éloigne puis revient est rechargé par le jeu.
                 if (seen.add(p.getUUID())) BrollStudioClient.studio.moments.starring(kind, p.getUUID(), name);

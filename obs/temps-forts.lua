@@ -142,10 +142,13 @@ function M.parse(line)
   if time then return { time = tonumber(time), kind = kind, name = name } end
 end
 
+-- Dans une manche de jeu de meurtre, deux morts de suite restent deux repères : on veut retrouver chacune.
+local ALONE = { round = true, murder = true, victim = true, kill = true, body = true, action = true }
+
 -- Ajoute un moment du jeu, ou le joint au précédent si c'est la même scène.
 function M.join(marks, m, gap)
   local prev = marks[#marks]
-  if prev and prev.auto and m.at - prev.at <= gap then
+  if prev and prev.auto and m.at - prev.at <= gap and not (ALONE[m.kind] or ALONE[prev.kind]) then
     prev.b = math.max(prev.b, m.b)
     if not prev.name:find(m.name, 1, true) then prev.name = prev.name .. " + " .. m.name end
   else
@@ -163,6 +166,20 @@ function M.rush(parts, v, file)
     frame = last
   end
   return table.concat(lines)
+end
+
+-- L'image où l'on voit un instant passé, écrit après coup : les pauses ne sont pas dans la vidéo. Rien s'il date d'avant elle.
+-- time et now : heures en millisecondes ; le dernier morceau n'a pas encore de fin.
+function M.place(parts, time, now, v)
+  local ms = 0
+  for i, p in ipairs(parts) do
+    -- L'heure du jeu est à la seconde près.
+    if time < p.from then return (i > 1 or p.from - time <= 1000) and math.floor((v.first or 0) + ms * v.fps_num / v.fps_den / 1000) or nil end
+    local to = p.to or now
+    ms = ms + math.min(time, to) - p.from
+    if time <= to then break end
+  end
+  return math.floor((v.first or 0) + ms * v.fps_num / v.fps_den / 1000)
 end
 
 local function has(mask, track)
@@ -350,11 +367,13 @@ local function read_game()
     local m = M.parse(line)
     if m then
       -- Les deux horloges sont à la seconde près : une ligne toute fraîche vient de se passer, on ne lui enlève rien.
-      local age = os.time() - m.time
-      local at = math.max(0, math.floor(now - (age > 1 and age or 0) * rec.fps_num / rec.fps_den))
-      local a, b = around(at)
-      M.join(rec.marks, { kind = m.kind, a = a, b = b, at = at, name = m.name }, SAME_SCENE * rec.fps_num / rec.fps_den)
-      found = true
+      local at = now
+      if os.time() - m.time > 1 then at = M.place(rec.parts, m.time * 1000, now_ms(), rec) end
+      if at then
+        local a, b = around(at)
+        M.join(rec.marks, { kind = m.kind, a = a, b = b, at = at, name = m.name }, SAME_SCENE * rec.fps_num / rec.fps_den)
+        found = true
+      end
     end
   end
   if found then save() end
