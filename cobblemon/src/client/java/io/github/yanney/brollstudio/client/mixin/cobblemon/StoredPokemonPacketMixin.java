@@ -1,4 +1,4 @@
-package io.github.yanney.brollstudio.client.mixin;
+package io.github.yanney.brollstudio.client.mixin.cobblemon;
 
 import com.cobblemon.mod.common.net.messages.client.storage.party.SetPartyPokemonPacket;
 import com.cobblemon.mod.common.net.messages.client.storage.pc.SetPCPokemonPacket;

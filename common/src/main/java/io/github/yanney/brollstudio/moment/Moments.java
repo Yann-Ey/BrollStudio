@@ -72,11 +72,27 @@ public final class Moments {
     /** Un événement dont un Pokémon est la vedette. @param who son identifiant dans le monde, ou {@code null} s'il n'est pas dehors */
     public void starring(Kind kind, UUID who, Object... args) {
         if (settings.muted.contains(kind) || flashback.inReplay()) return;
-        String name = game.text("brollstudio.moment." + kind.id(), args);
-        obs.add(kind, name);
+        put(kind, who, game.text("brollstudio.moment." + kind.id(), args), 0);
+    }
+
+    /** Un moment d'une manche, dont le nom est déjà écrit. @param ago il y a combien de ticks */
+    public void recounted(Kind kind, String name, int ago) {
+        if (!settings.muted.contains(kind) && !flashback.inReplay()) put(kind, null, name, ago);
+    }
+
+    /**
+     * Pendant une manche, les repères disent qui est qui et qui vient de mourir. Dans le replay, personne ne les voit ; le fichier
+     * d'OBS, lui, attend la fin.
+     */
+    public void secret(boolean on) {
+        obs.hold(on);
+    }
+
+    private void put(Kind kind, UUID who, String name, int ago) {
+        obs.add(kind, name, ago);
         flashback.mark(kind, name);
         Flashback.Recording now = flashback.recording();
-        if (now != null && journal != null) journal.moment(new Journal.Moment(kind, name, now.tick(), -1, -1, who, who != null && who.equals(caught) ? hit : null));
+        if (now != null && journal != null) journal.moment(new Journal.Moment(kind, name, Math.max(0, now.tick() - ago), -1, -1, who, who != null && who.equals(caught) ? hit : null));
     }
 
     /** Une Ball vient de toucher ce Pokémon. La capture se joue maintenant : quand elle réussit, il a disparu depuis six secondes. */
@@ -166,7 +182,7 @@ public final class Moments {
         fight(game.fight());
         record(jumped);
         // Dans un vrai monde la mesure va toujours jusqu'à sa limite : on ne la refait que chaque minute.
-        if (clock % ((island.endless() ? 60 : 5) * SECOND) == SECOND && !settings.muted.contains(Kind.PLATFORM)) {
+        if (clock % ((island.endless() ? 60 : 5) * SECOND) == SECOND && !game.mystery() && !settings.muted.contains(Kind.PLATFORM)) {
             int step = island.grown(Island.measure(game::solid, (int) Math.floor(at.x()), (int) Math.floor(at.z())), settings.platformEvery);
             if (step > 0) happened(Kind.PLATFORM, step);
         }
@@ -199,7 +215,7 @@ public final class Moments {
         fight = null;
         if (!fightMatters || settings.muted.contains(Kind.BATTLE)) return;
         String name = game.text("brollstudio.moment.battle", over.foe());
-        obs.add(Kind.BATTLE, name);
+        obs.add(Kind.BATTLE, name, 0);
         Flashback.Recording r = flashback.recording();
         // Fini en quittant : l'enregistrement en cours peut déjà être celui de la partie suivante.
         if (r != null && !r.id().equals(recording)) r = null;
@@ -300,6 +316,7 @@ public final class Moments {
         newborn = null;
         last = null;
         flashback.closed();
+        secret(false);
         // Le jeu est peut-être en train de se fermer.
         Disk.flush();
     }

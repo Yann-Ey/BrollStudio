@@ -22,6 +22,11 @@ public interface Platform {
 
     boolean cobblemon();
 
+    /** Un jeu de meurtre en manches est-il installé ? */
+    default boolean mystery() {
+        return false;
+    }
+
     String dimension();
 
     /** L'identifiant du joueur. */

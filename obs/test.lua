@@ -34,6 +34,17 @@ assert(text:find("00:00:03 à 00:00:05 | JETER  | À couper 1\n", 1, true), text
 -- Cinq secondes, une pause, puis deux secondes : la vidéo reprend à l'image où elle s'était arrêtée.
 eq(M.rush({ { from = 1766420000250, to = 1766420005250 }, { from = 1766420065000, to = 1766420067000 } }, v, "/tmp/a - repères.xml"),
   "1766420000250\t1766420005250\t0\t300\t/tmp/a - repères.xml\n1766420065000\t1766420067000\t300\t420\t/tmp/a - repères.xml\n")
+-- Écrits à la fin de la manche, les repères retrouvent leur place : 60 images par seconde, une pause d'une minute au milieu.
+local parts = { { from = 10000, to = 15000 }, { from = 75000 } }
+eq(M.place(parts, 12000, 90000, v), 120)
+eq(M.place(parts, 40000, 90000, v), 300)
+eq(M.place(parts, 76000, 90000, v), 360)
+eq(M.place(parts, 9500, 90000, v), 0)
+eq(M.place(parts, 2000, 90000, v), nil)
+local round = {}
+M.join(round, { kind = "kill", at = 1000, a = 0, b = 2000, name = "Mort de Bob" }, 900)
+M.join(round, { kind = "kill", at = 1100, a = 100, b = 2100, name = "Mort d'Al" }, 900)
+eq(#round, 2)
 -- Pistes 2 à 6 enregistrées : le micro seul sur la piste 3 est la deuxième de la vidéo.
 local game, music, voice = { name = "Jeu", input = true, mix = 3 }, { name = "Musique", input = true, mix = 9 }, { name = "Micro Wave", input = true, mix = 5 }
 local all = { game, music, voice }

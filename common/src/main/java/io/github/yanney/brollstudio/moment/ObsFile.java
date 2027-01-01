@@ -10,6 +10,8 @@ import java.time.format.DateTimeFormatter;
 /** Le fichier que le script OBS relit quatre fois par seconde. Rien à activer ni à régler dans OBS. */
 public final class ObsFile {
     private final Path file;
+    /** Ce qui attend la fin de la manche, ou {@code null}. */
+    private StringBuilder held;
 
     ObsFile() {
         this(folder());
@@ -48,7 +50,20 @@ public final class ObsFile {
         return windows != null ? Path.of(windows, "brollstudio") : Path.of(System.getProperty("user.home"), ".brollstudio");
     }
 
-    void add(Kind kind, String name) {
-        Disk.append(file, System.currentTimeMillis() / 1000 + "\t" + kind.id() + "\t" + name.replaceAll("\\s+", " ") + "\n");
+    /** Tant que c'est vrai, les repères restent en mémoire. Écrits plus tard, ils gardent leur heure, et OBS les met au bon endroit. */
+    void hold(boolean on) {
+        if (on == (held != null)) return;
+        if (!on && !held.isEmpty()) Disk.append(file, held.toString());
+        held = on ? new StringBuilder() : null;
+    }
+
+    /** @param ago il y a combien de ticks */
+    void add(Kind kind, String name, int ago) {
+        write((System.currentTimeMillis() - ago * 50L) / 1000 + "\t" + kind.id() + "\t" + name.replaceAll("\\s+", " ") + "\n");
+    }
+
+    private void write(String line) {
+        if (held != null) held.append(line);
+        else Disk.append(file, line);
     }
 }

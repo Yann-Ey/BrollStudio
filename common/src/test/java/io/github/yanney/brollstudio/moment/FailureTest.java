@@ -141,10 +141,28 @@ class FailureTest {
     @Test
     void marksReachObsInOrder(@TempDir Path folder) throws IOException {
         ObsFile obs = new ObsFile(folder.resolve("pas-encore-la"));
-        for (int i = 0; i < 200; i++) obs.add(Kind.SHINY, "n" + i);
+        for (int i = 0; i < 200; i++) obs.add(Kind.SHINY, "n" + i, 0);
         Disk.flush();
         List<String> names = Files.readAllLines(folder.resolve("pas-encore-la/reperes.txt")).stream().map(l -> l.split("\t")[2]).toList();
         assertEquals(java.util.stream.IntStream.range(0, 200).mapToObj(i -> "n" + i).toList(), names);
+    }
+
+    /** Pendant une manche, le fichier dirait qui est mort : il attend la fin, sans perdre l'heure ni l'ordre. */
+    @Test
+    void secretsWaitForTheEnd(@TempDir Path folder) throws IOException {
+        Path file = folder.resolve("reperes.txt");
+        ObsFile obs = new ObsFile(folder);
+        obs.hold(true);
+        long now = System.currentTimeMillis() / 1000;
+        obs.add(Kind.KILL, "Mort de Bob", 200);
+        Disk.flush();
+        assertFalse(Files.exists(file));
+        obs.hold(false);
+        obs.add(Kind.ROUND, "Fin", 0);
+        Disk.flush();
+        List<String> lines = Files.readAllLines(file);
+        assertEquals(2, lines.size());
+        assertTrue(Math.abs(Long.parseLong(lines.getFirst().split("\t")[0]) - (now - 10)) <= 1, lines.toString());
     }
 
     @Test
